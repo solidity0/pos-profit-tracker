@@ -15,6 +15,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="color-scheme" content="dark light" />
 <title>Ledger</title>
+<script>/* Day or night before anything is drawn: the phone's own setting, unless the sun/moon button chose one (see app.js). */
+try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElement.setAttribute('data-theme', c === 'day' || c === 'night' ? c : (matchMedia('(prefers-color-scheme: light)').matches ? 'day' : 'night')); }catch(e){}</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📒</text></svg>" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#1D4ED8" />
@@ -732,6 +734,6 @@
   </aside>
 </div>
 
-<script src="app.js?v=48872eef"></script>
+<script src="app.js?v=23d842ea"></script>
 </body>
 </html>

@@ -1342,6 +1342,29 @@ function sideAware(p){
   await op.fill('#amount', '');
 
   await op.click('#typeSeg button[data-val="Withdrawal"]');
+  // ---------- day or night follows the system ----------
+  const themeNow = () => op.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  await op.emulateMedia({ colorScheme:'light' }); await op.reload(); await op.waitForSelector('#themeToggle', { state:'visible' });
+  check('a light system setting shows day', (await themeNow()) === 'day', await themeNow());
+  await op.emulateMedia({ colorScheme:'dark' });
+  check('switching the system to dark switches the app straight away', await until(async()=> (await themeNow()) === 'night'), await themeNow());
+  await op.click('#themeToggle');
+  check('the sun/moon button still picks the other one', (await themeNow()) === 'day');
+  await op.reload(); await op.waitForSelector('#themeToggle', { state:'visible' });
+  check('...and it is remembered over the system setting', (await themeNow()) === 'day', await themeNow());
+  await op.click('#themeToggle');
+  check('choosing the system\'s own again', (await themeNow()) === 'night');
+  await op.emulateMedia({ colorScheme:'light' });
+  check('...goes back to following the system', await until(async()=> (await themeNow()) === 'day'), await themeNow());
+  const darkCtx = await b.newContext({ viewport:{ width:390, height:844 }, colorScheme:'dark', serviceWorkers:'block' });
+  await darkCtx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  await darkCtx.route('https://cdnjs.cloudflare.com/ajax/libs/jspdf/**', r => r.fulfill({ path: JSPDF, contentType:'text/javascript' }));
+  await darkCtx.addInitScript(() => { try{ localStorage.setItem('ledger_theme', 'day'); }catch(e){} document.addEventListener('DOMContentLoaded', () => { window.__firstTheme = document.documentElement.getAttribute('data-theme'); }); });
+  const dk = await darkCtx.newPage();
+  await dk.goto(PAGE); await dk.waitForSelector('#authForm', { state:'visible' });
+  check('a dark phone opens the sign-in page in night, from the first paint', (await dk.evaluate(() => window.__firstTheme)) === 'night' && (await dk.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'night');
+  check('...ignoring a day choice saved by the old button', (await dk.evaluate(() => localStorage.getItem('ledger_theme'))) === null);
+  await darkCtx.close();
   const errs = [...op.errs, ...sp.errs, ...xp.errs, ...linkErrs, ...verifyErrs];
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0,400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

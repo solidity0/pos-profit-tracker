@@ -100,21 +100,29 @@
     if(typeof applyProviderTheme === 'function' && state.provider) applyProviderTheme(state.provider);
   }
 
+  // Day or night follows the phone or computer's own light/dark setting, live. The sun/moon
+  // button picks the other one and remembers it; picking the system's own again goes back to
+  // following the system. (The old 'theme' key isn't read: everyone starts on the system's.)
+  const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+  const systemTheme = () => systemLight.matches ? 'day' : 'night';
+  let themeChoice = '';
   async function loadTheme(){
-    let theme = 'night';
     try{
-      const t = await store.get('theme');
-      if(t && (t.value === 'day' || t.value === 'night')) theme = t.value;
+      const t = await store.get('themeChoice');
+      if(t && (t.value === 'day' || t.value === 'night')) themeChoice = t.value;
     }catch(e){}
-    applyTheme(theme);
+    try{ localStorage.removeItem(LS_PREFIX + 'theme'); }catch(e){}
+    applyTheme(themeChoice || systemTheme());
   }
   loadTheme();
+  systemLight.addEventListener('change', ()=>{ if(!themeChoice) applyTheme(systemTheme()); });
 
   $('#themeToggle').addEventListener('click', async ()=>{
     const current = document.documentElement.getAttribute('data-theme');
     const next = current === 'night' ? 'day' : 'night';
+    themeChoice = next === systemTheme() ? '' : next;
     applyTheme(next);
-    try{ await store.set('theme', next); }catch(e){}
+    try{ await store.set('themeChoice', themeChoice); }catch(e){}
   });
 
   // App-controlled compact view: scales the whole layout via CSS `zoom` (which this
