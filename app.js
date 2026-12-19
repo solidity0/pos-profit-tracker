@@ -2646,6 +2646,46 @@
   // when the list is emptied), so hold on to them rather than looking them up each time.
   const LOG_CLEAR_BTN = $('#clearLogBtn');
   const LOG_SHARE_BTN = $('#logSharePdfBtn');
+  const expandedLogIds = new Set();
+
+  function logDetailMarkup(t, dateStr){
+    const rows = [];
+    const money = n => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n)) ? fmt(Number(n)) : null;
+    const add = (label, value, ownerOnly = false) => {
+      if(value === null || value === undefined || value === '') return;
+      rows.push(`<div class="log-detail-row${ownerOnly ? ' owner-only' : ''}"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`);
+    };
+    const amountLabel = t.type === 'Withdrawal' || t.type === 'WithdrawTransfer' || t.type === 'WithdrawBill'
+      ? 'Amount withdrawn' : t.type === 'Transfer' ? 'Amount transferred' : 'Bill amount';
+    add('Transaction', escapeHtml(typeLabel(t)));
+    add('Provider', escapeHtml(providerDisplay(t.provider)));
+    if(t.type === 'Bill') add('Bill paid', escapeHtml(t.biller || 'Bill'));
+    add(amountLabel, money(t.amount));
+    if(t.cashAmount > 0) add('Cash brought in', money(t.cashAmount));
+    if(Array.isArray(t.transferAmounts)) t.transferAmounts.forEach((amount, i)=>{
+      const sameBank = Array.isArray(t.transferSameBank) && t.transferSameBank[i] ? ' · same bank' : '';
+      add(`Transfer ${i + 1}${sameBank}`, money(amount));
+    });
+    // A Bill's own amount is above; these are the bills paid within a withdrawal.
+    const bills = t.type === 'Bill' ? [] : (Array.isArray(t.billPayments) ? t.billPayments : []);
+    bills.forEach((bill, i)=>add(bills.length > 1 ? `Bill ${i + 1} · ${bill.biller || 'Bill'}` : `${bill.biller || 'Bill'} paid`, money(bill.amount)));
+    if(t.cashGivenAmount > 0) add('Cash given to customer', money(t.cashGivenAmount));
+    if(t.keptFeeAmount > 0) add('Kept as service fee/charge', money(t.keptFeeAmount));
+    add('Customer charged', money(t.customerFee));
+    add('Base fee', money(t.baseFee), true);
+    add('VAT', money(t.vatAmt || 0), true);
+    add('Stamp duty', money(t.stampAmt || 0), true);
+    if(t.autosaveAmt > 0) add('Auto-save', money(t.autosaveAmt), true);
+    add('Total cost', money(t.providerFee), true);
+    add(t.netProfit < 0 ? 'Loss' : 'Profit', money(t.netProfit));
+    add('Date and time', escapeHtml(dateStr));
+    if(t.loggedBy && !t.imported) add('Logged by', escapeHtml(nameFor(t.loggedBy, t.loggedByName)));
+    if(t.offline && t.createdAtMs && !t.pending) add('Uploaded', escapeHtml(logDateFormat.format(new Date(t.createdAtMs)) + ' · ' + logTimeFormat.format(new Date(t.createdAtMs))));
+    else if(t.clockOffMs && Math.abs(t.clockOffMs) > 10 * 60000) add('Phone clock', `was ${escapeHtml(formatGap(t.clockOffMs))} ${t.clockOffMs > 0 ? 'behind' : 'ahead'}`);
+    if(t.pending) add('Sync status', 'Not uploaded yet');
+    if(t.deleted && t.deletedAtMs) add('Deleted', `${escapeHtml(nameFor(t.deletedBy))} · ${escapeHtml(logDateFormat.format(new Date(t.deletedAtMs)) + ' ' + logTimeFormat.format(new Date(t.deletedAtMs)))}`);
+    return rows.join('');
+  }
 
   var logObserver = null;
   function renderLog(){
@@ -2703,6 +2743,8 @@
         const item = document.createElement('div');
         item.className = 'log-item' + (t.deleted ? ' deleted' : '');
         const dateStr = logDateFormat.format(d) + ' · ' + logTimeFormat.format(d);
+        const detailId = 'log-detail-' + String(t.id).replace(/[^a-zA-Z0-9_-]/g, '-');
+        const expanded = expandedLogIds.has(String(t.id));
         const isCombo = t.type === 'WithdrawTransfer' || t.type === 'WithdrawBill';
         const isCredit = t.type === 'Withdrawal';
         const iconClass = isCombo ? 'combo' : (isCredit ? 'in' : 'out');
@@ -2735,21 +2777,32 @@
           ? `<div class="deleted-note">Deleted by ${escapeHtml(nameFor(t.deletedBy))}${t.deletedAtMs ? ' · ' + logDateFormat.format(new Date(t.deletedAtMs)) + ' ' + logTimeFormat.format(new Date(t.deletedAtMs)) : ''}</div>`
           : '';
         item.innerHTML = `
-          <div class="log-icon ${iconClass}">${iconSvg}</div>
-          <div class="log-left">
-            <span class="badge ${t.provider.toLowerCase()}">${providerDisplay(t.provider)}</span>
-            <div class="type ${typeClass}">${typeLabel(t)}</div>
-            ${sameBankSubLabel(t) ? `<div class="samebank-sublabel ${providerColorClass}">${sameBankSubLabel(t)}</div>` : ''}
-            <div class="date">${dateStr}</div>
-            ${byline}
-            ${deletedNote}
-            <div class="amountline">${comboAmountLine(t, null, true)}. <span style="white-space:nowrap;"><span style="color: var(--loss);">cost -${fmt(t.providerFee)}.</span> <span style="color: var(--profit);">→ charged <span class="fig">${fmt(t.customerFee)}</span>.</span></span></div>
-          </div>
+          <button class="log-main" type="button" aria-expanded="${expanded}" aria-controls="${detailId}">
+            <span class="log-icon ${iconClass}">${iconSvg}</span>
+            <div class="log-left">
+              <span class="badge ${t.provider.toLowerCase()}">${providerDisplay(t.provider)}</span>
+              <span class="type ${typeClass}">${typeLabel(t)}</span>
+              ${sameBankSubLabel(t) ? `<span class="samebank-sublabel ${providerColorClass}">${sameBankSubLabel(t)}</span>` : ''}
+              <span class="date">${dateStr}</span>
+              ${byline}
+              ${deletedNote}
+              <span class="amountline">${comboAmountLine(t, null, true)}. <span style="white-space:nowrap;"><span style="color: var(--loss);">cost -${fmt(t.providerFee)}.</span> <span style="color: var(--profit);">→ charged <span class="fig">${fmt(t.customerFee)}</span>.</span></span></span>
+            </div>
+            <div class="log-right">${profitBlock}</div>
+            <span class="log-expand-mark" aria-hidden="true">⌄</span>
+          </button>
           <div class="log-right">
-            ${profitBlock}
             ${deleteControl}
           </div>
+          <div class="log-details" id="${detailId}"${expanded ? '' : ' hidden'}><div class="log-detail-grid">${logDetailMarkup(t, dateStr)}</div></div>
         `;
+        item.querySelector('.log-main').addEventListener('click', e=>{
+          const isExpanded = e.currentTarget.getAttribute('aria-expanded') === 'true';
+          const nextExpanded = !isExpanded;
+          e.currentTarget.setAttribute('aria-expanded', String(nextExpanded));
+          item.querySelector('.log-details').hidden = !nextExpanded;
+          if(nextExpanded) expandedLogIds.add(String(t.id)); else expandedLogIds.delete(String(t.id));
+        });
         dayGroup.appendChild(item);
       });
       // Older entries load by themselves as you scroll near the end of the log.

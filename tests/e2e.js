@@ -160,6 +160,21 @@ function sideAware(p){
   check('owner sees staff entries live (+ 1 imported from yesterday? no: today only)', await until(async()=> (await logCount(op)) === 2), String(await logCount(op)));
   const ownerRow = (await op.textContent('#logList .log-item')).replace(/\s+/g,' ');
   check('owner row says who logged it and shows cost', /by: Test Staff/.test(ownerRow) && /cost/.test(ownerRow), ownerRow.slice(0,160));
+  // Tapping an entry shows its details; tapping again hides them.
+  const ownerEntry = op.locator('#logList .log-item').first();
+  check('an entry starts with its details hidden', !(await ownerEntry.locator('.log-details').isVisible()) && (await ownerEntry.locator('.log-main').getAttribute('aria-expanded')) === 'false');
+  await ownerEntry.locator('.log-main').click();
+  const ownerDetails = await ownerEntry.locator('.log-details').innerText().catch(()=> '');
+  check('tapping an entry shows its details', await ownerEntry.locator('.log-details').isVisible() && /Transaction/.test(ownerDetails) && /Customer charged/.test(ownerDetails) && /Logged by\s*Test Staff/.test(ownerDetails) && /Date and time/.test(ownerDetails), ownerDetails.replace(/\s+/g,' ').slice(0,200));
+  check('...including the cost breakdown for the owner', /Base fee/.test(ownerDetails) && /Total cost/.test(ownerDetails), ownerDetails.replace(/\s+/g,' ').slice(0,200));
+  await ownerEntry.locator('.log-main').click();
+  check('tapping it again hides them', !(await ownerEntry.locator('.log-details').isVisible()) && (await ownerEntry.locator('.log-main').getAttribute('aria-expanded')) === 'false');
+  const staffEntry = sp.locator('#logList .log-item').first();
+  await staffEntry.locator('.log-main').click();
+  const staffDetails = await staffEntry.locator('.log-details').innerText().catch(()=> '');
+  check('staff see the details too, without the owner-only cost breakdown', /Customer charged/.test(staffDetails) && /Profit|Loss/.test(staffDetails) && !/Base fee|Total cost|Auto-save/.test(staffDetails), staffDetails.replace(/\s+/g,' ').slice(0,200));
+  check('...and still see the cost line on the entry', /cost -₦/.test(await staffEntry.locator('.log-main').innerText()));
+  await staffEntry.locator('.log-main').click();
   await op.click('#summaryToggle');
   check('owner totals today = 2 transactions', await until(async()=> (await op.textContent('#txCount')).startsWith('2 transactions')), await op.textContent('#txCount'));
 

@@ -527,7 +527,21 @@
   .log-date-sep:first-child{ margin-top: 2px; }
   .log-day-group{ background: var(--surface-2); border-radius: var(--radius-sm); padding: 2px 14px; }
   .log-day-group .log-item:last-child{ border-bottom:none; }
-  .log-item{ display:flex; align-items:center; padding: 13px 0; border-bottom: 1px solid var(--line-soft); gap: 12px; }
+  .log-item{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding: 13px 0; border-bottom: 1px solid var(--line-soft); gap: 0 12px; }
+  .log-main{ display:flex; align-items:center; gap:12px; min-width:0; width:100%; padding:0; border:0; background:transparent; color:inherit; text-align:left; font:inherit; cursor:pointer; border-radius:6px; }
+  .log-main:focus-visible{ outline:2px solid var(--theme); outline-offset:3px; }
+  .log-main:hover .log-expand-mark{ color:var(--theme-soft); }
+  .log-main .log-right{ margin-left:auto; }
+  .log-expand-mark{ color:var(--muted-2); font-size:15px; line-height:1; transition:transform .15s; }
+  .log-main[aria-expanded="true"] .log-expand-mark{ transform:rotate(180deg); }
+  .log-details{ grid-column:1 / -1; margin:12px 0 2px 44px; padding:12px; background:var(--surface); border:1px solid var(--line-soft); border-radius:var(--radius-sm); }
+  .log-detail-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 18px; }
+  .log-detail-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:7px 0; border-bottom:1px solid var(--line-soft); font-size:11.5px; min-width:0; }
+  .log-detail-row span{ color:var(--muted-strong); }
+  .log-detail-row strong{ color:var(--text); text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+  .log-detail-row.owner-only strong{ color:var(--muted-strong); }
+  .log-details[hidden]{ display:none; }
+  @media (max-width: 420px){ .log-detail-grid{ grid-template-columns:minmax(0,1fr); } .log-details{ margin-left:0; } }
   .log-icon{ width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
   .log-icon svg{ width:15px; height:15px; }
   .log-icon.out{ background: rgba(251,122,122,0.12); color: var(--loss); }
@@ -539,17 +553,17 @@
   .log-left .badge{ display:block; font-size: 11.34px; font-weight: 500; line-height:1.3; margin-bottom: 6px; font-family: 'Inter', sans-serif; }
   .badge.moniepoint{ color: var(--mp-soft); }
   .badge.opay{ color: var(--op-soft); }
-  .log-left .type{ font-size: 11.34px; color: var(--text); font-weight:500; }
+  .log-left .type{ display:block; font-size: 11.34px; color: var(--text); font-weight:500; }
   /* Money into the terminal (withdrawals) is light green; money out (transfers) light red. */
   :root{ --flow-in: #6EE7B7; --flow-out: #FCA5A5; }
   [data-theme="day"]{ --flow-in: #059669; --flow-out: #DC2626; }
   .log-left .type.flow-in, .log-left .flow-in{ color: var(--flow-in); }
   .log-left .type.flow-out, .log-left .flow-out{ color: var(--flow-out); }
-  .log-left .samebank-sublabel{ font-size: 11.34px; font-weight:500; margin-top:1px; }
+  .log-left .samebank-sublabel{ display:block; font-size: 11.34px; font-weight:500; margin-top:1px; }
   .log-left .type.samebank-mp, .log-left .samebank-sublabel.samebank-mp{ color: var(--mp-soft); }
   .log-left .type.samebank-op, .log-left .samebank-sublabel.samebank-op{ color: var(--op-soft); }
-  .log-left .date{ font-size: 11px; color: var(--muted-strong); margin-top: 4px; font-weight:500; }
-  .log-left .amountline{ font-size: 11px; color: var(--muted-strong); margin-top: 3px; font-weight:500; font-variant-numeric: tabular-nums; }
+  .log-left .date{ display:block; font-size: 11px; color: var(--muted-strong); margin-top: 4px; font-weight:500; }
+  .log-left .amountline{ display:block; font-size: 11px; color: var(--muted-strong); margin-top: 3px; font-weight:500; font-variant-numeric: tabular-nums; }
   .log-left .amountline .fig{ color: inherit; font-size: inherit; font-weight:500; }
   .log-left .feenote{ font-size: 10.5px; color: var(--muted-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
   .log-left{ flex:1; min-width:0; }
