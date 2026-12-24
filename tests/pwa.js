@@ -4,7 +4,8 @@ const { chromium } = require('playwright');
 const path = require('path');
 const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
-const PAGE = 'http://127.0.0.1:8000/index.html?emulator=1';
+// (Runs on the usual ports: it tests the app's own files, so nothing in them is swapped.)
+const PAGE = emu.WEB + '/index.html?emulator=1';
 let failures = 0;
 const check = (label, ok, extra='') => { if(!ok) failures++; console.log(`${ok?'PASS':'FAIL'}  ${label}${extra?'  ['+extra+']':''}`); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -66,7 +67,7 @@ function sideAware(p){
   const p = sideAware(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.message));
 
   await p.goto(PAGE);
-  const manifest = await (await fetch('http://127.0.0.1:8000/manifest.webmanifest')).json();
+  const manifest = await (await fetch(emu.WEB + '/manifest.webmanifest')).json();
   check('the app has an install manifest with icons', manifest.display === 'standalone' && manifest.icons.some(i => i.sizes === '512x512'));
   await p.waitForSelector('#authForm', { state:'visible' });
   await p.click('#authRole button[data-val="owner"]'); await p.fill('#authEmail', 'owner@test.com'); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
@@ -118,7 +119,7 @@ function sideAware(p){
   await c.setOffline(false);
   check('it uploads when the internet is back', await until(async()=> (await p.textContent('#syncBadge')) === 'Connected', 30000), await p.textContent('#syncBadge'));
   // and the owner's data really reached the server
-  const n = await fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions`, { headers:{ Authorization:'Bearer owner' } }).then(r=>r.json());
+  const n = await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions`, { headers:{ Authorization:'Bearer owner' } }).then(r=>r.json());
   check('...both entries are on the server', (n.documents || []).length === 2, String((n.documents || []).length));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

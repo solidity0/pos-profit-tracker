@@ -2,9 +2,10 @@
 // the local emulator; Google's token endpoint and Brevo are stand-ins that record what they got.
 import http from 'node:http';
 import { generateKeyPairSync } from 'node:crypto';
+import emu from './emulator.cjs';
 import worker from '../email-service/worker.js';
 
-export const APP_ORIGIN = 'http://127.0.0.1:8000';
+export const APP_ORIGIN = emu.WEB;
 
 function limiter(limit){
   const seen = {};
@@ -18,7 +19,7 @@ export async function startEmailService({ port = 0, ipLimit = null, addressLimit
   const env = {
     APP_URL: `${APP_ORIGIN}/index.html?emulator=1`, APP_ORIGIN, PROJECT_ID: 'ledger-3c7f0', WEB_API_KEY: 'test',
     SENDER_NAME: 'Ledger', SENDER_EMAIL: 'sender@test.com', BREVO_API_KEY: 'brevo-test-key',
-    IDENTITY_BASE: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com'
+    IDENTITY_BASE: emu.AUTH + '/identitytoolkit.googleapis.com'
   };
   if(ipLimit) env.IP_LIMIT = limiter(ipLimit);
   if(addressLimit) env.ADDRESS_LIMIT = limiter(addressLimit);

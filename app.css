@@ -242,6 +242,7 @@
     .dashboard-row > #calcCard{ order: 1; }
     #safetyCard{ order: 2; margin-bottom: 0; }
     .dashboard-row > #settingsCard{ order: 3; }
+    .dashboard-row > .cash-card{ order: 2; }
     /* Once open, Performance Overview and Educational & Safety Tips are exactly as tall as
        the Log a Transaction card (like the other open cards) and scroll inside, so they
        never grow past their neighbours or push the next row down the page. */
@@ -515,6 +516,43 @@
   .pdfbtn:hover{ border-color: var(--theme); }
   .pdfbtn svg{ width:15px; height:15px; flex-shrink:0; }
   .pdfbtn:disabled{ opacity:0.6; cursor:default; }
+
+  .log-search{ position: relative; margin-bottom: 10px; }
+  .log-search input:not([type="checkbox"]){ padding-right: 44px; }
+  .log-search-x{ position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border: none; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
+  /* Pending and Daily Count. */
+  #pendingContent, #countContent{ margin-top: 14px; }
+  .cash-card .hint{ text-align: center; margin-bottom: 12px; }
+  .cash-card .row2{ grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cash-card .field input[type="date"]{ min-width: 0; max-width: 100%; padding-left: 8px; padding-right: 8px; }
+  @media (max-width: 420px){ .cash-card .field input[type="date"]{ font-size: 13.5px; } }
+  @media (max-width: 420px) and (pointer: coarse){ .cash-card .field input[type="date"]{ font-size: 16px; } .cash-dates{ grid-template-columns: minmax(0, 1fr) !important; } }
+  .cash-more{ margin-top: 14px; }
+  .cash-more summary{ cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: center; padding: 6px 0; }
+  .owed-item{ border-top: 1px solid var(--line-soft); padding: 12px 0; }
+  .owed-head, .count-line{ display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .owed-head span{ font-weight: 700; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .owed-head strong, .count-line strong{ font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+  .owed-meta{ font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  .owed-meta .late{ color: var(--loss); font-weight: 700; }
+  .owed-actions{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+  .owed-actions button{ padding: 9px 12px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
+  .owed-actions button.armed{ border-color: var(--accent); color: var(--accent); }
+  .owed-actions .owed-remove{ margin-left: auto; color: var(--loss); }
+  .owed-part{ display: flex; gap: 8px; margin-top: 9px; }
+  .owed-part .field{ flex: 1; margin: 0; }
+  .owed-part button{ padding: 0 16px; border-radius: var(--radius-sm); border: none; background: var(--theme); color: var(--theme-text); font: 700 13px 'Inter', sans-serif; cursor: pointer; }
+  .provider-filter.count-tabs{ grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+  .count-line{ padding: 7px 0; font-size: 13px; color: var(--text-dim); }
+  .count-line.total{ border-top: 1px solid var(--line-soft); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+  .count-box{ border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); padding: 10px 14px; margin-top: 10px; }
+  .count-verdict{ text-align: center; font: 700 18px 'Space Grotesk', sans-serif; padding: 8px 0 4px; }
+  .count-verdict.ok, .count-ok{ color: var(--profit) !important; }
+  .count-verdict.short, .count-short{ color: var(--loss) !important; }
+  .count-verdict.over, .count-over{ color: var(--accent) !important; }
+  .terminal-row{ display: flex; gap: 8px; align-items: center; }
+  .terminal-row .field{ flex: 1; margin: 6px 0; }
+  .terminal-row button{ width: 42px; height: 42px; border: none; background: none; color: var(--loss); font-size: 15px; cursor: pointer; }
 
   .log-date-sep{ font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 0 6px; font-family: 'Space Grotesk', sans-serif; }
   /* Three columns with equal outer sides, so the middle button (Share PDF) sits in the true
