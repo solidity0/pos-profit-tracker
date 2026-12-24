@@ -3836,7 +3836,7 @@
   const PENDING_PAID_DAYS = 30, COUNT_DAYS_BACK = 7;
   let pendingOpen = [], pendingRecent = [], counts = {};
   let cashUnsubs = [], pendingReady = false, countsReady = false, cashError = false;
-  let pendingEditId = null;      // the entry whose Edit boxes are open (owner)
+  let pendingEditId = null;      // the entry whose Edit boxes are open
   let pendingPartId = null;      // the entry whose "Part payment" box is open
   let countPart = 'opening', countFormKey = '', countEditing = false;
   let lastToday = dayKey(new Date());
@@ -3904,10 +3904,10 @@
     $('#pendingName').value = ''; $('#pendingAmount').value = ''; $('#pendingDue').value = ''; $('#pendingGiven').value = today;
     cashStatus('#pendingStatus', 'Added ✓', 'deepgreen');
   });
-  // The owner corrects an entry. What it said before is kept with it, for Activity.
+  // Anyone on the team can correct an entry. What it said before is kept with it, for Activity.
   function editPending(id){
     const p = pendingOpen.find(x => x.id === id);
-    if(!p || role !== 'owner') return;
+    if(!p) return;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     const name = $('#pendingEditName').value.trim(), amount = money2(numVal('#pendingEditAmount')), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
     if(!name) return fail("Enter the customer's name.");
@@ -3983,9 +3983,9 @@
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
         <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>
-        <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button>${role === 'owner' ? `<button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button><button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
+        <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
-        ${pendingEditId === p.id && role === 'owner' ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
+        ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
           <div class="field"><label>Customer name</label><input type="text" id="pendingEditName" maxlength="40" autocomplete="off" /></div>
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
           <div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
@@ -4345,13 +4345,13 @@
         + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
         + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
       const now = dayProfit(day);
-      if(countPart === 'closing' && (now.n !== saved.txCount || Math.abs(now.profit - saved.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report.${role === 'owner' ? ' Change it to count again.' : ' Ask the owner to count again.'}</div>`;
+      if(countPart === 'closing' && (now.n !== saved.txCount || Math.abs(now.profit - saved.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Change it to count again.</div>`;
     }
     html += '<div class="count-box">' + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
       + line('Cash at hand', fmt(saved.cash)) + (cashPartsOf(saved).length > 1 ? cashLine(saved) : '')
       + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
       + `<div class="owed-meta">Logged by ${escapeHtml(nameFor(saved.firstBy || saved.by))} · ${stampText(saved.firstAtMs || saved.atMs)}${saved.firstBy ? `<br>Changed by ${escapeHtml(nameFor(saved.by))} · ${stampText(saved.atMs)}` : ''}</div></div>`;
-    if(role === 'owner') html += `<button class="pdfbtn" id="countEditBtn" type="button">Change ${name}</button>`;
+    html += `<button class="pdfbtn" id="countEditBtn" type="button">Change ${name}</button>`;
     if(root._html === html && root.innerHTML) return;
     root._html = html;
     root.innerHTML = html;
@@ -4388,7 +4388,7 @@
     // A Morning's pending is worked out from what it stands on, until a later report settles it.
     if(part !== 'opening') data.pending = reportPending(day, part, base);
     if(before) Object.assign(data, { basePart: before, basePending: reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: countVal('added'), takenOut: countVal('takenOut') });
-    armTapTwice($('#countSaveBtn'), 'Save ' + name, role === 'owner' ? 'Tap again to save' : 'Tap again: only the owner can change it after', ()=>{
+    armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
         .catch(err => fail('Not saved: ' + err.message));
       countEditing = false;
