@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=5909b4f1" />
+<link rel="stylesheet" href="app.css?v=cee464d2" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -438,20 +438,22 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div id="countContent" style="display:none;">
       <div class="field"><label>Day</label><input type="date" id="countDay" /></div>
       <div class="provider-filter count-tabs" id="countPart">
-        <button type="button" data-val="opening" class="active">Opening</button>
-        <button type="button" data-val="closing">Closing</button>
+        <button type="button" data-val="opening" class="active">Morning</button>
+        <button type="button" data-val="afternoon">Afternoon</button>
+        <button type="button" data-val="evening">Evening</button>
+        <button type="button" data-val="closing">Night</button>
       </div>
       <div class="hint" id="countHint"></div>
       <div id="countForm">
         <div id="countFields"></div>
-        <div class="count-line"><span>Pending</span><strong id="countPending">₦0</strong></div>
+        <div class="count-line owed"><span>Pending</span><strong id="countPending">₦0</strong></div>
         <div class="count-line total"><span>Total</span><strong id="countTotal">₦0</strong></div>
-        <button class="addbtn" id="countSaveBtn" type="button">Save opening</button>
+        <button class="addbtn" id="countSaveBtn" type="button">Save Morning</button>
         <div class="hint count-shared">Everyone on your team sees it once it's saved.</div>
       </div>
       <div class="status" id="countStatus" role="status"></div>
       <div id="countResult"></div>
-      <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past counts</summary><div id="countHistory"></div></details>
+      <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past reports</summary><div id="countHistory"></div></details>
     </div>
   </div>
 
@@ -768,7 +770,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </div>
       <div class="provider-filter" id="loggedByFilter" style="display:none;"></div>
       </div>
-      <!-- Activity (owner): who's on now, last sign-ins, deletes and team changes. -->
+      <!-- Activity (owner): who's on now, last sign-ins, and everything done in Ledger. -->
       <div class="card owner-only" id="activityCard">
         <div class="calc-topbar tips-topbar">
           <button class="calc-back" id="activityBackBtn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
@@ -795,6 +797,13 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <div class="field" style="margin-bottom:0;"><label>Start Date</label><input type="date" id="activityFrom" /></div>
             <div class="field" style="margin-bottom:0;"><label>End Date</label><input type="date" id="activityTo" /></div>
           </div>
+          <div class="provider-filter activity-kind" id="activityKind">
+            <button data-val="all" class="active">Everything</button>
+            <button data-val="tx">Transactions</button>
+            <button data-val="pending">Pending</button>
+            <button data-val="report">Reports</button>
+            <button data-val="team">Team &amp; settings</button>
+          </div>
           <div id="activityList" class="activity-list"></div>
         </div>
       </div>
@@ -802,6 +811,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=d26bdff9"></script>
+<script src="app.js?v=f2561bcf"></script>
 </body>
 </html>

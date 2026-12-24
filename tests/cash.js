@@ -139,8 +139,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '.owed-item:has-text("Early") .owed-remove');
   check('...and goes when it is removed', await until(async()=> (await text(op, '#countTotal')) === '₦1,044,453'), await text(op, '#countTotal'));
   await twice(op, '#countSaveBtn');
-  check('the opening is saved', await until(async()=> /Opening total₦1,044,453/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  check('the opening is saved', await until(async()=> /Morning total₦1,044,453/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
 
+  check('it shows the date and time, and so does its button', /Logged by Boss · \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(await text(op, '#countResult')) && /^Morning\d{1,2} \w{3} \d{4} \d{1,2}:\d{2} [ap]m$/.test(await text(op, '#countPart button[data-val="opening"]')) && /^NightUsually 10 pm$/.test(await text(op, '#countPart button[data-val="closing"]')), await text(op, '#countPart'));
+  const red = await op.evaluate(()=>{ const c = s => getComputedStyle(document.querySelector(s)).color; return [getComputedStyle(document.documentElement).getPropertyValue('--loss'), c('#pendingToggle > span:not(.log-caret)'), c('#pendingTotal'), c('#countResult .count-line.owed strong'), c('.owed-remove')]; });
+  check('the Pending heading and totals are red', red.slice(1).every(x => x === red[4]), red.join(' '));
   check('...with the cash added up and each part shown', /Cash at hand₦578,100₦47,000 \+ ₦430,000 \+ ₦93,500 \+ ₦7,600/.test(await text(op, '#countResult')), await text(op, '#countResult'));
   await op.click('#countEditBtn');
   check('changing it brings every cash box back', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:3"]')) === '7,600' && (await op.$$('#cashBoxes input')).length === 4));
@@ -202,7 +205,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await fillCount(sp, { [ids[1]]: 190566 });
   await twice(sp, '#countSaveBtn');
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
-  check('...and the earlier error is gone', /Closing saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
+  check('...and the earlier error is gone', /Night saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
   check('staff cannot change a saved count', !(await sp.$('#countEditBtn')));
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
   const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
@@ -216,10 +219,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the owner sees the same result', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦1,000'));
   await op.click('#countEditBtn'); await fillCount(op, { takenOut: 1000 }); await twice(op, '#countSaveBtn');
   check('money taken out is allowed for: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
-  check('the heading and Past counts say so', /Today: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
+  check('the heading and Past counts say so', /Night: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
-  check('logging after the count warns that it is out of date', await until(async()=> /changed after this count/.test(await text(op, '#countResult'))));
+  check('logging after the count warns that it is out of date', await until(async()=> /changed after this report/.test(await text(op, '#countResult'))));
   await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-phone.png') }); await sp.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-pc.png') });
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
@@ -234,13 +237,45 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#sideMenuBtn'); await op.click('#activityToggle');
   const acts = async () => (await op.$$eval('#activityList .activity-item', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join(' | ');
   const seen = await acts();
-  check('Activity says who logged the opening', /Boss logged a daily report ?Opening · [^|]*₦1,044,453/.test(seen), seen);
-  check('...and the closing, and who changed it', /Helper logged a daily report ?Closing · [^|]*Balanced/.test(seen) && /Boss changed a daily report ?Closing/.test(seen));
+  check('Activity says who logged the opening', /Boss logged a daily report ?Morning · [^|]*₦1,044,453/.test(seen), seen);
+  check('...and the closing, and who changed it', /Helper logged a daily report ?Night · [^|]*Balanced/.test(seen) && /Boss changed a daily report ?Night/.test(seen));
   check('...who added a pending payment', /Boss added a pending payment ?Bola · ₦5,000/.test(seen));
   check('...and who recorded one paid back', /Boss recorded a pending payment paid back ?Ada paid ₦10,000/.test(seen) && /Jim paid ₦1,500 · nothing left to pay/.test(seen));
+  check('...and the transactions, with who logged them', /(Boss|Helper) logged a transaction ?[^|]*₦/.test(seen), seen);
+  check('...and settings changes', /Boss changed the settings ?[^|]*Terminal/.test(seen), seen);
   await op.screenshot({ path: path.join(OUT, 'activity-phone.png') });
+  const chip = () => op.evaluate(()=>{ const c = getComputedStyle(document.querySelector('#activityKind button.active')); return c.backgroundColor + ' ' + c.color; });
+  const themeWas = await op.evaluate(()=> document.documentElement.getAttribute('data-theme') || document.body.getAttribute('data-theme'));
+  const paint = async t => { await op.evaluate(t => (document.documentElement.hasAttribute('data-theme') ? document.documentElement : document.body).setAttribute('data-theme', t), t); await wait(400); return chip(); };
+  const dayChip = await paint('day'), nightChip = await paint('night');
+  await op.screenshot({ path: path.join(OUT, 'activity-phone-dark.png') });
+  await paint(themeWas);
+  check('chosen buttons are black by day and white in the dark', dayChip === 'rgb(0, 0, 0) rgb(255, 255, 255)' && nightChip === 'rgb(255, 255, 255) rgb(0, 0, 0)', dayChip + ' / ' + nightChip);
+  await op.click('#activityKind button[data-val="pending"]');
+  check('it can show only pending payments', /pending payment/.test(await acts()) && !/daily report|signed in|transaction|settings/.test(await acts()), await acts());
+  await op.click('#activityKind button[data-val="team"]');
+  check('...or only team and settings', /changed the settings/.test(await acts()) && !/pending payment|daily report|logged a transaction/.test(await acts()), await acts());
+  await op.click('#activityKind button[data-val="all"]');
   await owe(sp, 'Tunde', '900', ymd(0));
   check('...by itself when staff add one', await until(async()=> /Helper added a pending payment ?Tunde · ₦900/.test(await acts())), await acts());
+  await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+  // ---------- the owner edits an entry ----------
+  check('staff have no Edit button', !(await sp.$('.owed-edit')) && !!(await sp.$('.owed-item')));
+  await op.click('.owed-item:has-text("Tunde") .owed-edit');
+  check('Edit opens with what was entered', (await op.inputValue('#pendingEditName')) === 'Tunde' && (await op.inputValue('#pendingEditAmount')) === '900' && (await op.inputValue('#pendingEditGiven')) === ymd(0));
+  check('the buttons of an entry fit on one line', await op.evaluate(()=> new Set([...document.querySelector('.owed-actions').children].map(b => b.offsetTop)).size === 1));
+  await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-edit-phone.png') });
+  await op.fill('#pendingEditAmount', '1250');
+  await owe(sp, 'Zed', '100', ymd(0)); await until(async()=> /Zed/.test(await text(op, '#pendingList')));
+  check('...and keeps what is typed when a teammate adds one', (await op.inputValue('#pendingEditAmount')) === '1,250');
+  await twice(op, '.owed-item:has-text("Zed") .owed-remove'); await until(async()=> !/Zed/.test(await text(op, '#pendingList')));
+  await op.fill('#pendingEditName', 'Tunde B'); await op.click('.owed-edit-save');
+  check('the new amount shows for everyone, with who edited it', await until(async()=> /Tunde B₦1,250[\s\S]*Edited by Boss/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
+  await op.click('.owed-item:has-text("Ada") .owed-edit'); await op.fill('#pendingEditAmount', '9000'); await op.click('.owed-edit-save');
+  check("it can't go below what is already paid", /₦10,000 is already paid back/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
+  await op.click('.owed-item:has-text("Ada") .owed-edit');
+  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  check('Activity says what was edited, and what was removed', await until(async()=>{ const t = await acts(); return /Boss edited a pending payment ?Tunde renamed Tunde B · ₦900 → ₦1,250/.test(t) && /Boss removed a pending payment ?Zed · ₦100 owed/.test(t) && /Helper added a pending payment ?Zed · ₦100/.test(t) && /Helper added a pending payment ?Tunde · ₦900/.test(t); }), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await twice(op, '.owed-item:has-text("Tunde") .owed-remove'); await until(async()=> !/Tunde/.test(await text(op, '#pendingList')));
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
@@ -255,12 +290,29 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // Started in the middle of the day: what was logged before the opening is already in its figures.
   check('an opening after some transactions asks for what is there now', /3 transactions are already logged today/.test(await text(op, '#countHint')), await text(op, '#countHint'));
   await twice(op, '#countSaveBtn');
-  check('...and includes everything owed', await until(async()=> /Pending₦93,800Opening total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
-  await op.click('#countPart button[data-val="closing"]');
-  await fillCount(op, { 'cash:0': 777, 't:Opay': 888 });
-  await wait(400); // the button ignores a tap this soon after the last one (a phone's ghost double-tap)
-  await twice(op, '#countSaveBtn');
-  check('...so nothing changing since is Balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), JSON.stringify(await op.evaluate(()=> ({ status: document.querySelector('#countStatus').textContent, btn: document.querySelector('#countSaveBtn').textContent, armed: document.querySelector('#countSaveBtn').dataset.armed, result: document.querySelector('#countResult').textContent, boxes: [...document.querySelectorAll('#countFields input')].map(x => x.dataset.key + '=' + x.value).join() }))));
+  check('...and includes everything owed', await until(async()=> /Pending₦93,800Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  const report = async (part, v) => { await op.click(`#countPart button[data-val="${part}"]`); await fillCount(op, v); await wait(400); await twice(op, '#countSaveBtn'); }; // (the button ignores a tap too soon after the last one)
+  const fix = async v => { await op.click('.owed-item:has-text("Bola") .owed-edit'); await op.fill('#pendingEditAmount', v); await op.click('.owed-edit-save'); };
+  await fix('4000');
+  check('correcting a debt corrects the Morning it was in', await until(async()=> /Pending₦92,800Morning total₦94,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  await fix('5000'); await until(async()=> /Morning total₦95,465/.test(await text(op, '#countResult')));
+  await report('afternoon', { 'cash:0': 677, 't:Opay': 888 });
+  check('the Afternoon is compared with the Morning', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦100' && /Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn'); // profit 200
+  await until(async()=> /4 transactions/.test(await text(op, '#logCount')));
+  await report('evening', { 'cash:0': 877, 't:Opay': 888 });
+  check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,365Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  await report('closing', { 'cash:0': 877, 't:Opay': 888 });
+  check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,565Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  check('Past reports list all four with their times', /Morning\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465Afternoon\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,365Short by ₦100Evening\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced ✓Night\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'reports-phone.png') });
+  // The day can start with the Afternoon; an earlier report can't be added after it.
+  await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
+  await until(async()=> /Not started today/.test(await text(op, '#countSub')));
+  await report('afternoon', { 'cash:0': 50 });
+  check('a day can start with the Afternoon', await until(async()=> /Afternoon total₦93,850/.test(await text(op, '#countResult'))) && !(await op.$('.count-verdict')), await text(op, '#countStatus') + await text(op, '#countResult'));
+  await op.click('#countPart button[data-val="opening"]');
+  check('...and then the Morning can no longer be added', (await op.isDisabled('#countSaveBtn')) && /Afternoon is already saved/.test(await text(op, '#countHint')), await text(op, '#countHint'));
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------
@@ -272,7 +324,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await search('airtime'); check('...words match too', await until(async()=> (await found()) === 1));
   await search('99999'); check('...nothing found says so and offers all time', await until(async()=> /Nothing matches "99999"/.test(await text(op, '#emptyState')) && await op.isVisible('#logSearchAllBtn')));
   await op.click('#logSearchClear');
-  check('...and ✕ brings everything back', await until(async()=> (await found()) === 3 && await op.isVisible('#clearLogBtn') && (await text(op, '#logCount')) === '3 transactions'));
+  check('...and ✕ brings everything back', await until(async()=> (await found()) === 4 && await op.isVisible('#clearLogBtn') && (await text(op, '#logCount')) === '4 transactions'));
 
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

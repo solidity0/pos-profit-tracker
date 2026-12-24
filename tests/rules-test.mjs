@@ -166,6 +166,11 @@ console.log('--- activity (everyone notes their own; only the owner reads; nobod
   await expect('staff notes a sign-in as someone else', false, ()=>setDoc(act('SA','a3'), ev(A, 'login')));
   await expect('staff backdates an entry', false, ()=>setDoc(act('SA','a4'), { type:'login', uid:SA, at: Timestamp.fromDate(new Date(Date.now() - 86400e3)) }));
   await expect('staff notes a team change (owner only)', false, ()=>setDoc(act('SA','a5'), ev(SA, 'staff_added', { detail:'x' })));
+  await expect('staff notes a download', true, ()=>setDoc(act('SA','b1'), ev(SA, 'export', { detail:'Spreadsheet' })));
+  for(const type of ['settings', 'profile', 'staff_changed']){
+    await expect(`staff notes a ${type} change (owner only)`, false, ()=>setDoc(act('SA','b2'), ev(SA, type, { detail:'x' })));
+    await expect(`owner notes a ${type} change`, true, ()=>setDoc(act('A','b-' + type), ev(A, type, { detail:'x' })));
+  }
   await expect('staff notes an unknown kind of event', false, ()=>setDoc(act('SA','a6'), ev(SA, 'anything')));
   await expect('staff adds extra fields', false, ()=>setDoc(act('SA','a7'), ev(SA, 'login', { note:'hi' })));
   await expect('staff adds an over-long detail', false, ()=>setDoc(act('SA','a8'), ev(SA, 'delete', { detail:'x'.repeat(201) })));
@@ -196,6 +201,9 @@ console.log('--- pending (the team adds and records payments; only the owner cor
   await expect('staff marks it settled with money left', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 5000, first), settled:true }));
   await expect('staff changes the amount owed', false, ()=>updateDoc(owed('SA','p1'), { amount:10000 }));
   await expect('staff removes it', false, ()=>updateDoc(owed('SA','p1'), { deleted:true, settled:true }));
+  await expect('the owner corrects the amount and keeps the old one', true, ()=>updateDoc(owed('A','p1'), { amount:31000, edits:[{ by:A, atMs:1, from:30000, to:31000, name:'Ada', what:'x' }] }));
+  await expect('the owner puts it back', true, ()=>updateDoc(owed('A','p1'), { amount:30000 }));
+  await expect('staff changes the record of edits', false, ()=>updateDoc(owed('SA','p1'), { edits:[] }));
   await expect('staff records the rest', true, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 20000, first), settled:true }));
   await expect('the owner removes one', true, ()=>updateDoc(owed('A','p1'), { deleted:true, settled:true }));
   await expect('nobody erases one', false, ()=>deleteDoc(owed('A','p1')));
@@ -210,6 +218,12 @@ console.log('--- daily count (each part saved once by the team; only the owner c
   const save = (who, day, f, cash, extra={}) => ()=>setDoc(cnt(who, day), { day, [f]: part(accounts[who], cash), updatedBy:accounts[who], updatedAt:serverTimestamp(), ...extra }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
   await expect('staff saves the opening', true, save('SA','2026-12-24','opening',1000));
   await expect('staff changes the saved opening', false, save('SA','2026-12-24','opening',900));
+  await expect('staff saves the afternoon', true, save('SA','2026-12-24','afternoon',1100));
+  await expect('staff changes the saved afternoon', false, save('SA','2026-12-24','afternoon',1000));
+  await expect('the owner changes the afternoon', true, save('A','2026-12-24','afternoon',1150));
+  await expect('staff saves the evening', true, save('SA','2026-12-24','evening',1200));
+  await expect('staff changes the saved evening', false, save('SA','2026-12-24','evening',1000));
+  await expect('staff saves a report that does not exist', false, save('SA','2026-12-24','midnight',1));
   await expect('staff saves the closing', true, save('SA','2026-12-24','closing',1200));
   await expect('staff changes the saved closing', false, save('SA','2026-12-24','closing',1300));
   await expect('staff erases the opening', false, ()=>setDoc(cnt('SA','2026-12-24'), { day:'2026-12-24', updatedBy:SA, updatedAt:serverTimestamp() }));
