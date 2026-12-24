@@ -4395,7 +4395,7 @@
     $('#countHistoryWrap').style.display = days.length ? '' : 'none';
     $('#countHistory').innerHTML = days.map(d => `<div class="owed-item"><div class="owed-head"><span>${dayText(d)}</span></div>${partsIn(counts[d]).map(p =>{
       const r = countCompare(d, p), v = verdictOf(d, p), x = counts[d][p];
-      return `<div class="count-line past-report" role="button" tabindex="0" data-day="${d}" data-part="${p}"><span>${PART_NAMES[p]}<small>${stampText(x.firstAtMs || x.atMs)}</small></span><strong>${fmt(r.total)}${v ? `<small class="count-${v.cls}">${v.text}</small>` : ''}</strong></div>`;
+      return `<div class="count-line past-report" role="button" tabindex="0" data-day="${d}" data-part="${p}"><span>${PART_NAMES[p]}<small>${isHandover(p) ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))}</small><small>${stampText(x.firstAtMs || x.atMs)}</small></span><strong>${fmt(r.total)}${v ? `<small class="count-${v.cls}">${v.text}</small>` : ''}</strong></div>`;
     }).join('')}</div>`).join('');
     const t = counts[today] || {}, last = partsIn(t).pop(), lastCmp = last && verdictOf(today, last);
     $('#countSub').textContent = !last ? 'Not started today' : `${PART_NAMES[last]}: ${lastCmp ? lastCmp.text : 'saved'}`;
