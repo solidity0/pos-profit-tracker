@@ -3533,7 +3533,7 @@
   }
 
   function startSettingsListener(){
-    settingsListenerRun++; settingsSaving = 0; settingsNoted = null;
+    settingsListenerRun++; settingsSaving = 0; settingsNoted = null; terminalDrafts = {};
     settingsUnsub = fb.onSnapshot(bdoc('settings', 'shop'), (snap)=>{
       if(snap.metadata.hasPendingWrites || settingsSaving > 0) return; // our own edit echoing back
       if(!snap.exists()){
@@ -4041,15 +4041,18 @@
   }
 
   // --- Other terminals (Settings)
+  // Names typed but not saved with ✓ yet, by terminal id (a new one starts blank).
+  let terminalDrafts = {};
   function renderTerminalsEditor(){
     const root = $('#terminalsEditor');
     if(root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // don't take a name away while it's typed
-    const list = Array.isArray(settings.terminals) ? settings.terminals : [];
-    root.innerHTML = list.map(t => `<div class="terminal-row${t.name ? '' : ' unsaved'}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
+    const saved = (Array.isArray(settings.terminals) ? settings.terminals : []).filter(t => t.name);
+    const list = saved.concat(Object.keys(terminalDrafts).filter(id => !saved.some(t => t.id === id)).map(id => ({ id, name: '' })));
+    root.innerHTML = list.map(t => `<div class="terminal-row${t.id in terminalDrafts ? ' unsaved' : ''}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.id in terminalDrafts ? terminalDrafts[t.id] : t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
     root.querySelectorAll('.terminal-row').forEach(el =>{
       const id = el.dataset.id, input = el.querySelector('input');
       const savedName = () => ((settings.terminals || []).find(x => x.id === id) || {}).name || '';
-      // ✓ saves, and so do Enter and leaving the box, so a name is never lost.
+      // Only ✓ saves. Until then the name stays in the box, marked as not saved.
       const save = ()=>{
         let name = input.value.trim();
         const list = settings.terminals || [];
@@ -4069,24 +4072,31 @@
           saveSettings(); renderCount();
         }
         input.value = name;
+        delete terminalDrafts[id];
         el.classList.remove('unsaved');
         cashStatus('#terminalsStatus', `${name} saved ✓`, 'deepgreen');
       };
-      input.addEventListener('input', ()=> el.classList.toggle('unsaved', !input.value.trim() || input.value.trim() !== savedName()));
-      input.addEventListener('change', save);
+      input.addEventListener('input', ()=>{
+        if(savedName() && input.value.trim() === savedName()) delete terminalDrafts[id]; else terminalDrafts[id] = input.value;
+        el.classList.toggle('unsaved', id in terminalDrafts);
+      });
+      input.addEventListener('blur', ()=>{ if(id in terminalDrafts && input.value.trim()) cashStatus('#terminalsStatus', `${input.value.trim()} is not saved yet. Tap ✓ to save it.`, 'error'); });
       input.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); input.blur(); } });
       el.querySelector('.terminal-save').addEventListener('click', save);
       el.querySelector('.terminal-remove').addEventListener('click', ()=>{
-        settings.terminals = (settings.terminals || []).filter(x => x.id !== id);
+        const wasSaved = !!savedName();
+        delete terminalDrafts[id];
         cashStatus('#terminalsStatus', '');
-        saveSettings(); renderTerminalsEditor(); renderCount();
+        if(wasSaved){ settings.terminals = settings.terminals.filter(x => x.id !== id); saveSettings(); renderCount(); }
+        renderTerminalsEditor();
       });
     });
   }
   $('#addTerminalBtn').addEventListener('click', ()=>{
-    // Not saved until it has a name (the change above saves it).
-    settings.terminals = (settings.terminals || []).filter(t => t.name).concat({ id: 't' + Date.now().toString(36), name: '' });
     if(document.activeElement) document.activeElement.blur();
+    // One blank box at a time; it's only added to the shop once it's saved with ✓.
+    Object.keys(terminalDrafts).forEach(id =>{ if(!terminalDrafts[id].trim() && !(settings.terminals || []).some(t => t.id === id && t.name)) delete terminalDrafts[id]; });
+    terminalDrafts['t' + Date.now().toString(36)] = '';
     renderTerminalsEditor();
     const boxes = $('#terminalsEditor').querySelectorAll('input');
     boxes[boxes.length - 1].focus();
