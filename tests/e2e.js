@@ -5,12 +5,12 @@ const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
 const JSPDF = path.join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js');
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
-const PAGE = 'http://127.0.0.1:8000/index.html?emulator=1';
+const PAGE = emu.WEB + '/index.html?emulator=1';
 let failures = 0;
 const check = (label, ok, extra='') => { if(!ok) failures++; console.log(`${ok?'PASS':'FAIL'}  ${label}${extra?'  ['+extra+']':''}`); };
 async function ctx(b, name){
   // Service workers are tested separately (pwa.js); here they'd get in the way of the routes below.
-  const c = await b.newContext({ viewport:{width:390,height:844}, colorScheme:'light', serviceWorkers:'block', acceptDownloads:true });
+  const c = await b.newContext({ viewport:{width:390,height:844}, colorScheme:'light', serviceWorkers:'block', acceptDownloads:true }); await emu.usePorts(c);
   await c.route('https://www.gstatic.com/firebasejs/**', r => { const f = path.basename(new URL(r.request().url()).pathname); r.fulfill({ path: FB + f, contentType:'text/javascript' }); });
   await c.route('https://cdnjs.cloudflare.com/ajax/libs/jspdf/**', r => r.fulfill({ path: JSPDF, contentType:'text/javascript' }));
   await c.route('https://fonts.googleapis.com/**', r => r.abort());
@@ -30,6 +30,17 @@ async function logTx(p, type, amount, fee){
 }
 const logCount = p => p.$$eval('#logList .log-item:not(.deleted)', e => e.length);
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Taps a "tap again" button twice. Its list can redraw between the two taps (a save arriving),
+// which takes the first tap back, so the button is found afresh and tapped again if needed.
+async function tapTwice(find){
+  for(let i = 0; i < 6; i++){
+    const first = await find(); if(!first) return;
+    try{ await first.click({ timeout: 3000 }); await wait(500);
+      const again = await find(); if(!again) return;
+      if(await again.evaluate(el => el.dataset.armed === '1')){ await again.click({ timeout: 3000 }); return; }
+    }catch(e){ /* redrawn mid-tap: try again */ }
+  }
+}
 async function until(fn, ms=8000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(200); } return false; }
 
 // Owners reach Tips and Settings through the side menu: like a person would, open it before
@@ -118,7 +129,7 @@ function sideAware(p){
   await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.click('#sideCloseBtn');
   check('...and the × button', await until(async()=> !(await op.isVisible('#sideDrawer'))));
   // team names + import
-  await fetch('http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/staff/LDtRV9smFfdcudaBjiWixXyyg9A2', { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ name:{ stringValue:'Test Staff' } } }) });
+  await fetch(emu.DB + '/v1/projects/ledger-3c7f0/databases/(default)/documents/staff/LDtRV9smFfdcudaBjiWixXyyg9A2', { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ name:{ stringValue:'Test Staff' } } }) });
   await op.click('#settingsToggle');
   check('settings open without a password', await op.isVisible('#settingsContent'));
   check('import offers the 3 old transactions', await until(async()=> (await op.textContent('#importBtn')) === 'Upload 3 transactions'), await op.textContent('#importBtn'));
@@ -269,7 +280,7 @@ function sideAware(p){
   // Who has the app open right now "breathes" in the owner's filter.
   const liveNames = () => op.$$eval('#loggedByFilter button.live', els => els.map(e => e.textContent.trim()));
   check('names of people with the app open are "breathing" (owner and Test Staff; not Everyone)', await until(async()=> { const n = await liveNames(); return n.includes('Test Staff') && n.includes('Uweribe') && !n.includes('Everyone'); }, 15000), JSON.stringify(await liveNames()));
-  await fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/presence/${emu.TEST_ACCOUNTS[1].uid}?updateMask.fieldPaths=online`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ online:{ booleanValue:false } } }) });
+  await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/presence/${emu.TEST_ACCOUNTS[1].uid}?updateMask.fieldPaths=online`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ online:{ booleanValue:false } } }) });
   check('...and stop when they put the app aside', await until(async()=> !(await liveNames()).includes('Test Staff'), 15000), JSON.stringify(await liveNames()));
 
   // ---------- staff view of the whole shop ----------
@@ -315,7 +326,7 @@ function sideAware(p){
     await until(()=> op.isVisible(box));
     const rowText = amt => op.$$eval('#logList .log-item', (els, amt) => (els.find(e => e.textContent.includes(amt)) || {}).textContent || '', amt);
     const staffEntry = (id, amount) => admin(`businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions/${id}`, { id:{stringValue:id}, loggedBy:{ stringValue: emu.TEST_ACCOUNTS[1].uid }, loggedByName:{stringValue:'Test Staff'}, deleted:{ booleanValue:false }, date:{ stringValue: new Date().toISOString() }, createdAt:{ timestampValue: new Date().toISOString() }, provider:{stringValue:'Moniepoint'}, type:{stringValue:'Withdrawal'}, amount:{integerValue:String(amount)}, customerFee:{integerValue:'100'}, baseFee:{integerValue:'20'}, providerFee:{integerValue:'20'}, netProfit:{integerValue:'80'} });
-    const dropEntry = id => fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions/${id}`, { method:'DELETE', headers:{ Authorization:'Bearer owner' } });
+    const dropEntry = id => fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions/${id}`, { method:'DELETE', headers:{ Authorization:'Bearer owner' } });
     await op.check(box);
     check('owner can mark staff as a Trainee', await until(async()=> /TRAINEE STAFF/.test(await op.textContent('#teamInputs'))), await op.textContent('#teamInputs'));
     check("...the trainee's own header says TRAINEE STAFF", await until(async()=> / · TRAINEE STAFF$/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
@@ -361,8 +372,7 @@ function sideAware(p){
   check('logged-by filter lists the new person', await until(async()=> (await op.$$eval('#loggedByFilter button', els => els.map(e=>e.textContent))).includes('New Person')));
 
   // ---------- remove / restore access ----------
-  const staffRowRemove = await op.$('#teamInputs .team-row:has(input[data-uid="LDtRV9smFfdcudaBjiWixXyyg9A2"]) .team-remove');
-  await staffRowRemove.click(); await wait(500); await staffRowRemove.click();
+  await tapTwice(()=> op.$('#teamInputs .team-row:has(input[data-uid="LDtRV9smFfdcudaBjiWixXyyg9A2"]) .team-remove'));
   check('removed salesperson is locked out while signed in', await until(async()=> /access to this ledger has been removed/.test(await sp.textContent('#authBlocked')), 15000), await sp.textContent('#authBlocked'));
   check('...and the app is hidden from them', !(await sp.isVisible('#appWrap')));
   check('owner sees "access removed" on their row', await until(async()=> /access removed/.test(await op.textContent('#teamInputs'))));
@@ -385,13 +395,13 @@ function sideAware(p){
   await op.fill('#newStaffName', 'Other'); await op.fill('#newStaffEmail', 'other@test.com'); await op.fill('#newStaffUsername', 'uche'); await op.fill('#newStaffPassword', 'notTheirs1');
   await op.click('#addStaffBtn');
   check('a username already in use is reported as taken', await until(async()=> /username "uche" is already taken/.test(await op.textContent('#addStaffStatus'))), await op.textContent('#addStaffStatus'));
-  check("...and no login was created for the other email", (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/ledger-3c7f0/accounts:lookup', { method:'POST', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ email:['other@test.com'] }) })).json()).users === undefined);
+  check("...and no login was created for the other email", (await (await fetch(emu.AUTH + '/identitytoolkit.googleapis.com/v1/projects/ledger-3c7f0/accounts:lookup', { method:'POST', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ email:['other@test.com'] }) })).json()).users === undefined);
   await op.fill('#newStaffName', ''); await op.fill('#newStaffEmail', ''); await op.fill('#newStaffUsername', ''); await op.fill('#newStaffPassword', '');
   // give an existing email-login salesperson a username too (no delete needed)
   await op.fill('#newStaffName', 'New Person'); await op.fill('#newStaffEmail', 'new@test.com'); await op.fill('#newStaffUsername', 'newp'); await op.fill('#newStaffPassword', 'start123');
   await op.click('#addStaffBtn');
   check('an email-login salesperson can be given a username', await until(async()=> /New Person added back/.test(await op.textContent('#addStaffStatus'))), await op.textContent('#addStaffStatus'));
-  check('changing their username releases the old one', (await fetch('http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/usernames/newperson', { headers:{ Authorization:'Bearer owner' } })).status === 404);
+  check('changing their username releases the old one', (await fetch(emu.DB + '/v1/projects/ledger-3c7f0/databases/(default)/documents/usernames/newperson', { headers:{ Authorization:'Bearer owner' } })).status === 404);
   check('their Team row shows both username and email', await until(async()=> /username: newp · new@test\.com/.test(await op.textContent('#teamInputs'))), await op.textContent('#teamInputs'));
   const NP2 = await ctx(b, 'newp'); const n2 = NP2.p;
   await n2.goto(PAGE); await n2.waitForSelector('#authForm', { state:'visible' });
@@ -411,12 +421,12 @@ function sideAware(p){
   await U.c.close();
 
   // ---------- removed people leave the filter; permanent delete ----------
-  const npRemove = await op.$('#teamInputs .team-row:has(input[value="New Person"]) .team-remove') || await op.$$eval('#teamInputs .team-row', rows => null);
   const npRow = async () => op.$('#teamInputs .team-row:has(.team-meta:has-text("new@test.com"))');
-  await (await (await npRow()).$('.team-remove')).click(); await wait(500); await (await (await npRow()).$('.team-remove')).click();
+  const npButton = cls => async () => { const row = await npRow(); return row && row.$(cls); };
+  await tapTwice(npButton('.team-remove'));
   check('removed person disappears from the logged-by filter', await until(async()=> !(await op.$$eval('#loggedByFilter button', els => els.map(e=>e.textContent))).includes('New Person')), JSON.stringify(await op.$$eval('#loggedByFilter button', els => els.map(e=>e.textContent))));
   check('removed person can be deleted permanently (button shown)', await until(async()=> !!(await (await npRow()).$('.team-delete'))));
-  await (await (await npRow()).$('.team-delete')).click(); await wait(500); await (await (await npRow()).$('.team-delete')).click();
+  await tapTwice(npButton('.team-delete'));
   check('permanently deleted person leaves the Team list', await until(async()=> !(await npRow())));
   check("their past entry still shows their name", /by: New Person/.test(await op.textContent('#logList')));
   await np.reload();
@@ -698,7 +708,7 @@ function sideAware(p){
     check('...and it stays open when the pointer moves away', await pc.isVisible('#sideDrawer'));
     await pc.mouse.click(1200, 600, { delay: 20 });
     check('...tapping the dimmed page beside it closes it too', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
-    check('...with only the four working cards on the page', await pc.evaluate(()=> [...document.querySelector('.dashboard-row').children].filter(e => e.offsetParent).length) === 4);
+    check('...with only the six working cards on the page', await pc.evaluate(()=> [...document.querySelector('.dashboard-row').children].filter(e => e.offsetParent).length) === 6);
     // Settings on a computer open full screen straight away (no separate full-screen button).
     const settingsFull = () => pc.evaluate(()=> document.getElementById('settingsCard').classList.contains('settings-full'));
     await pc.click('#settingsToggle');
@@ -723,11 +733,16 @@ function sideAware(p){
     // Opened by pointing (no history step of its own), Back from Tips / Settings still returns to the menu.
     await pc.keyboard.press('Escape'); await until(async()=> !(await pc.isVisible('#sideDrawer')));
     // (Real pointer moves: on a wide screen the full-screen Back button sits beside the menu.)
-    const centre = async sel => { const r = await pc.locator(sel).boundingBox(); return [r.x + r.width/2, r.y + r.height/2]; };
+    const centre = async sel => {
+      // Wait until it's on screen and has stopped sliding.
+      await pc.locator(sel).waitFor({ state: 'visible' });
+      let r = null; await until(async()=>{ const n = await pc.locator(sel).boundingBox(); const still = r && n && r.x === n.x && r.y === n.y; r = n; return still; }); return [r.x + r.width/2, r.y + r.height/2]; };
     const pointAndClick = async sel => { const [x, y] = await centre(sel); await pc.mouse.move(x, y, { steps: 10 }); await pc.mouse.down(); await pc.mouse.up(); };
     await pc.setViewportSize({ width: 1920, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1500, 600, { steps: 5 }); await pc.waitForTimeout(900);
-    { const [x, y] = await centre('#sideMenuBtn'); await pc.mouse.move(x, y, { steps: 10 }); } await until(()=> pc.isVisible('#safetyToggle'));
+    const openByPointing = async () => { const [x, y] = await centre('#sideMenuBtn');
+      for(let i = 0; i < 4; i++){ await pc.mouse.move(x, y, { steps: 10 }); if(await until(()=> pc.locator('#safetyToggle').isVisible(), 2500)) return; await pc.mouse.move(1200, 600, { steps: 5 }); await wait(1000); } };
+    await openByPointing();
     await pointAndClick('#safetyToggle'); await until(tipsFull); await pointAndClick('#tipsBackBtn');
     await until(async()=> !(await tipsFull())); await pc.waitForTimeout(1000);
     check('opened by pointing, Back from Tips returns to the menu (not the home page)', await pc.isVisible('#sideDrawer') && await pc.isVisible('#safetyToggle'));
@@ -741,7 +756,7 @@ function sideAware(p){
     check('...until a click outside it', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
     await pc.setViewportSize({ width: 1500, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1200, 600); await pc.waitForTimeout(900);
-    { const [x, y] = await centre('#sideMenuBtn'); await pc.mouse.move(x, y, { steps: 10 }); } await until(()=> pc.isVisible('#sideDrawer'));
+    await openByPointing();
     check('on a computer the menu has no × button', !(await pc.isVisible('#sideCloseBtn')));
     check('on a computer the app is drawn a step smaller to begin with (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300); // (straight, so the open menu stays open)
@@ -1017,7 +1032,7 @@ function sideAware(p){
   // After the 3 months (set the end date in the past): she can apply again, and waits for approval.
   {
     const adaId = await (await adaRow()).getAttribute('data-id');
-    await fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${adaId}?updateMask.fieldPaths=removedUntil`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ removedUntil:{ timestampValue: new Date(Date.now() - 86400e3).toISOString() } } }) });
+    await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${adaId}?updateMask.fieldPaths=removedUntil`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ removedUntil:{ timestampValue: new Date(Date.now() - 86400e3).toISOString() } } }) });
     await ap.reload();
     check('after 3 months Ada can apply again', await until(()=> ap.isVisible('#authApplyAgain'), 15000) && /you can apply again/.test(await ap.textContent('#authBlocked')), await ap.textContent('#authBlocked'));
     await ap.click('#authApplyAgain');
@@ -1076,9 +1091,9 @@ function sideAware(p){
 
   // ---------- legal pages + copyright ----------
   const L = await ctx(b, 'legal'); const lp = L.p;
-  await lp.goto('http://127.0.0.1:8000/terms.html');
+  await lp.goto(emu.WEB + '/terms.html');
   check('Terms of Use page names the operator and contact', /Terms of Use/.test(await lp.textContent('h1')) && /Triumph Enterprise/.test(await lp.textContent('body')) && !!(await lp.$('a[href="mailto:victoryuweribe25@gmail.com"]')) && !/\[Operator name\]|\[contact email\]/.test(await lp.textContent('body')));
-  await lp.goto('http://127.0.0.1:8000/privacy.html');
+  await lp.goto(emu.WEB + '/privacy.html');
   check('Privacy Policy page loads', /Privacy Policy/.test(await lp.textContent('h1')) && /NDPA|Nigeria Data Protection/.test(await lp.textContent('body')));
   check('copyright shows in the app footer', /© 2026 Triumph Enterprise · Ledger · All rights reserved/.test(await op.textContent('#appWrap .legal-footer')));
   await L.c.close();
@@ -1128,8 +1143,8 @@ function sideAware(p){
   check('a second owner signs in on the same phone', await until(async()=> (await op.textContent('#whoLabel')) === 'Ada Stores Ltd · Ada · OWNER', 15000), await op.textContent('#whoLabel'));
   check("...and starts with their own rates, not the previous business's", await until(async()=> (await op.$eval('#mp_transfer', e=>e.value)) === '20' && (await op.$eval('#autosaveFlat', e=>e.value)) === '0'), `${await op.$eval('#mp_transfer', e=>e.value)} / ${await op.$eval('#autosaveFlat', e=>e.value)}`);
   // ---------- links in the app's emails open on Ledger's own page ----------
-  const authApi = (path, body) => fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/${path}?key=test`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) }).then(r=>r.json());
-  const latestCode = async (email, type) => (await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/ledger-3c7f0/oobCodes')).json()).oobCodes.filter(c => c.email === email && c.requestType === type).pop().oobCode;
+  const authApi = (path, body) => fetch(`${emu.AUTH}/identitytoolkit.googleapis.com/v1/${path}?key=test`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) }).then(r=>r.json());
+  const latestCode = async (email, type) => (await (await fetch(emu.AUTH + '/emulator/v1/projects/ledger-3c7f0/oobCodes')).json()).oobCodes.filter(c => c.email === email && c.requestType === type).pop().oobCode;
   const LINK = await ctx(b, 'emaillink'); const lk = LINK.p;
   // ---------- "Forgot password?" goes through Ledger's email service ----------
   const emailService = await (await import('./email-service-harness.mjs')).startEmailService({ port: 8787 });
@@ -1166,7 +1181,7 @@ function sideAware(p){
   await lk.goto(PAGE); await lk.waitForSelector('#authForm', { state:'visible' });
   await lk.fill('#authEmail', 'fallback@test.com'); await lk.click('#authForgot');
   check('when the service is down the person still sees a link is on its way', await until(async()=> /reset link is on its way/.test(await lk.textContent('#authStatus'))), await lk.textContent('#authStatus'));
-  const fallbackCodes = (await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/ledger-3c7f0/oobCodes')).json()).oobCodes.filter(c => c.email === 'fallback@test.com' && c.requestType === 'PASSWORD_RESET');
+  const fallbackCodes = (await (await fetch(emu.AUTH + '/emulator/v1/projects/ledger-3c7f0/oobCodes')).json()).oobCodes.filter(c => c.email === 'fallback@test.com' && c.requestType === 'PASSWORD_RESET');
   check('...because Firebase\'s own email went out both times', fallbackCodes.length >= 2, String(fallbackCodes.length));
   await authApi('accounts:signUp', { email:'forgot@test.com', password:'oldpass1', returnSecureToken:true });
   await authApi('accounts:sendOobCode', { requestType:'PASSWORD_RESET', email:'forgot@test.com' });
@@ -1371,7 +1386,7 @@ function sideAware(p){
   check('choosing the system\'s own again', (await themeNow()) === 'night');
   await op.emulateMedia({ colorScheme:'light' });
   check('...goes back to following the system', await until(async()=> (await themeNow()) === 'day'), await themeNow());
-  const darkCtx = await b.newContext({ viewport:{ width:390, height:844 }, colorScheme:'dark', serviceWorkers:'block' });
+  const darkCtx = await b.newContext({ viewport:{ width:390, height:844 }, colorScheme:'dark', serviceWorkers:'block' }); await emu.usePorts(darkCtx);
   await darkCtx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
   await darkCtx.route('https://cdnjs.cloudflare.com/ajax/libs/jspdf/**', r => r.fulfill({ path: JSPDF, contentType:'text/javascript' }));
   await darkCtx.addInitScript(() => { try{ localStorage.setItem('ledger_theme', 'day'); }catch(e){} document.addEventListener('DOMContentLoaded', () => { window.__firstTheme = document.documentElement.getAttribute('data-theme'); }); });

@@ -1,7 +1,17 @@
 // Helpers for talking to the local Firebase emulators (started by run.sh).
 const PROJECT = 'ledger-3c7f0';
-const AUTH = 'http://127.0.0.1:9099';
-const DB = 'http://127.0.0.1:8080';
+// run.sh gives each suite its own ports, so they can run side by side.
+const WEB_PORT = process.env.WEB_PORT || 8000, AUTH_PORT = process.env.AUTH_PORT || 9099, DB_PORT = Number(process.env.DB_PORT || 8080);
+const AUTH = `http://127.0.0.1:${AUTH_PORT}`;
+const DB = `http://127.0.0.1:${DB_PORT}`;
+const WEB = `http://127.0.0.1:${WEB_PORT}`;
+// The app only knows the usual emulator ports; point the copy a test loads at this suite's.
+function usePorts(context){
+  const code = require('fs').readFileSync(require('path').join(__dirname, '../app.js'), 'utf8')
+    .replace("'http://127.0.0.1:9099'", `'${AUTH}'`).replace("'http://127.0.0.1:9099'", `'${AUTH}'`).replace("'http://127.0.0.1:9099'", `'${AUTH}'`)
+    .replace("'127.0.0.1', 8080", `'127.0.0.1', ${DB_PORT}`);
+  return context.route(/\/app\.js(\?|$)/, r => r.fulfill({ body: code, contentType: 'text/javascript' }));
+}
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 
 // Wipe every document and login, then create the given logins: [{ uid, email, verified? }].
@@ -34,4 +44,4 @@ const TEST_ACCOUNTS = [
   { uid: 'strangerUid000000000000000001', email: 'stranger@test.com' } // a login with no business
 ];
 
-module.exports = { PROJECT, AUTH, DB, ADMIN, reset, adminWrite, verifyEmail, TEST_ACCOUNTS };
+module.exports = { PROJECT, AUTH, DB, WEB, DB_PORT, usePorts, ADMIN, reset, adminWrite, verifyEmail, TEST_ACCOUNTS };

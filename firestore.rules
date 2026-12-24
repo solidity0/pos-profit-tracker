@@ -153,6 +153,61 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // Pending: money customers owe the shop. Anyone on the team adds one or records a payment
+      // (as themselves, never more than is left, earlier payments untouched); only the owner
+      // corrects or removes one.
+      match /pending/{id} {
+        function newData() { return request.resource.data; }
+        function paidOff() { return newData().settled == (newData().paid >= newData().amount - 0.005); }
+        function lastPayment() { return newData().payments[newData().payments.size() - 1]; }
+        function paymentOk() {
+          return resource.data.deleted == false
+            && newData().diff(resource.data).affectedKeys().hasOnly(['paid', 'payments', 'settled', 'lastPaidAt'])
+            && newData().payments.size() == resource.data.payments.size() + 1
+            && (resource.data.payments.size() == 0
+                || newData().payments[0:resource.data.payments.size()] == resource.data.payments)
+            && lastPayment().by == request.auth.uid
+            && lastPayment().amount > 0
+            && newData().paid == resource.data.paid + lastPayment().amount
+            && newData().paid <= newData().amount + 0.005
+            && newData().lastPaidAt == request.time
+            && paidOff();
+        }
+        allow read: if isMemberOf(b);
+        allow create: if isMemberOf(b)
+          && newData().keys().hasOnly(['name', 'amount', 'givenDay', 'dueDay', 'paid', 'payments', 'settled', 'deleted', 'loggedBy', 'createdAt', 'lastPaidAt'])
+          && newData().name is string && newData().name.size() > 0 && newData().name.size() <= 40
+          && newData().amount is number && newData().amount > 0
+          && newData().givenDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && (newData().dueDay == null || newData().dueDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+          && newData().paid == 0 && newData().payments == [] && newData().settled == false
+          && newData().deleted == false && newData().lastPaidAt == null
+          && newData().loggedBy == request.auth.uid
+          && newData().createdAt == request.time;
+        allow update: if (isMemberOf(b) && paymentOk())
+          || (isOwnerOf(b) && bizActive(b)
+              && newData().loggedBy == resource.data.loggedBy && newData().createdAt == resource.data.createdAt);
+        allow delete: if false;
+      }
+
+      // Daily Count: opening and closing cash and terminal balances, one document per day.
+      // Anyone on the team saves each part once; after that only the owner can change it.
+      match /counts/{day} {
+        function partKept(f) {
+          return resource == null || resource.data.get(f, null) == null
+            || request.resource.data.get(f, null) == resource.data[f];
+        }
+        allow read: if isMemberOf(b);
+        allow create, update: if isMemberOf(b)
+          && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.day == day
+          && request.resource.data.keys().hasOnly(['day', 'opening', 'closing', 'updatedBy', 'updatedAt'])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (isOwnerOf(b) || (partKept('opening') && partKept('closing')));
+        allow delete: if false;
+      }
+
       // Fee rates and tips: the team reads, only the owner changes.
       match /settings/{doc} {
         allow read: if isMemberOf(b);

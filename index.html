@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=3a8c135f" />
+<link rel="stylesheet" href="app.css?v=5d2cd91a" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -298,9 +298,14 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div id="logContent" class="scroll-panel" style="display:none;">
       <button class="clearbtn" id="clearLogBtn" style="display:none;">Clear</button>
       <button class="clearbtn sharebtn" id="logSharePdfBtn" type="button" style="display:none;">Share PDF</button>
+      <div class="log-search field">
+        <input type="text" id="logSearch" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Search the Transaction Log" placeholder="Search by amount, type or name" />
+        <button class="log-search-x" id="logSearchClear" type="button" aria-label="Clear the search" style="display:none;">✕</button>
+      </div>
       <div class="status" id="logPdfStatus"></div>
       <div id="logList"></div>
       <div class="empty" id="emptyState" style="display:none;">No transactions yet for this filter.</div>
+      <button class="log-more" id="logSearchAllBtn" type="button" style="display:none;">Search all time</button>
     </div>
   </div>
 
@@ -396,6 +401,57 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
      </div>
     </div>
   </div>
+  </div>
+
+  <!-- Money customers owe, and the end-of-day count that includes it. -->
+  <div class="card cash-card" id="pendingCard">
+    <button class="log-toggle" id="pendingToggle" type="button">
+      <span class="log-caret" id="pendingCaret" data-heading-caret>▶︎</span>
+      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      <span>Pending</span>
+    </button>
+    <div class="txcount log-count" id="pendingTotal">₦0 owed</div>
+    <div id="pendingContent" style="display:none;">
+      <div class="hint">Customers who collected cash and will pay back later.</div>
+      <div class="row2">
+        <div class="field"><label>Customer name</label><input type="text" id="pendingName" maxlength="40" autocomplete="off" placeholder="e.g. Ada" /></div>
+        <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingAmount" inputmode="decimal" autocomplete="off" placeholder="e.g. 30,000" /></div>
+      </div>
+      <div class="row2 cash-dates">
+        <div class="field"><label>Date given</label><input type="date" id="pendingGiven" /></div>
+        <div class="field"><label>Pay back by (optional)</label><input type="date" id="pendingDue" /></div>
+      </div>
+      <button class="addbtn" id="pendingAddBtn" type="button">Add Pending</button>
+      <div class="status" id="pendingStatus" role="status"></div>
+      <div id="pendingList"></div>
+      <details class="cash-more" id="pendingPaidWrap" style="display:none;"><summary>Paid back in the last 30 days</summary><div id="pendingPaid"></div></details>
+    </div>
+  </div>
+
+  <div class="card cash-card" id="countCard">
+    <button class="log-toggle" id="countToggle" type="button">
+      <span class="log-caret" id="countCaret" data-heading-caret>▶︎</span>
+      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></svg>
+      <span>Daily Count</span>
+    </button>
+    <div class="txcount log-count" id="countSub"></div>
+    <div id="countContent" style="display:none;">
+      <div class="field"><label>Day</label><input type="date" id="countDay" /></div>
+      <div class="provider-filter count-tabs" id="countPart">
+        <button type="button" data-val="opening" class="active">Opening</button>
+        <button type="button" data-val="closing">Closing</button>
+      </div>
+      <div class="hint" id="countHint"></div>
+      <div id="countForm">
+        <div id="countFields"></div>
+        <div class="count-line"><span>Pending</span><strong id="countPending">₦0</strong></div>
+        <div class="count-line total"><span>Total</span><strong id="countTotal">₦0</strong></div>
+        <button class="addbtn" id="countSaveBtn" type="button">Save opening</button>
+      </div>
+      <div class="status" id="countStatus" role="status"></div>
+      <div id="countResult"></div>
+      <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past counts</summary><div id="countHistory"></div></details>
+    </div>
   </div>
 
   <div class="card" id="safetyCard">
@@ -533,6 +589,16 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <button class="pdfbtn" id="addStaffByUidBtn" type="button" style="margin-top:0;">Add by UID</button>
           </details>
         </div>
+       </div>
+      </section>
+
+      <section class="perf-section settings-cat" id="setCatTerminals">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTerminalsBody"><span class="perf-section-title">Other terminals<span class="settings-cat-desc">Terminals to include in the Daily Count</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
+        <h3>Other terminals</h3>
+        <div class="hint">Moniepoint and OPay are always in the Daily Count. Add any other terminal you use, and tap its name to change it. These are only for the count: they don't appear when logging a transaction.</div>
+        <div id="terminalsEditor"></div>
+        <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
        </div>
       </section>
 
@@ -734,6 +800,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=bc0e0847"></script>
+<script src="app.js?v=e5412842"></script>
 </body>
 </html>

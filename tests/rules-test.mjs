@@ -179,6 +179,48 @@ console.log('--- activity (everyone notes their own; only the owner reads; nobod
   await expect("another owner reads A's activity", false, ()=>getDocs(collection(db.B,'businesses',A,'activity')));
 }
 
+console.log('--- pending (the team adds and records payments; only the owner corrects or removes)');
+{
+  const owed = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'pending', id);
+  const debt = (by, extra={}) => ({ name:'Ada', amount:30000, givenDay:'2026-12-20', dueDay:null, paid:0, payments:[], settled:false, deleted:false, loggedBy:by, createdAt:serverTimestamp(), lastPaidAt:null, ...extra });
+  const pay = (by, amount, prev=[]) => ({ paid: prev.reduce((a,p)=>a+p.amount,0) + amount, payments: prev.concat({ amount, day:'2026-12-24', by, atMs:1 }), lastPaidAt: serverTimestamp() });
+  await expect('staff adds what a customer owes', true, ()=>setDoc(owed('SA','p1'), debt(SA)));
+  await expect('staff adds one as someone else', false, ()=>setDoc(owed('SA','p2'), debt(A)));
+  await expect('staff adds one already paid', false, ()=>setDoc(owed('SA','p2'), debt(SA, { paid:30000, settled:true })));
+  await expect('staff adds one with no amount', false, ()=>setDoc(owed('SA','p2'), debt(SA, { amount:0 })));
+  await expect('staff records a part payment', true, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 10000), settled:false }));
+  const first = [{ amount:10000, day:'2026-12-24', by:SA, atMs:1 }];
+  await expect('staff records more than is left', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 25000, first), settled:true }));
+  await expect('staff records a payment as someone else', false, ()=>updateDoc(owed('SA','p1'), { ...pay(A, 5000, first), settled:false }));
+  await expect('staff rewrites an earlier payment', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 5000, [{ ...first[0], by:A }]), settled:false }));
+  await expect('staff marks it settled with money left', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 5000, first), settled:true }));
+  await expect('staff changes the amount owed', false, ()=>updateDoc(owed('SA','p1'), { amount:10000 }));
+  await expect('staff removes it', false, ()=>updateDoc(owed('SA','p1'), { deleted:true, settled:true }));
+  await expect('staff records the rest', true, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 20000, first), settled:true }));
+  await expect('the owner removes one', true, ()=>updateDoc(owed('A','p1'), { deleted:true, settled:true }));
+  await expect('nobody erases one', false, ()=>deleteDoc(owed('A','p1')));
+  await expect("another owner reads A's pending", false, ()=>getDocs(collection(db.B,'businesses',A,'pending')));
+  await expect("a stranger adds to A's pending", false, ()=>setDoc(owed('X','p3'), debt(X)));
+}
+
+console.log('--- daily count (each part saved once by the team; only the owner changes it after)');
+{
+  const cnt = (who, day) => doc(db[who], 'businesses', A, 'counts', day);
+  const part = (uid, cash) => ({ cash, terminals:[{ id:'Moniepoint', name:'Moniepoint', amount:5 }], by:uid, atMs:1 });
+  const save = (who, day, f, cash, extra={}) => ()=>setDoc(cnt(who, day), { day, [f]: part(accounts[who], cash), updatedBy:accounts[who], updatedAt:serverTimestamp(), ...extra }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
+  await expect('staff saves the opening', true, save('SA','2026-12-24','opening',1000));
+  await expect('staff changes the saved opening', false, save('SA','2026-12-24','opening',900));
+  await expect('staff saves the closing', true, save('SA','2026-12-24','closing',1200));
+  await expect('staff changes the saved closing', false, save('SA','2026-12-24','closing',1300));
+  await expect('staff erases the opening', false, ()=>setDoc(cnt('SA','2026-12-24'), { day:'2026-12-24', updatedBy:SA, updatedAt:serverTimestamp() }));
+  await expect('the owner changes the closing', true, save('A','2026-12-24','closing',1250));
+  await expect('staff saves under a bad date', false, save('SA','someday','opening',1));
+  await expect('staff saves as someone else', false, save('SA','2026-12-23','opening',1,{ updatedBy:A }));
+  await expect('nobody erases a count', false, ()=>deleteDoc(cnt('A','2026-12-24')));
+  await expect('staff reads the counts', true, ()=>getDocs(collection(db.SA,'businesses',A,'counts')));
+  await expect("another owner reads A's counts", false, ()=>getDocs(collection(db.B,'businesses',A,'counts')));
+}
+
 console.log('--- edit limits (name and own name every 30 days, phone every 90; email fixed)');
 await expect('B renames its business again straight away', false, ()=>updateDoc(biz('B', B), { name:'B Stores 2', nameChangedAt: serverTimestamp() }));
 await expect('B fakes an old change time to rename', false, ()=>updateDoc(biz('B', B), { name:'B Stores 2', nameChangedAt: Timestamp.fromDate(new Date(Date.now() - 40*86400e3)) }));

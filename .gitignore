@@ -6,3 +6,4 @@ email-service/.wrangler
 email-service/.dev.vars
 *service-account*.json
 *firebase-adminsdk*.json
+tests/.firebase-*.json
