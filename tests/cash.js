@@ -1,4 +1,4 @@
-// Pending, the Daily Count, other terminals and Transaction Log search, against the local
+// Pending, Daily Reports, other terminals and Transaction Log search, against the local
 // emulators, on a phone and a computer screen. Run via ./run.sh cash (see README.md).
 const { chromium } = require('playwright');
 const path = require('path'); const fs = require('fs');
@@ -81,11 +81,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
-  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Cash 1 (₦),Cash 2 (₦),Moniepoint (₦),Moniepoint 2 (₦),OPay (₦),Kuda (₦),UBA (₦)'), (await labels()).join());
+  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint (₦),Moniepoint 2 (₦),OPay (₦),Kuda (₦),UBA (₦),Cash 1 (₦),Cash 2 (₦)'), (await labels()).join());
   // A misspelt Moniepoint still sits beside the first one.
   await inSettings('setCatTerminals', async()=>{ await addTerminal('Moinepoint'); await addTerminal('Money point 3'); await addTerminal('Kolomoni'); });
   await card(op, 'count');
-  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(2).join() === 'Moniepoint (₦),Moniepoint 2 (₦),Moinepoint (₦),Money point 3 (₦),OPay (₦),Kuda (₦),UBA (₦),Kolomoni (₦)'), (await labels()).join());
+  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint (₦),Moniepoint 2 (₦),Moinepoint (₦),Money point 3 (₦),OPay (₦),Kuda (₦),UBA (₦),Kolomoni (₦)'), (await labels()).join());
   await card(op, 'count');
   await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await op.locator('.terminal-remove').last().click(); });
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
@@ -107,7 +107,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
   await op.click('#addCashBoxBtn');
-  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(0, 5).join() === 'Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦),Moniepoint (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
+  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
   check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));
   for(const [scheme, bg, fg] of [['dark', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'], ['light', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']]){
@@ -130,9 +130,14 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the last cash box has no ✕', (await cashNow()) === 'Cash 1=47,000' && !(await op.isVisible('.cash-box-x')), await cashNow());
   await op.click('#addCashBoxBtn'); await op.click('#addCashBoxBtn'); await removeCash(5);
   check('more boxes can be added again', (await cashNow()) === 'Cash 1=47,000,Cash 2=,Cash 3=,Cash 4=', await cashNow());
-  const book = { 'cash:0': 47000, 'cash:1': 430000, 'cash:2': 93500, 'cash:3': 7600, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[5]]: 61236, [ids[6]]: 35500, [ids[3]]: 190566 };
+  const book = { 'cash:0': 47000, 'cash:1': 430000, 'cash:2': 93500, 'cash:3': 7600, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[3]]: 61236, [ids[4]]: 35500, [ids[1]]: 190566 };
   await fillCount(op, book);
   check('the opening total matches the notebook (terminals + cash + pending)', (await text(op, '#countTotal')) === '₦1,044,453', await text(op, '#countTotal'));
+  // Money given out today, before the opening is saved, is part of it.
+  await owe(op, 'Early', '2000', ymd(0));
+  check('a debt dated today counts in the opening', await until(async()=> (await text(op, '#countPending')) === '₦102,300' && (await text(op, '#countTotal')) === '₦1,046,453'), await text(op, '#countTotal'));
+  await twice(op, '.owed-item:has-text("Early") .owed-remove');
+  check('...and goes when it is removed', await until(async()=> (await text(op, '#countTotal')) === '₦1,044,453'), await text(op, '#countTotal'));
   await twice(op, '#countSaveBtn');
   check('the opening is saved', await until(async()=> /Opening total₦1,044,453/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
 
@@ -191,10 +196,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // Short by 1,000: everything adds up except the cash.
   const inTerminals = 366053, shouldHold = 1044453 + profit, cash = shouldHold - 93800 - inTerminals - 1000;
   await sp.screenshot({ path: path.join(OUT, 'count-form-pc.png'), fullPage: true });
-  await fillCount(sp, { 'cash:0': cash - 5000, 'cash:3': 5000, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[5]]: 61236, [ids[6]]: 35500 });
+  await fillCount(sp, { 'cash:0': cash - 5000, 'cash:3': 5000, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[3]]: 61236, [ids[4]]: 35500 });
   await sp.click('#countSaveBtn');
   check('a terminal left blank that had money this morning is asked for', /Enter the Moniepoint 2 balance/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
-  await fillCount(sp, { [ids[3]]: 190566 });
+  await fillCount(sp, { [ids[1]]: 190566 });
   await twice(sp, '#countSaveBtn');
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
   check('...and the earlier error is gone', /Closing saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
@@ -224,6 +229,20 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...so does a part payment staff record', await until(async()=> /Paid ₦1,500 of ₦4,000 · \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(await text(op, '#pendingList'))), await text(op, '#pendingList'));
   await twice(op, '.owed-item:has-text("Bisi") .owed-remove');
   check('...and when the owner removes it, it goes from the staff\'s screen too', await until(async()=> !/Bisi/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
+  // ---------- Activity says who logged what ----------
+  check('a corrected report keeps who logged it first', /Logged by Helper[\s\S]*Changed by Boss/.test(await text(op, '#countResult')), await text(op, '#countResult'));
+  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  const acts = async () => (await op.$$eval('#activityList .activity-item', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join(' | ');
+  const seen = await acts();
+  check('Activity says who logged the opening', /Boss logged a daily report ?Opening · [^|]*₦1,044,453/.test(seen), seen);
+  check('...and the closing, and who changed it', /Helper logged a daily report ?Closing · [^|]*Balanced/.test(seen) && /Boss changed a daily report ?Closing/.test(seen));
+  check('...who added a pending payment', /Boss added a pending payment ?Bola · ₦5,000/.test(seen));
+  check('...and who recorded one paid back', /Boss recorded a pending payment paid back ?Ada paid ₦10,000/.test(seen) && /Jim paid ₦1,500 · nothing left to pay/.test(seen));
+  await op.screenshot({ path: path.join(OUT, 'activity-phone.png') });
+  await owe(sp, 'Tunde', '900', ymd(0));
+  check('...by itself when staff add one', await until(async()=> /Helper added a pending payment ?Tunde · ₦900/.test(await acts())), await acts());
+  await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+  await twice(op, '.owed-item:has-text("Tunde") .owed-remove'); await until(async()=> !/Tunde/.test(await text(op, '#pendingList')));
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
   for(const [name, p] of [['phone', op], ['computer', sp]]){ const out = await spills(p); check(`every box stays inside its card on a ${name}`, out.length === 0, out.join()); }
 
@@ -232,6 +251,17 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
   await op.click('#countPart button[data-val="opening"]');
   check('the opening is filled in from the last closing', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:0"]')) === '777' && (await op.inputValue('#countFields input[data-key="t:Opay"]')) === '888'), await text(op, '#countHint'));
+
+  // Started in the middle of the day: what was logged before the opening is already in its figures.
+  check('an opening after some transactions asks for what is there now', /3 transactions are already logged today/.test(await text(op, '#countHint')), await text(op, '#countHint'));
+  await twice(op, '#countSaveBtn');
+  check('...and includes everything owed', await until(async()=> /Pending₦93,800Opening total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  await op.click('#countPart button[data-val="closing"]');
+  await fillCount(op, { 'cash:0': 777, 't:Opay': 888 });
+  await wait(400); // the button ignores a tap this soon after the last one (a phone's ghost double-tap)
+  await twice(op, '#countSaveBtn');
+  check('...so nothing changing since is Balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), JSON.stringify(await op.evaluate(()=> ({ status: document.querySelector('#countStatus').textContent, btn: document.querySelector('#countSaveBtn').textContent, armed: document.querySelector('#countSaveBtn').dataset.armed, result: document.querySelector('#countResult').textContent, boxes: [...document.querySelectorAll('#countFields input')].map(x => x.dataset.key + '=' + x.value).join() }))));
+  await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------
   const found = () => op.$$eval('#logList .log-item', e => e.length);

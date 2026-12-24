@@ -8,7 +8,7 @@ time, and they wipe the emulator's data at the start of each run.
 | --- | --- |
 | `rules-test.mjs` | The security rules: each business's data stays private, salespeople can only do what they're allowed, suspensions, usernames, email confirmation for new owners. |
 | `e2e.js` | The whole app in a phone-sized browser: signing in as owner or salesperson, logging and deleting, offline logging, the team, reports, PDF, Excel/CSV and backup downloads, wrong phone clocks, sign-up with email confirmation, suspension, legal pages. |
-| `cash.js` | Pending, the Daily Count, other terminals, Transaction Log search, Money out and stamp duty on Withdraw+Transfer, on a phone and a computer screen. |
+| `cash.js` | Pending, Daily Reports, other terminals, Transaction Log search, Money out and stamp duty on Withdraw+Transfer, on a phone and a computer screen. |
 | `pwa.js` | The installed app: it has a manifest and icons, and once loaded it opens and works with no internet, then uploads when the connection is back. |
 | `emulator.cjs` | Shared helpers: reset the emulators, seed data, open email-confirmation links. |
 

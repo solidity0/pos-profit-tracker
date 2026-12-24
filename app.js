@@ -65,7 +65,7 @@
     },
     customerFees: { 100:50, 500:50, 1000:100, 2000:100, 5000:150, 10000:200, 15000:250, 20000:300 },
     customerFeeAboveRate: 100,
-    terminals: [], // terminals besides Moniepoint and OPay, for the Daily Count only: [{ id, name }]
+    terminals: [], // terminals besides Moniepoint and OPay, for Daily Reports only: [{ id, name }]
     customerFeesCombo: { r1:'100', r2:'200', r3:'300', r4:'500', r5:'700 – 1,000', r6:'1,500 – 3,000' },
     safetyTips: [
       'Never share your PIN, OTP, or login password with anyone — not even someone claiming to be from Moniepoint/OPay support.',
@@ -3681,8 +3681,29 @@
     login: ['🔑', 'signed in'], logout: ['🚪', 'signed out'],
     delete: ['🗑️', 'deleted a transaction', true], clear: ['🧹', 'cleared transactions', true], restore: ['↩️', 'restored a transaction'],
     staff_added: ['➕', 'added a team member'], staff_removed: ['⛔', 'removed access', true],
+    report: ['📋', 'logged a daily report'], report_changed: ['✏️', 'changed a daily report', true],
+    pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a pending payment paid back'],
     staff_restored: ['✅', 'restored access'], staff_deleted: ['❌', 'deleted a team member permanently', true]
   };
+  // Daily reports and pending payments already say who saved them and when, so they're read from
+  // there rather than noted a second time.
+  function cashActivity(){
+    const list = [], add = (id, type, uid, atMs, detail) => list.push({ id, type, uid, atMs, detail });
+    allPending().forEach(p =>{
+      if(p.createdAt) add(p.id, 'pending_added', p.loggedBy, p.createdAt.toMillis(), `${p.name} · ${fmt(p.amount)}`);
+      const pays = p.payments || [];
+      pays.forEach((x, i) => add(p.id + i, 'pending_paid', x.by, x.atMs, `${p.name} paid ${fmt(x.amount)}${p.settled && i === pays.length - 1 ? ' · nothing left to pay' : ''}`));
+    });
+    if(pendingReady) Object.keys(counts).forEach(day => ['opening', 'closing'].forEach(part =>{
+      const r = counts[day][part];
+      if(!r) return;
+      const c = counts[day], total = part === 'closing' ? countCompare(day).total : money2(balances(r) + (c.closing ? c.closing.openingPending : openingPendingOf(day, r)));
+      const what = `${part === 'opening' ? 'Opening' : 'Closing'} · ${dayText(day)} · ${fmt(total)}${part === 'closing' && c.opening ? ' · ' + countVerdict(countCompare(day).diff).text : ''}`;
+      add(day + part, 'report', r.firstBy || r.by, r.firstAtMs || r.atMs, what);
+      if(r.firstBy) add(day + part + 'changed', 'report_changed', r.by, r.atMs, what);
+    }));
+    return list;
+  }
   function renderActivity(){
     const teamEl = $('#activityTeam'), listEl = $('#activityList');
     if(!teamEl || !listEl || role !== 'owner') return;
@@ -3704,11 +3725,12 @@
     if(!bounds) shown = [];
     else if(activityRangeUnsub) shown = activityRangeEvents || [];
     else shown = activityEvents.filter(e => e.atMs >= bounds.start && e.atMs < bounds.end);
+    if(bounds) shown = shown.concat(cashActivity().filter(e => e.atMs >= bounds.start && e.atMs < bounds.end)).sort((a, b)=> b.atMs - a.atMs);
     const loading = !!bounds && !!activityRangeUnsub && !activityRangeEvents;
     const more = shown.length > ACTIVITY_MAX_SHOWN;
     const emptyText = !bounds ? 'Choose a start and end date.'
       : loading ? 'Loading…'
-      : activityRange === '7d' ? 'Nothing yet. Sign-ins, deletes and team changes will show here.'
+      : activityRange === '7d' ? 'Nothing yet. Sign-ins, reports, pending payments, deletes and team changes will show here.'
       : 'Nothing in this period.';
     listEl.innerHTML = shown.length ? shown.slice(0, ACTIVITY_MAX_SHOWN).map(e => {
       const [icon, text, warn] = ACTIVITY_LABELS[e.type] || ['•', e.type];
@@ -3744,7 +3766,7 @@
     return fb.signOut(fb.auth);
   }
 
-  // ---------- Pending and Daily Count ----------
+  // ---------- Pending and Daily Reports ----------
   // What the shop holds = cash + every terminal's balance + what customers still owe. Logging
   // a transaction only moves money between those, apart from its profit, so a day should end
   // on: opening total + the day's net profit (+ money added - money taken out). Profit already
@@ -3769,14 +3791,14 @@
     const row = d => Object.assign({}, d.data({ serverTimestamps: 'estimate' }), { id: d.id });
     let openIn = false, recentIn = false;
     const since = fb.Timestamp.fromMillis(Date.now() - PENDING_PAID_DAYS * 86400e3);
-    const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); };
+    const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); };
     cashUnsubs = [
       fb.onSnapshot(fb.query(bcol('pending'), fb.where('settled', '==', false)), snap =>{ pendingOpen = snap.docs.map(row); openIn = true; pendingIn(); }, failed),
       fb.onSnapshot(fb.query(bcol('pending'), fb.where('lastPaidAt', '>=', since)), snap =>{ pendingRecent = snap.docs.map(row); recentIn = true; pendingIn(); }, failed),
       fb.onSnapshot(fb.query(bcol('counts'), fb.orderBy('day', 'desc'), fb.limit(31)), snap =>{
         counts = {};
         snap.docs.forEach(d => { counts[d.id] = d.data({ serverTimestamps: 'estimate' }); });
-        countsReady = true; renderCount();
+        countsReady = true; renderCount(); renderActivity();
       }, failed)
     ];
     $('#pendingGiven').value = lastToday;
@@ -3953,7 +3975,7 @@
     boxes[boxes.length - 1].focus();
   });
 
-  // --- Daily Count
+  // --- Daily Reports
   // The terminals to count: the two built in, the ones in Settings, and any in a saved count
   // that have since been removed from Settings.
   // How many letters must change to turn one word into the other.
@@ -3996,6 +4018,23 @@
     const list = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day);
     return { profit: money2(list.reduce((a, t)=> a + t.netProfit, 0)), n: list.length };
   }
+  // What the opening stands on: everything owed, and the profit already logged, at the moment
+  // it's saved. Correcting it later keeps the first moment, once more has been logged since.
+  // A past day's opening is the start of that day.
+  function openingBase(day, c){
+    const saved = c.opening, p = dayProfit(day), today = day === dayKey(new Date());
+    if(saved && (c.closing || !today || p.n !== (saved.txCount || 0))) return { owed: saved.owed || null, profit: saved.profit || 0, txCount: saved.txCount || 0 };
+    if(!today) return { owed: null, profit: 0, txCount: 0 };
+    const owed = {};
+    allPending().forEach(x => { owed[x.id] = owedLeft(x); });
+    return { owed, profit: p.profit, txCount: p.n };
+  }
+  // What was owed at the opening. An older debt written down later still counts; one removed
+  // as a mistake doesn't. (Openings saved by earlier versions: what was owed as the day began.)
+  function openingPendingOf(day, opening){
+    if(!opening.owed) return pendingOn(day, true);
+    return money2(allPending().reduce((sum, p)=> sum + (p.id in opening.owed ? opening.owed[p.id] : p.givenDay < day ? p.amount : 0), 0));
+  }
   const countInput = key => document.querySelector(`#countFields input[data-key="${CSS.escape(key)}"]`);
   const countVal = key => { const el = countInput(key); return el ? money2(parseFloat(el.value.replace(/,/g, '')) || 0) : 0; };
 
@@ -4037,9 +4076,9 @@
       if(saved && countPart === 'closing'){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
       const box = (k, label, hint) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="${hint || '0'}" /></div>`;
       const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
-      $('#countFields').innerHTML = `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
-        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>
-        <div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`
+      $('#countFields').innerHTML = `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>
+        <div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
+        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`
         + (countPart === 'closing' ? `<div class="hint">Only if you added your own money today, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
@@ -4077,8 +4116,10 @@
         i.value = i.dataset.key in kept && (samePrefill || kept[i.dataset.key] !== '') ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
       });
     }
+    const logged = countPart === 'opening' && !saved && day === today ? dayProfit(day).n : 0;
     $('#countHint').textContent = !showForm ? '' : countPart === 'opening'
-      ? (prev && !saved ? `Filled in from the closing on ${dayText(prev.day)}. Check each one before saving.` : 'What you had before the first transaction of the day.')
+      ? logged ? `${prev ? `Filled in from the closing on ${dayText(prev.day)}. ` : ''}${logged} transaction${logged === 1 ? ' is' : 's are'} already logged today, so enter what you have right now.`
+      : (prev && !saved ? `Filled in from the closing on ${dayText(prev.day)}. Check each one before saving.` : 'What you had before the first transaction of the day.')
       : c.opening ? 'What you have now that the day is over.' : 'Save the opening first, so the closing has something to be compared with.';
     // Left alone between its two taps, unless it's now for the other part or day.
     const saveBtn = $('#countSaveBtn'), saveFor = day + countPart;
@@ -4100,7 +4141,7 @@
     $('#countSub').textContent = t.closing ? 'Today: ' + countVerdict(countCompare(today).diff).text : t.opening ? 'Opening saved, closing not done' : 'Not started today';
   }
   function renderCountTotals(){
-    const pending = pendingOn(countDay(), countPart === 'opening');
+    const day = countDay(), pending = countPart === 'opening' ? openingPendingOf(day, openingBase(day, counts[day] || {})) : pendingOn(day);
     let sum = cashEntered().reduce((a, n)=> a + n, 0);
     document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { sum += countVal(i.dataset.key); });
     $('#countPending').textContent = fmt(pending);
@@ -4114,7 +4155,7 @@
   function countCompare(day){
     const o = counts[day].opening, x = counts[day].closing;
     const opening = money2(balances(o) + x.openingPending), total = money2(balances(x) + x.pending);
-    const expected = money2(opening + x.profit + (x.added || 0) - (x.takenOut || 0));
+    const expected = money2(opening + x.profit - (x.openingProfit || 0) + (x.added || 0) - (x.takenOut || 0));
     return { opening, total, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
@@ -4122,20 +4163,22 @@
     if(!role || cashError || !countsReady || !pendingReady) return;
     const day = countDay(), c = counts[day] || {}, saved = c[countPart];
     if(!saved || countEditing){ root.innerHTML = ''; return; }
+    const cashLine = c => `<div class="owed-meta">${cashPartsOf(c).map(fmt).join(' + ')}</div>`;
     const line = (label, value, cls) => `<div class="count-line${cls ? ' ' + cls : ''}"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`;
-    const pending = countPart === 'closing' ? saved.pending : c.closing ? c.closing.openingPending : pendingOn(day, true);
+    const pending = countPart === 'closing' ? saved.pending : c.closing ? c.closing.openingPending : openingPendingOf(day, saved);
     let html = '';
     if(countPart === 'closing'){
       const r = countCompare(day), v = countVerdict(r.diff);
-      html += `<div class="count-verdict ${v.cls}">${v.text}</div><div class="count-box">` + line('Opening total', fmt(r.opening)) + line('Profit logged', signedFmt(saved.profit))
+      html += `<div class="count-verdict ${v.cls}">${v.text}</div><div class="count-box">` + line('Opening total', fmt(r.opening)) + line(saved.openingProfit ? 'Profit since the opening' : 'Profit logged', signedFmt(money2(saved.profit - (saved.openingProfit || 0))))
         + (saved.added ? line('Money added', fmt(saved.added)) : '') + (saved.takenOut ? line('Money taken out', '−' + fmt(saved.takenOut)) : '')
         + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total)) + '</div>';
       const now = dayProfit(day);
       if(now.n !== saved.txCount || Math.abs(now.profit - saved.profit) >= 0.01) html += `<div class="hint">Transactions for this day changed after this count.${role === 'owner' ? ' Change the closing to count again.' : ' Ask the owner to count again.'}</div>`;
     }
-    html += '<div class="count-box">' + line('Cash at hand', fmt(saved.cash)) + (cashPartsOf(saved).length > 1 ? `<div class="owed-meta">${cashPartsOf(saved).map(fmt).join(' + ')}</div>` : '') + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
+    html += '<div class="count-box">' + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
+      + line('Cash at hand', fmt(saved.cash)) + (cashPartsOf(saved).length > 1 ? cashLine(saved) : '')
       + line('Pending', fmt(pending)) + line(countPart === 'closing' ? 'Closing total' : 'Opening total', fmt(balances(saved) + pending), 'total')
-      + `<div class="owed-meta">Saved by ${escapeHtml(nameFor(saved.by))} · ${whenText(saved.atMs)}</div></div>`;
+      + `<div class="owed-meta">Logged by ${escapeHtml(nameFor(saved.firstBy || saved.by))} · ${whenText(saved.firstAtMs || saved.atMs)}${saved.firstBy ? `<br>Changed by ${escapeHtml(nameFor(saved.by))} · ${whenText(saved.atMs)}` : ''}</div></div>`;
     if(role === 'owner') html += `<button class="pdfbtn" id="countEditBtn" type="button">Change ${countPart}</button>`;
     if(root._html === html && root.innerHTML) return;
     root._html = html;
@@ -4154,7 +4197,7 @@
     const fail = msg => cashStatus('#countStatus', msg, 'error');
     const day = countDay(), part = countPart, c = counts[day] || {};
     if(part === 'closing' && !c.opening) return;
-    if(part === 'closing' && !txReady) return fail('Still loading the transactions. Try again in a moment.');
+    if(!txReady) return fail('Still loading the transactions. Try again in a moment.');
     if(!cashEntered().length) return fail('Enter the cash at hand (0 if there is none).');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
     if(part === 'closing'){
@@ -4163,9 +4206,12 @@
       if(missed) return fail(`Enter the ${missed.name} balance (0 if it's empty).`);
     }
     const data = { cash: money2(cashEntered().reduce((a, n)=> a + n, 0)), cashParts: cashEntered(), terminals, by: currentUser.uid, atMs: Date.now() };
+    // A correction keeps who logged it first, and when.
+    if(c[part]) Object.assign(data, { firstBy: c[part].firstBy || c[part].by, firstAtMs: c[part].firstAtMs || c[part].atMs });
+    if(part === 'opening') Object.assign(data, openingBase(day, c));
     if(part === 'closing'){
       const p = dayProfit(day);
-      Object.assign(data, { added: countVal('added'), takenOut: countVal('takenOut'), pending: pendingOn(day), openingPending: pendingOn(day, true), profit: p.profit, txCount: p.n });
+      Object.assign(data, { added: countVal('added'), takenOut: countVal('takenOut'), pending: pendingOn(day), openingPending: openingPendingOf(day, c.opening), openingProfit: c.opening.profit || 0, profit: p.profit, txCount: p.n });
     }
     armTapTwice($('#countSaveBtn'), 'Save ' + part, role === 'owner' ? 'Tap again to save' : 'Tap again: only the owner can change it after', ()=>{
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
