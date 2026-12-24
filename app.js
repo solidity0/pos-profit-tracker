@@ -3954,18 +3954,33 @@
   // --- Daily Count
   // The terminals to count: the two built in, the ones in Settings, and any in a saved count
   // that have since been removed from Settings.
+  // How many letters must change to turn one word into the other.
+  function lettersApart(a, b){
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for(let i = 1; i <= a.length; i++){
+      const next = [i];
+      for(let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    return row[b.length];
+  }
+  // Names are typed by hand, so "Moinepoint", "Monie point 2" and "O-Pay" still count.
+  function terminalRank(name){
+    const word = name.toLowerCase().replace(/[^a-z]/g, '');
+    if(word.startsWith('moniepoint') || lettersApart(word, 'moniepoint') <= 2) return 0;
+    return word.startsWith('opay') ? 1 : 2;
+  }
   function countTerminals(saved){
     const list = [{ id: 'Moniepoint', name: 'Moniepoint' }, { id: 'Opay', name: 'OPay' }]
       .concat((settings.terminals || []).filter(t => t.name));
     ((saved && saved.terminals) || []).forEach(t =>{ if(!list.some(x => x.id === t.id)) list.push({ id: t.id, name: t.name }); });
     // Every Moniepoint together first, then every OPay, then the rest in the order they were added.
-    const rank = t => /^moniepoint/i.test(t.name) ? 0 : /^opay/i.test(t.name) ? 1 : 2;
-    return list.sort((a, b)=> rank(a) - rank(b));
+    return list.sort((a, b)=> terminalRank(a.name) - terminalRank(b.name));
   }
   const countDay = () => $('#countDay').value || dayKey(new Date());
   // Cash can be kept in several places: each has its own box, saved as cashParts beside the total.
-  const CASH_BOXES_MIN = 2, CASH_BOXES_MAX = 20;
-  let cashBoxes = CASH_BOXES_MIN;
+  const CASH_BOXES_START = 2, CASH_BOXES_MAX = 20;
+  let cashBoxes = CASH_BOXES_START;
   const cashPartsOf = c => !c ? [] : c.cashParts && c.cashParts.length ? c.cashParts : [c.cash];
   const cashInputs = () => Array.from(document.querySelectorAll('#countFields input[data-key^="cash:"]'));
   const cashEntered = () => cashInputs().filter(i => i.value.trim() !== '').map(i => countVal(i.dataset.key));
@@ -4013,27 +4028,47 @@
       const from = saved || (countPart === 'opening' && prev ? prev.closing : null);
       const start = {};
       const parts = cashPartsOf(from), boxesFor = countPart === 'closing' && !saved ? cashPartsOf(c.opening).length : parts.length;
-      // Always an even number, like the transfer boxes, and never fewer than are already open.
-      cashBoxes = Math.max(samePlace ? cashBoxes : 0, CASH_BOXES_MIN, boxesFor + boxesFor % 2);
+      // As many as were used last time. Boxes added or removed (✕) on this form stay that way.
+      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : 0, boxesFor || CASH_BOXES_START);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       if(saved && countPart === 'closing'){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
       const box = (k, label, hint) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="${hint || '0'}" /></div>`;
-      const cashBox = i => box('cash:' + i, 'Cash ' + (i + 1));
+      const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
       $('#countFields').innerHTML = `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
         <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>
         <div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`
         + (countPart === 'closing' ? `<div class="hint">Only if you added your own money today, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
       const addCash = $('#addCashBoxBtn');
-      const showAddCash = ()=>{ addCash.style.display = cashBoxes >= CASH_BOXES_MAX ? 'none' : ''; };
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
+      // The ✕ is hidden while only one box is left.
+      const showCashButtons = ()=>{
+        addCash.style.display = cashBoxes >= CASH_BOXES_MAX ? 'none' : '';
+        $('#cashBoxes').classList.toggle('only-one', cashBoxes === 1);
+      };
       addCash.addEventListener('click', ()=>{
-        $('#cashBoxes').insertAdjacentHTML('beforeend', cashBox(cashBoxes) + cashBox(cashBoxes + 1));
-        cashBoxes += 2;
-        cashInputs().slice(-2).forEach(wireBox);
-        showAddCash();
+        const add = Math.min(2, CASH_BOXES_MAX - cashBoxes);
+        for(let n = 0; n < add; n++) $('#cashBoxes').insertAdjacentHTML('beforeend', cashBox(cashBoxes + n));
+        cashBoxes += add;
+        cashInputs().slice(-add).forEach(wireBox);
+        showCashButtons();
       });
-      showAddCash();
+      $('#cashBoxes').addEventListener('click', e =>{
+        const x = e.target.closest('.cash-box-x');
+        if(!x || cashBoxes === 1) return;
+        x.closest('.cash-box').remove();
+        // Number the ones left 1, 2, 3… again.
+        const left = $('#cashBoxes').querySelectorAll('.cash-box');
+        left.forEach((el, i)=>{
+          el.querySelector('input').dataset.key = 'cash:' + i;
+          el.querySelector('label').textContent = `Cash ${i + 1} (₦)`;
+          el.querySelector('.cash-box-x').setAttribute('aria-label', 'Remove Cash ' + (i + 1));
+        });
+        cashBoxes = left.length;
+        showCashButtons();
+        renderCountTotals();
+      });
+      showCashButtons();
       document.querySelectorAll('#countFields input').forEach(i =>{
         wireBox(i);
         const v = start[i.dataset.key];

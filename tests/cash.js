@@ -82,6 +82,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await card(op, 'count');
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
   check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Cash 1 (₦),Cash 2 (₦),Moniepoint (₦),Moniepoint 2 (₦),OPay (₦),Kuda (₦),UBA (₦)'), (await labels()).join());
+  // A misspelt Moniepoint still sits beside the first one.
+  await inSettings('setCatTerminals', async()=>{ await addTerminal('Moinepoint'); await addTerminal('Money point 3'); await addTerminal('Kolomoni'); });
+  await card(op, 'count');
+  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(2).join() === 'Moniepoint (₦),Moniepoint 2 (₦),Moinepoint (₦),Money point 3 (₦),OPay (₦),Kuda (₦),UBA (₦),Kolomoni (₦)'), (await labels()).join());
+  await card(op, 'count');
+  await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await op.locator('.terminal-remove').last().click(); });
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
 
   // ---------- pending, given before today ----------
@@ -108,6 +114,20 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check(`the chosen Opening/Closing button is ${scheme === 'dark' ? 'white in dark' : 'black in day'} mode`, await until(async()=> (await look()) === bg + ' / ' + fg), await look());
     await op.locator('#countCard').screenshot({ path: path.join(OUT, `count-${scheme}.png`) });
   }
+  // ✕ takes a box away and renumbers the rest, keeping their amounts; the last one stays.
+  const cashNow = () => op.$$eval('#cashBoxes .cash-box', e => e.map(x => x.querySelector('label').textContent.replace(' (₦)', '') + '=' + x.querySelector('input').value).join());
+  const removeCash = n => op.click(`#cashBoxes .cash-box:nth-child(${n}) .cash-box-x`);
+  await fillCount(op, { 'cash:1': 500, 'cash:2': 1250000 });
+  check('a big amount fits beside its ✕', await op.$eval('#countFields input[data-key="cash:2"]', e => e.scrollWidth <= e.clientWidth));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-x-phone.png') });
+  const before = await text(op, '#countTotal');
+  await removeCash(2);
+  check('✕ removes a cash box, renumbering the rest with their amounts', (await cashNow()) === 'Cash 1=47,000,Cash 2=1,250,000,Cash 3=', await cashNow());
+  check('...and the total drops by what was in it', before === '₦1,397,800' && (await text(op, '#countTotal')) === '₦1,397,300', before + ' > ' + await text(op, '#countTotal'));
+  await removeCash(3); await removeCash(2);
+  check('the last cash box has no ✕', (await cashNow()) === 'Cash 1=47,000' && !(await op.isVisible('.cash-box-x')), await cashNow());
+  await op.click('#addCashBoxBtn'); await op.click('#addCashBoxBtn'); await removeCash(5);
+  check('more boxes can be added again', (await cashNow()) === 'Cash 1=47,000,Cash 2=,Cash 3=,Cash 4=', await cashNow());
   const book = { 'cash:0': 47000, 'cash:1': 430000, 'cash:2': 93500, 'cash:3': 7600, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[5]]: 61236, [ids[6]]: 35500, [ids[3]]: 190566 };
   await fillCount(op, book);
   check('the opening total matches the notebook (terminals + cash + pending)', (await text(op, '#countTotal')) === '₦1,044,453', await text(op, '#countTotal'));
