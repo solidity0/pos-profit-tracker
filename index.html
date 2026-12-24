@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=c8dd093c" />
+<link rel="stylesheet" href="app.css?v=5909b4f1" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -432,7 +432,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <button class="log-toggle" id="countToggle" type="button">
       <span class="log-caret" id="countCaret" data-heading-caret>▶︎</span>
       <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></svg>
-      <span>Daily Count</span>
+      <span>Daily Reports</span>
     </button>
     <div class="txcount log-count" id="countSub"></div>
     <div id="countContent" style="display:none;">
@@ -594,10 +594,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </section>
 
       <section class="perf-section settings-cat" id="setCatTerminals">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTerminalsBody"><span class="perf-section-title">Other terminals<span class="settings-cat-desc">Terminals to include in the Daily Count</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTerminalsBody"><span class="perf-section-title">Other terminals<span class="settings-cat-desc">Terminals to include in Daily Reports</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
         <h3>Other terminals</h3>
-        <div class="hint">Moniepoint and OPay are always in the Daily Count. Add any other terminal you use and tap ✓ to save it. Tap a name to change it. If you have two Moniepoint terminals, add the second one as "Moniepoint 2". These are only for the count: they don't appear when logging a transaction.</div>
+        <div class="hint">Moniepoint and OPay are always in Daily Reports. Add any other terminal you use and tap ✓ to save it. Tap a name to change it. If you have two Moniepoint terminals, add the second one as "Moniepoint 2". These are only for the count: they don't appear when logging a transaction.</div>
         <div id="terminalsEditor"></div>
         <div class="status" id="terminalsStatus" role="status"></div>
         <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
@@ -802,6 +802,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=cf02106f"></script>
+<script src="app.js?v=d26bdff9"></script>
 </body>
 </html>

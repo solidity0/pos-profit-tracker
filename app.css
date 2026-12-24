@@ -522,7 +522,7 @@
   .log-search{ position: relative; margin-bottom: 10px; }
   .log-search input:not([type="checkbox"]){ padding-right: 44px; }
   .log-search-x{ position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border: none; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
-  /* Pending and Daily Count. */
+  /* Pending and Daily Reports. */
   #pendingContent, #countContent{ margin-top: 14px; }
   .cash-card .hint{ text-align: center; margin-bottom: 12px; }
   .cash-card .count-shared{ margin: 12px 0 0; }
@@ -530,7 +530,7 @@
   .cash-card .field input[type="date"]{ min-width: 0; max-width: 100%; padding-left: 8px; padding-right: 8px; }
   @media (max-width: 420px){ .cash-card .field input[type="date"]{ font-size: 13.5px; } }
   @media (max-width: 420px) and (pointer: coarse){ .cash-card .field input[type="date"]{ font-size: 16px; } .cash-dates{ grid-template-columns: minmax(0, 1fr) !important; } }
-  /* Four columns wide: Pending and Daily Count take half the row each, with their boxes spread across. */
+  /* Four columns wide: Pending and Daily Reports take half the row each, with their boxes spread across. */
   @media (min-width: 1400px){
     .dashboard-row > .cash-card{ grid-column: span 2; }
     #pendingContent[style*="block"]{ display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
@@ -560,6 +560,7 @@
   .cash-box-x{ position: absolute; right: 1px; bottom: 1px; width: 32px; height: 42px; padding: 0; border: none; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
   .cash-box-x:hover{ color: var(--loss); }
   #cashBoxes{ row-gap: 16px; margin-bottom: 14px; }
+  #countFields .add-transfer{ margin-bottom: 18px; }
   #cashBoxes.only-one .cash-box-x{ display: none; }
   .provider-filter.count-tabs{ grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
   .count-line{ padding: 7px 0; font-size: 13px; color: var(--text-dim); }
