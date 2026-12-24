@@ -525,6 +525,7 @@
   /* Pending and Daily Count. */
   #pendingContent, #countContent{ margin-top: 14px; }
   .cash-card .hint{ text-align: center; margin-bottom: 12px; }
+  .cash-card .count-shared{ margin: 12px 0 0; }
   .cash-card .row2{ grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .cash-card .field input[type="date"]{ min-width: 0; max-width: 100%; padding-left: 8px; padding-right: 8px; }
   @media (max-width: 420px){ .cash-card .field input[type="date"]{ font-size: 13.5px; } }

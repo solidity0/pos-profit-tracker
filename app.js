@@ -3853,6 +3853,8 @@
     }
     renderPending();
   }
+  // Date and time, written as in the Transaction Log.
+  const stampText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ' · ' + logTimeFormat.format(d); };
   function renderPending(){
     const list = $('#pendingList');
     if(!role) return;
@@ -3867,7 +3869,7 @@
       const due = p.dueDay ? ` · <span class="${late ? 'late' : ''}">${late ? 'overdue since' : p.dueDay === today ? 'due today,' : 'due'} ${dayText(p.dueDay)}</span>` : '';
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
-        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}</div>
+        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}</div>
         <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
       </div>`;
@@ -3898,7 +3900,7 @@
     $('#pendingPaidWrap').style.display = paid.length ? '' : 'none';
     $('#pendingPaid').innerHTML = paid.map(p =>{
       const last = p.payments[p.payments.length - 1];
-      return `<div class="owed-item"><div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(p.amount)}</strong></div><div class="owed-meta">Paid back ${dayText(last.day)} · recorded by ${escapeHtml(nameFor(last.by))}</div></div>`;
+      return `<div class="owed-item"><div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(p.amount)}</strong></div><div class="owed-meta">Paid back ${stampText(last.atMs)}<br>Recorded by ${escapeHtml(nameFor(last.by))}</div></div>`;
     }).join('');
   }
 
