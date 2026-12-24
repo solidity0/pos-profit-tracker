@@ -153,9 +153,10 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // Pending: money customers owe the shop. Anyone on the team adds one or records a payment
-      // (as themselves, never more than is left, earlier payments untouched); only the owner
-      // corrects or removes one.
+      // Pending: money customers owe the shop. Anyone on the team adds one, records a payment
+      // (as themselves, never more than is left, earlier payments untouched) or corrects one
+      // still owed, which must leave a record of who did it and what it was before. Only the
+      // owner removes one.
       match /pending/{id} {
         function newData() { return request.resource.data; }
         function paidOff() { return newData().settled == (newData().paid >= newData().amount - 0.005); }
@@ -173,6 +174,25 @@ service cloud.firestore {
             && newData().lastPaidAt == request.time
             && paidOff();
         }
+        function oldEdits() { return resource.data.get('edits', []); }
+        function lastEdit() { return newData().edits[newData().edits.size() - 1]; }
+        function editOk() {
+          return resource.data.deleted == false && resource.data.settled == false
+            && newData().diff(resource.data).affectedKeys().hasOnly(['name', 'amount', 'givenDay', 'dueDay', 'settled', 'edits'])
+            && newData().edits is list && newData().edits.size() == oldEdits().size() + 1
+            && (oldEdits().size() == 0 || newData().edits[0:oldEdits().size()] == oldEdits())
+            && lastEdit().keys().hasOnly(['by', 'atMs', 'from', 'to', 'name', 'what'])
+            && lastEdit().by == request.auth.uid
+            && lastEdit().atMs is number
+            && lastEdit().from == resource.data.amount && lastEdit().to == newData().amount
+            && lastEdit().name == resource.data.name
+            && lastEdit().what is string && lastEdit().what.size() <= 300
+            && newData().name is string && newData().name.size() > 0 && newData().name.size() <= 40
+            && newData().amount is number && newData().amount > 0 && newData().amount >= newData().paid
+            && newData().givenDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && (newData().dueDay == null || newData().dueDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+            && paidOff();
+        }
         allow read: if isMemberOf(b);
         allow create: if isMemberOf(b)
           && newData().keys().hasOnly(['name', 'amount', 'givenDay', 'dueDay', 'paid', 'payments', 'settled', 'deleted', 'loggedBy', 'createdAt', 'lastPaidAt'])
@@ -184,7 +204,7 @@ service cloud.firestore {
           && newData().deleted == false && newData().lastPaidAt == null
           && newData().loggedBy == request.auth.uid
           && newData().createdAt == request.time;
-        allow update: if (isMemberOf(b) && paymentOk())
+        allow update: if (isMemberOf(b) && (paymentOk() || editOk()))
           || (isOwnerOf(b) && bizActive(b)
               && newData().loggedBy == resource.data.loggedBy && newData().createdAt == resource.data.createdAt);
         allow delete: if false;
@@ -192,11 +212,21 @@ service cloud.firestore {
 
       // Daily Reports: cash and terminal balances in the morning (opening), afternoon, evening
       // and at night (closing), one document per day.
-      // Anyone on the team saves each part once; after that only the owner can change it.
+      // Anyone on the team saves each part, and can change it after; a change must keep who
+      // logged it first and add to its record of changes.
       match /counts/{day} {
         function partKept(f) {
           return resource == null || resource.data.get(f, null) == null
-            || request.resource.data.get(f, null) == resource.data[f];
+            || request.resource.data.get(f, null) == resource.data[f]
+            || (request.resource.data.get(f, null) != null && partChanged(resource.data[f], request.resource.data[f]));
+        }
+        function partChanged(was, now) {
+          return now.by == request.auth.uid
+            && now.get('firstBy', '') == was.get('firstBy', was.by)
+            && now.get('firstAtMs', 0) == was.get('firstAtMs', was.atMs)
+            && now.get('changes', []).size() > was.get('changes', []).size()
+            && (was.get('changes', []).size() == 0 || now.changes[0:was.changes.size()] == was.changes)
+            && now.changes[now.changes.size() - 1].by == request.auth.uid;
         }
         allow read: if isMemberOf(b);
         allow create, update: if isMemberOf(b)

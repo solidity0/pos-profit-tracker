@@ -66,9 +66,16 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await last().locator('.terminal-remove').click();
     check('✕ removes it', (await op.$$('.terminal-row')).length === 0);
   });
-  const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('#terminalsEditor input').last().blur(); };
+  const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('.terminal-save').last().click(); };
   await inSettings('setCatTerminals', async()=>{ await addTerminal('Kudi'); await addTerminal('UBA'); await addTerminal('Moniepoint 2');
-    await op.locator('#terminalsEditor input').first().fill('Kuda'); await op.locator('#terminalsEditor input').first().blur(); await wait(300); });
+    const first = op.locator('#terminalsEditor input').first(), inCount = () => op.$$eval('#countFields label', e => e.map(x => x.textContent).join());
+    await first.fill('Kuda'); await first.press('Enter'); await wait(300);
+    check('a changed name is not saved without ✓', /Kuda is not saved yet/.test(await text(op, '#terminalsStatus')) && /Kudi 1/.test(await inCount()) && !/Kuda/.test(await inCount()), await inCount());
+    await op.click('#addTerminalBtn'); await op.locator('.terminal-remove').last().click();
+    check('...and stays in the box, marked, when the list is redrawn', (await first.inputValue()) === 'Kuda' && await op.locator('.terminal-row').first().evaluate(e => e.classList.contains('unsaved')));
+    await op.locator('.terminal-save').first().click(); await wait(300);
+    check('✓ saves it', /Kuda 1/.test(await inCount()) && !/Kudi/.test(await inCount()), await inCount()); });
+  check('staff have no Settings to change terminals in', await (async()=>{ const p = await open('staff@test.com', 'staff', phone); const ok = await p.evaluate(()=>{ const e = document.getElementById('settingsCard'); return !e || getComputedStyle(e).display === 'none'; }); await p.close(); return ok; })());
   // Settings changed one straight after another all survive, even as earlier saves come back.
   await inSettings('setCatTerminals', async()=>{
     for(let i = 1; i <= 8; i++) await addTerminal('Quick ' + i);
@@ -207,7 +214,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(sp, '#countSaveBtn');
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
   check('...and the earlier error is gone', /Night saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
-  check('staff cannot change a saved count', !(await sp.$('#countEditBtn')));
+  check('staff can change a saved report too', !!(await sp.$('#countEditBtn')));
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
   const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
@@ -261,7 +268,6 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...by itself when staff add one', await until(async()=> /Helper added a pending payment ?Tunde · ₦900/.test(await acts())), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   // ---------- the owner edits an entry ----------
-  check('staff have no Edit button', !(await sp.$('.owed-edit')) && !!(await sp.$('.owed-item')));
   await op.click('.owed-item:has-text("Tunde") .owed-edit');
   check('Edit opens with what was entered', (await op.inputValue('#pendingEditName')) === 'Tunde' && (await op.inputValue('#pendingEditAmount')) === '900' && (await op.inputValue('#pendingEditGiven')) === ymd(0));
   check('the buttons of an entry fit on one line', await op.evaluate(()=> new Set([...document.querySelector('.owed-actions').children].map(b => b.offsetTop)).size === 1));
@@ -272,6 +278,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '.owed-item:has-text("Zed") .owed-remove'); await until(async()=> !/Zed/.test(await text(op, '#pendingList')));
   await op.fill('#pendingEditName', 'Tunde B'); await op.click('.owed-edit-save');
   check('the new amount shows for everyone, with who edited it', await until(async()=> /Tunde B₦1,250[\s\S]*Edited by Boss/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
+  await sp.click('.owed-item:has-text("Tunde B") .owed-edit'); await sp.fill('#pendingEditAmount', '1300'); await sp.click('.owed-edit-save');
+  check('staff can edit an entry too, and the owner sees who did', await until(async()=> /Tunde B₦1,300[\s\S]*Edited by Helper/.test(await text(op, '#pendingList'))), await text(sp, '#pendingStatus') + await text(op, '#pendingList'));
   await op.click('.owed-item:has-text("Ada") .owed-edit'); await op.fill('#pendingEditAmount', '9000'); await op.click('.owed-edit-save');
   check("it can't go below what is already paid", /₦10,000 is already paid back/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   await op.click('.owed-item:has-text("Ada") .owed-edit');
@@ -279,6 +287,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('Activity says what was edited, and what was removed', await until(async()=>{ const t = await acts(); return /Boss edited a pending payment ?Tunde renamed Tunde B · ₦900 → ₦1,250/.test(t) && /Boss removed a pending payment ?Zed · ₦100 owed/.test(t) && /Helper added a pending payment ?Zed · ₦100/.test(t) && /Helper added a pending payment ?Tunde · ₦900/.test(t); }), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await twice(op, '.owed-item:has-text("Tunde") .owed-remove'); await until(async()=> !/Tunde/.test(await text(op, '#pendingList')));
+  await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key="t:Opay"]', '19000'); await twice(sp, '#countSaveBtn');
+  check('staff can correct a report; the owner sees the change and who logged it first', await until(async()=> /OPay 1₦19,000[\s\S]*Logged by Helper[\s\S]*Changed by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
+  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  check("...and staff's edits are in Activity with the old and new figures", await until(async()=>{ const t = await acts(); return /Helper changed a daily report ?Night · [^|]*₦[\d,.]+ → ₦/.test(t) && /Helper edited a pending payment ?Tunde B · ₦1,250 → ₦1,300/.test(t) && /Boss changed a daily report/.test(t); }), await acts());
+  await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
   for(const [name, p] of [['phone', op], ['computer', sp]]){ const out = await spills(p); check(`every box stays inside its card on a ${name}`, out.length === 0, out.join()); }
 

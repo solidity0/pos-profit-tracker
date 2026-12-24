@@ -184,7 +184,7 @@ console.log('--- activity (everyone notes their own; only the owner reads; nobod
   await expect("another owner reads A's activity", false, ()=>getDocs(collection(db.B,'businesses',A,'activity')));
 }
 
-console.log('--- pending (the team adds and records payments; only the owner corrects or removes)');
+console.log('--- pending (the team adds and records payments; corrections leave a record; only the owner removes)');
 {
   const owed = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'pending', id);
   const debt = (by, extra={}) => ({ name:'Ada', amount:30000, givenDay:'2026-12-20', dueDay:null, paid:0, payments:[], settled:false, deleted:false, loggedBy:by, createdAt:serverTimestamp(), lastPaidAt:null, ...extra });
@@ -199,25 +199,47 @@ console.log('--- pending (the team adds and records payments; only the owner cor
   await expect('staff records a payment as someone else', false, ()=>updateDoc(owed('SA','p1'), { ...pay(A, 5000, first), settled:false }));
   await expect('staff rewrites an earlier payment', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 5000, [{ ...first[0], by:A }]), settled:false }));
   await expect('staff marks it settled with money left', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 5000, first), settled:true }));
-  await expect('staff changes the amount owed', false, ()=>updateDoc(owed('SA','p1'), { amount:10000 }));
+  await expect('staff changes the amount owed with no record', false, ()=>updateDoc(owed('SA','p1'), { amount:20000 }));
+  const edit = (by, from, to, extra={}) => ({ by, atMs:1, from, to, name:'Ada', what:'x', ...extra });
+  await expect('staff edits as someone else', false, ()=>updateDoc(owed('SA','p1'), { amount:25000, edits:[edit(A, 30000, 25000)] }));
+  await expect('staff edits and misstates the old amount', false, ()=>updateDoc(owed('SA','p1'), { amount:25000, edits:[edit(SA, 26000, 25000)] }));
+  await expect('staff edits below what is already paid', false, ()=>updateDoc(owed('SA','p1'), { amount:9000, settled:true, edits:[edit(SA, 30000, 9000)] }));
+  await expect('staff edits and changes who added it', false, ()=>updateDoc(owed('SA','p1'), { amount:25000, loggedBy:A, edits:[edit(SA, 30000, 25000)] }));
+  await expect('staff edits and changes the payments', false, ()=>updateDoc(owed('SA','p1'), { amount:25000, paid:0, payments:[], edits:[edit(SA, 30000, 25000)] }));
+  await expect('staff edits the amount, leaving a record', true, ()=>updateDoc(owed('SA','p1'), { amount:25000, settled:false, edits:[edit(SA, 30000, 25000)] }));
+  await expect('staff edits again dropping the earlier record', false, ()=>updateDoc(owed('SA','p1'), { amount:30000, edits:[edit(SA, 25000, 30000)] }));
+  await expect('staff edits again, keeping both', true, ()=>updateDoc(owed('SA','p1'), { amount:30000, name:'Ada O', edits:[edit(SA, 30000, 25000), edit(SA, 25000, 30000)] }));
   await expect('staff removes it', false, ()=>updateDoc(owed('SA','p1'), { deleted:true, settled:true }));
   await expect('the owner corrects the amount and keeps the old one', true, ()=>updateDoc(owed('A','p1'), { amount:31000, edits:[{ by:A, atMs:1, from:30000, to:31000, name:'Ada', what:'x' }] }));
   await expect('the owner puts it back', true, ()=>updateDoc(owed('A','p1'), { amount:30000 }));
   await expect('staff changes the record of edits', false, ()=>updateDoc(owed('SA','p1'), { edits:[] }));
   await expect('staff records the rest', true, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 20000, first), settled:true }));
+  await expect('staff edits one already paid back', false, ()=>updateDoc(owed('SA','p1'), { amount:40000, settled:false, edits:[edit(SA, 30000, 40000)] }));
   await expect('the owner removes one', true, ()=>updateDoc(owed('A','p1'), { deleted:true, settled:true }));
   await expect('nobody erases one', false, ()=>deleteDoc(owed('A','p1')));
   await expect("another owner reads A's pending", false, ()=>getDocs(collection(db.B,'businesses',A,'pending')));
   await expect("a stranger adds to A's pending", false, ()=>setDoc(owed('X','p3'), debt(X)));
 }
 
-console.log('--- daily count (each part saved once by the team; only the owner changes it after)');
+console.log('--- daily count (the team saves and corrects each part; who logged it first and every change are kept)');
 {
   const cnt = (who, day) => doc(db[who], 'businesses', A, 'counts', day);
   const part = (uid, cash) => ({ cash, terminals:[{ id:'Moniepoint', name:'Moniepoint', amount:5 }], by:uid, atMs:1 });
   const save = (who, day, f, cash, extra={}) => ()=>setDoc(cnt(who, day), { day, [f]: part(accounts[who], cash), updatedBy:accounts[who], updatedAt:serverTimestamp(), ...extra }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
+  await expect("staff changes their shop's settings, terminals included", false, ()=>setDoc(doc(db.SA, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
+  await expect("the owner changes the shop's settings", true, ()=>setDoc(doc(db.A, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
   await expect('staff saves the opening', true, save('SA','2026-12-24','opening',1000));
   await expect('staff changes the saved opening', false, save('SA','2026-12-24','opening',900));
+  const base = { ...part(SA, 900), firstBy:SA, firstAtMs:1, changes:[{ by:SA, atMs:2, from:1005 }] };
+  const fix = (who, data) => ()=>setDoc(cnt(who, '2026-12-24'), { day:'2026-12-24', opening:data, updatedBy:accounts[who], updatedAt:serverTimestamp() }, { mergeFields:['day', 'opening', 'updatedBy', 'updatedAt'] });
+  await expect('staff corrects it hiding who logged it first', false, fix('SA', { ...base, firstBy:A }));
+  await expect('staff corrects it moving when it was logged', false, fix('SA', { ...base, firstAtMs:5 }));
+  await expect('staff corrects it as someone else', false, fix('SA', { ...base, by:A }));
+  await expect("staff corrects it with a change in someone else's name", false, fix('SA', { ...base, changes:[{ by:A, atMs:2, from:1005 }] }));
+  await expect('staff corrects it, leaving a record', true, fix('SA', base));
+  await expect('staff corrects it again dropping the earlier record', false, fix('SA', { ...base, changes:[{ by:SA, atMs:3, from:905 }, { by:SA, atMs:3, from:905 }] }));
+  await expect('staff corrects it again with no new record', false, fix('SA', { ...base, cash:800 }));
+  await expect('staff corrects it again, keeping both', true, fix('SA', { ...base, cash:800, changes: base.changes.concat({ by:SA, atMs:3, from:905 }) }));
   await expect('staff saves the afternoon', true, save('SA','2026-12-24','afternoon',1100));
   await expect('staff changes the saved afternoon', false, save('SA','2026-12-24','afternoon',1000));
   await expect('the owner changes the afternoon', true, save('A','2026-12-24','afternoon',1150));
