@@ -4051,13 +4051,16 @@
       const savedName = () => ((settings.terminals || []).find(x => x.id === id) || {}).name || '';
       // ✓ saves, and so do Enter and leaving the box, so a name is never lost.
       const save = ()=>{
-        const name = input.value.trim(), list = settings.terminals || [];
+        let name = input.value.trim();
+        const list = settings.terminals || [];
         if(!name) return cashStatus('#terminalsStatus', "Enter the terminal's name, or tap ✕ to remove it.", 'error');
-        const taken = n => ['moniepoint', 'opay'].includes(n.toLowerCase()) || list.some(x => x.id !== id && x.name.toLowerCase() === n.toLowerCase());
+        // Another one with the same name gets the next number by itself.
+        const flat = n => n.toLowerCase().replace(/\s+/g, '').replace(/(\D)1$/, '$1');
+        const taken = n => ['moniepoint', 'opay'].includes(flat(n)) || list.some(x => x.id !== id && x.name && flat(x.name) === flat(n));
         if(taken(name)){
-          const stem = name.replace(/\s*\d+$/, '') || name;
+          const stem = { moniepoint: 'Moniepoint', opay: 'OPay' }[flat(terminalStem(name))] || terminalStem(name);
           let n = 2; while(taken(`${stem} ${n}`)) n++;
-          return cashStatus('#terminalsStatus', `${name} is already in the count. If this is another one, call it ${stem} ${n}.`, 'error');
+          name = `${stem} ${n}`;
         }
         if(name !== savedName()){
           const t = list.find(x => x.id === id);
@@ -4108,12 +4111,30 @@
     if(word.startsWith('moniepoint') || lettersApart(word, 'moniepoint') <= 2) return 0;
     return word.startsWith('opay') ? 1 : 2;
   }
+  // A name without its number, and what counts as the same kind of terminal (small slips in
+  // spelling Moniepoint included).
+  const terminalStem = name => name.replace(/\s*\d+$/, '') || name;
+  function terminalKind(name){
+    const word = terminalStem(name).toLowerCase().replace(/\s+/g, '');
+    return lettersApart(word, 'moniepoint') <= 2 ? 'moniepoint' : word;
+  }
+  // The boxes number themselves by kind, like the cash boxes: Moniepoint 1, Moniepoint 2, OPay 1…
+  function numberTerminals(list){
+    const kinds = {}, order = [];
+    list.forEach(t =>{ const k = terminalKind(t.name); if(!kinds[k]){ kinds[k] = []; order.push(k); } kinds[k].push(t); });
+    const typed = t => t.id === 'Moniepoint' || t.id === 'Opay' ? 1 : +((t.name.match(/\s*(\d+)$/) || [])[1] || 0) || Infinity;
+    const byNumber = (a, b) => typed(a) === typed(b) ? 0 : typed(a) - typed(b);
+    return [].concat(...order.map(k =>{
+      const stem = terminalStem(kinds[k][0].name);
+      return kinds[k].sort(byNumber).map((t, i) => ({ id: t.id, name: `${stem} ${i + 1}` }));
+    }));
+  }
   function countTerminals(saved){
     const list = [{ id: 'Moniepoint', name: 'Moniepoint' }, { id: 'Opay', name: 'OPay' }]
       .concat((settings.terminals || []).filter(t => t.name));
     ((saved && saved.terminals) || []).forEach(t =>{ if(!list.some(x => x.id === t.id)) list.push({ id: t.id, name: t.name }); });
     // Every Moniepoint together first, then every OPay, then the rest in the order they were added.
-    return list.sort((a, b)=> terminalRank(a.name) - terminalRank(b.name));
+    return numberTerminals(list.sort((a, b)=> terminalRank(a.name) - terminalRank(b.name)));
   }
   const countDay = () => $('#countDay').value || dayKey(new Date());
   // Cash can be kept in several places: each has its own box, saved as cashParts beside the total.
