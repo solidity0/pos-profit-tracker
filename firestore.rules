@@ -213,16 +213,21 @@ service cloud.firestore {
       // Daily Reports: cash and terminal balances in the morning (opening), afternoon, evening
       // and at night (closing), one document per day.
       // Each can be followed by a handover ("...To"), counted again by whoever takes over.
-      // Anyone on the team saves each part, and can change it after; a change must keep who
-      // logged it first and add to its record of changes.
+      // Anyone on the team saves each part, and can change it for a while after it was first
+      // saved: staff 10 minutes, the owner 2 hours (and a minute for it to arrive), by the
+      // server's time. A change must keep who logged it first, and add to its record of changes.
       match /counts/{day} {
         function partKept(f) {
           return resource == null || resource.data.get(f, null) == null
             || request.resource.data.get(f, null) == resource.data[f]
             || (request.resource.data.get(f, null) != null && partChanged(resource.data[f], request.resource.data[f]));
         }
+        function stillOpen(was) {
+          let age = request.time.toMillis() - was.get('firstAtMs', was.atMs);
+          return age > -300000 && age < (isOwnerOf(b) ? 7260000 : 660000);
+        }
         function partChanged(was, now) {
-          return now.by == request.auth.uid
+          return stillOpen(was) && now.by == request.auth.uid
             && now.get('firstBy', '') == was.get('firstBy', was.by)
             && now.get('firstAtMs', 0) == was.get('firstAtMs', was.atMs)
             && now.get('changes', []).size() > was.get('changes', []).size()
@@ -236,8 +241,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['day', 'opening', 'openingTo', 'afternoon', 'afternoonTo', 'evening', 'eveningTo', 'closing', 'closingTo', 'updatedBy', 'updatedAt'])
           && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.updatedAt == request.time
-          && (isOwnerOf(b) || (partKept('opening') && partKept('afternoon') && partKept('evening') && partKept('closing')
-              && partKept('openingTo') && partKept('afternoonTo') && partKept('eveningTo') && partKept('closingTo')));
+          && partKept('opening') && partKept('afternoon') && partKept('evening') && partKept('closing')
+          && partKept('openingTo') && partKept('afternoonTo') && partKept('eveningTo') && partKept('closingTo');
         allow delete: if false;
       }
 

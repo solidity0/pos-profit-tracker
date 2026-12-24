@@ -224,13 +224,14 @@ console.log('--- pending (the team adds and records payments; corrections leave 
 console.log('--- daily count (the team saves and corrects each part; who logged it first and every change are kept)');
 {
   const cnt = (who, day) => doc(db[who], 'businesses', A, 'counts', day);
-  const part = (uid, cash) => ({ cash, terminals:[{ id:'Moniepoint', name:'Moniepoint', amount:5 }], by:uid, atMs:1 });
+  const T = Date.now() - 5000, MIN = 60000;
+  const part = (uid, cash, atMs = T) => ({ cash, terminals:[{ id:'Moniepoint', name:'Moniepoint', amount:5 }], by:uid, atMs });
   const save = (who, day, f, cash, extra={}) => ()=>setDoc(cnt(who, day), { day, [f]: part(accounts[who], cash), updatedBy:accounts[who], updatedAt:serverTimestamp(), ...extra }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
   await expect("staff changes their shop's settings, terminals included", false, ()=>setDoc(doc(db.SA, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
   await expect("the owner changes the shop's settings", true, ()=>setDoc(doc(db.A, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
   await expect('staff saves the opening', true, save('SA','2026-12-24','opening',1000));
   await expect('staff changes the saved opening', false, save('SA','2026-12-24','opening',900));
-  const base = { ...part(SA, 900), firstBy:SA, firstAtMs:1, changes:[{ by:SA, atMs:2, from:1005 }] };
+  const base = { ...part(SA, 900), firstBy:SA, firstAtMs:T, changes:[{ by:SA, atMs:2, from:1005 }] };
   const fix = (who, data) => ()=>setDoc(cnt(who, '2026-12-24'), { day:'2026-12-24', opening:data, updatedBy:accounts[who], updatedAt:serverTimestamp() }, { mergeFields:['day', 'opening', 'updatedBy', 'updatedAt'] });
   await expect('staff corrects it hiding who logged it first', false, fix('SA', { ...base, firstBy:A }));
   await expect('staff corrects it moving when it was logged', false, fix('SA', { ...base, firstAtMs:5 }));
@@ -242,7 +243,27 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect('staff corrects it again, keeping both', true, fix('SA', { ...base, cash:800, changes: base.changes.concat({ by:SA, atMs:3, from:905 }) }));
   await expect('staff saves the afternoon', true, save('SA','2026-12-24','afternoon',1100));
   await expect('staff changes the saved afternoon', false, save('SA','2026-12-24','afternoon',1000));
-  await expect('the owner changes the afternoon', true, save('A','2026-12-24','afternoon',1150));
+  // A correction as the app makes it, of a part first saved by SA.
+  const correct = (who, day, f, atMs = T, extra = {}) => ()=>setDoc(cnt(who, day), { day, [f]: { ...part(accounts[who], 7), firstBy:SA, firstAtMs:atMs, changes:[{ by:accounts[who], atMs:Date.now(), from:1 }], ...extra }, updatedBy:accounts[who], updatedAt:serverTimestamp() }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
+  await expect('the owner changes the afternoon with no record', false, save('A','2026-12-24','afternoon',1150));
+  await expect('the owner changes the afternoon', true, correct('A','2026-12-24','afternoon'));
+  const saveAt = (day, f, atMs) => ()=>setDoc(cnt('SA', day), { day, [f]: part(SA, 5, atMs), updatedBy:SA, updatedAt:serverTimestamp() }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
+  const ago = m => Date.now() - m * MIN, t9 = ago(9), t12 = ago(12), t119 = ago(119), t122 = ago(122), ahead = Date.now() + 60 * MIN;
+  await expect('staff saves a report 9 minutes old', true, saveAt('2026-12-20','opening', t9));
+  await expect('staff changes it within 10 minutes', true, correct('SA','2026-12-20','opening', t9));
+  await expect('staff saves one 12 minutes old', true, saveAt('2026-12-20','afternoon', t12));
+  await expect('staff changes it after 10 minutes', false, correct('SA','2026-12-20','afternoon', t12));
+  await expect('...or by moving when it was first saved', false, correct('SA','2026-12-20','afternoon', T));
+  await expect('the owner still can', true, correct('A','2026-12-20','afternoon', t12));
+  await expect('staff saves one 119 minutes old', true, saveAt('2026-12-20','evening', t119));
+  await expect('the owner changes it within 2 hours', true, correct('A','2026-12-20','evening', t119));
+  await expect('staff saves one 122 minutes old', true, saveAt('2026-12-20','closing', t122));
+  await expect('the owner changes it after 2 hours', false, correct('A','2026-12-20','closing', t122));
+  await expect('the owner erases a report', false, ()=>updateDoc(cnt('A','2026-12-20'), { closing:deleteField(), updatedBy:A, updatedAt:serverTimestamp() }));
+  await expect('staff saves one from a clock an hour ahead', true, saveAt('2026-12-20','closingTo', ahead));
+  await expect('...which does not stretch the time to change it', false, correct('SA','2026-12-20','closingTo', ahead));
+  for(const f of ['openingTo', 'afternoonTo', 'eveningTo']) await expect('a full day is still accepted: ' + f, true, saveAt('2026-12-20', f, Date.now()));
+  await expect('...and corrected', true, correct('SA','2026-12-20','eveningTo', (await getDoc(cnt('SA','2026-12-20'))).data().eveningTo.atMs));
   await expect('staff saves the evening', true, save('SA','2026-12-24','evening',1200));
   await expect('staff changes the saved evening', false, save('SA','2026-12-24','evening',1000));
   await expect('staff saves a handover', true, save('SA','2026-12-24','eveningTo',1200));
@@ -252,7 +273,7 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect('staff saves the closing', true, save('SA','2026-12-24','closing',1200));
   await expect('staff changes the saved closing', false, save('SA','2026-12-24','closing',1300));
   await expect('staff erases the opening', false, ()=>setDoc(cnt('SA','2026-12-24'), { day:'2026-12-24', updatedBy:SA, updatedAt:serverTimestamp() }));
-  await expect('the owner changes the closing', true, save('A','2026-12-24','closing',1250));
+  await expect('the owner changes the closing', true, correct('A','2026-12-24','closing'));
   await expect('staff saves under a bad date', false, save('SA','someday','opening',1));
   await expect('staff saves as someone else', false, save('SA','2026-12-23','opening',1,{ updatedBy:A }));
   await expect('nobody erases a count', false, ()=>deleteDoc(cnt('A','2026-12-24')));

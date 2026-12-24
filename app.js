@@ -3998,6 +3998,28 @@
   }
   // Date and time, written as in the Transaction Log.
   const stampText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ' · ' + logTimeFormat.format(d); };
+  // Everything that happened to an entry, in order, and who did it.
+  const paidOpen = new Set(); // paid-back entries opened by a tap
+  function pendingHistory(p){
+    const edits = p.edits || [], pays = p.payments || [];
+    const steps = edits.map(x => ({ atMs: x.atMs, by: x.by, did: 'Edited', what: x.what }))
+      .concat(pays.map(x => ({ atMs: x.atMs, by: x.by, did: 'Part payment', what: fmt(x.amount), pay: true }))).sort((a, b)=> a.atMs - b.atMs);
+    if(p.settled && steps.length && steps[steps.length - 1].pay) steps[steps.length - 1].did = 'Paid in full';
+    steps.unshift({ atMs: p.createdAt ? p.createdAt.toMillis() : 0, by: p.loggedBy, did: 'Added', what: fmt(edits.length ? edits[0].from : p.amount) });
+    return `<div class="paid-history">${steps.map(x => `<div class="paid-step"><strong>${x.did} by ${escapeHtml(nameFor(x.by))}</strong><span>${escapeHtml(x.what)}</span>${x.atMs ? `<small>${stampText(x.atMs)}</small>` : ''}</div>`).join('')}</div>`;
+  }
+  function togglePaid(e){
+    const row = e.target.closest('.paid-item');
+    if(!row || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    const id = row.dataset.id;
+    if(!paidOpen.delete(id)) paidOpen.add(id);
+    renderPending();
+    const again = [...document.querySelectorAll('.paid-item')].find(x => x.dataset.id === id);
+    if(again && e.type === 'keydown') again.focus();
+  }
+  $('#pendingPaid').addEventListener('click', togglePaid);
+  $('#pendingPaid').addEventListener('keydown', togglePaid);
   function renderPending(){
     const list = $('#pendingList');
     if(!role) return;
@@ -4015,7 +4037,7 @@
       const due = p.dueDay ? ` · <span class="${late ? 'late' : ''}">${late ? 'overdue since' : p.dueDay === today ? 'due today,' : 'due'} ${dayText(p.dueDay)}</span>` : '';
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
-        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>
+        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>
         <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
@@ -4068,8 +4090,8 @@
     const paid = allPending().filter(p => p.settled).sort((a, b)=> b.payments[b.payments.length - 1].atMs - a.payments[a.payments.length - 1].atMs);
     $('#pendingPaidWrap').style.display = paid.length ? '' : 'none';
     $('#pendingPaid').innerHTML = paid.map(p =>{
-      const last = p.payments[p.payments.length - 1];
-      return `<div class="owed-item"><div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(p.amount)}</strong></div><div class="owed-meta">Paid back ${stampText(last.atMs)}<br>Recorded by ${escapeHtml(nameFor(last.by))}</div></div>`;
+      const last = p.payments[p.payments.length - 1], open = paidOpen.has(p.id);
+      return `<div class="owed-item paid-item" data-id="${escapeHtml(p.id)}" role="button" tabindex="0" aria-expanded="${open}"><div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(p.amount)}</strong></div><div class="owed-meta">Paid back ${stampText(last.atMs)}<br>Recorded by ${escapeHtml(nameFor(last.by))}</div>${open ? pendingHistory(p) : '<div class="paid-more">Tap to see who did what</div>'}</div>`;
     }).join('');
   }
 
@@ -4193,6 +4215,12 @@
   const PARTS = ['opening', 'openingTo', 'afternoon', 'afternoonTo', 'evening', 'eveningTo', 'closing', 'closingTo'];
   const isHandover = p => p.endsWith('To'), reportOf = p => p.replace(/To$/, '');
   const loggerOf = r => r.firstBy || r.by;
+  // A saved report can be changed for a while, counted from when it was first saved; then it
+  // locks for good. The security rules hold everyone to the same times.
+  const editUntil = r => (r.firstAtMs || r.atMs) + (role === 'owner' ? 120 : 10) * 60000;
+  const reportOpen = r => Date.now() < editUntil(r);
+  const lockedText = () => role === 'owner' ? 'Locked. You can edit a report for 2 hours after it was first saved.' : 'Locked. Staff can edit a report for 10 minutes after it was first saved, the owner for 2 hours.';
+  let countLockTimer = null;
   const PART_NAMES = { opening: 'Morning', afternoon: 'Afternoon', evening: 'Evening', closing: 'Night',
     openingTo: 'Morning handover', afternoonTo: 'Afternoon handover', eveningTo: 'Evening handover', closingTo: 'Night handover' };
   const PART_USUAL = { opening: '6:30 am', afternoon: '12 pm', evening: '6 pm', closing: '10 pm' }; // a guide until it's saved; then the real time shows
@@ -4266,6 +4294,11 @@
     const day = countDay(), c = counts[day] || {};
     if(isHandover(countPart) && (c[countPart] ? !countEditing : !c[reportOf(countPart)])) countPart = reportOf(countPart);
     const saved = c[countPart];
+    if(saved && countEditing && !reportOpen(saved)){ countEditing = false; cashStatus('#countStatus', lockedText(), 'error'); return renderCount(); }
+    // Locks by itself, even with the card left open.
+    clearTimeout(countLockTimer);
+    const locks = [c[countPart], c[countPart + 'To']].filter(r => r && reportOpen(r)).map(editUntil);
+    if(locks.length) countLockTimer = setTimeout(renderCount, Math.max(0, Math.min(...locks) - Date.now()) + 50);
     const showForm = !saved || countEditing;
     $('#countPart').querySelectorAll('button').forEach(b =>{
       const r = c[b.dataset.val], when = r ? stampText(r.firstAtMs || r.atMs).split(' · ') : ['Usually', PART_USUAL[b.dataset.val]];
@@ -4444,7 +4477,7 @@
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
         const now = dayProfit(day);
-        if(part === 'closing' && !c.closingTo && (now.n !== x.txCount || Math.abs(now.profit - x.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Change it to count again.</div>`;
+        if(part === 'closing' && !c.closingTo && reportOpen(x) && (now.n !== x.txCount || Math.abs(now.profit - x.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
       }
       // With nothing logged in between, each box can be compared with the one handed over.
       const old = taken && c[r.base].txCount === x.txCount ? c[r.base] : null;
@@ -4453,7 +4486,8 @@
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
         + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Changed by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
-        + `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Change ${name}</button>`;
+        + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
+          : `<div class="hint count-lock">${lockedText()}</div>`);
     };
     const html = reportHtml(countPart) + (c[countPart + 'To'] ? reportHtml(countPart + 'To') : '');
     if(root._html === html && root.innerHTML) return;
@@ -4487,6 +4521,9 @@
     const fail = msg => cashStatus('#countStatus', msg, 'error');
     const day = countDay(), part = countPart, c = counts[day] || {}, name = PART_NAMES[part];
     const before = c[part] ? comparedWith(c, part) : partBefore(c, part);
+    if(c[part] && !reportOpen(c[part])) return renderCount();
+    // Sent later, a change could arrive after the report has locked, and be lost.
+    if(c[part] && !navigator.onLine) return fail('Connect to the internet to edit a saved report.');
     if(!(txReady || (txTodayLive && part !== 'opening' && day === dayKey(new Date())))) return fail('Still loading the transactions. Try again in a moment.');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
     // Every terminal and the cash must be filled in, so a forgotten box is never saved as ₦0.

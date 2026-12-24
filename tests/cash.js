@@ -185,6 +185,21 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '.owed-item:has-text("Jim") .owed-full');
   check('paid in full moves it to Paid back', await until(async()=> !/Jim/.test(await text(op, '#pendingList')) && /Jim/.test(await text(op, '#pendingPaid'))));
   check('...with the date and time it was paid', /Paid back \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]mRecorded by Boss/.test(await text(op, '#pendingPaid')), await text(op, '#pendingPaid'));
+  // Tapping a paid-back entry shows everyone who touched it.
+  const n = v => ({ integerValue: String(v) }), map = fields => ({ mapValue: { fields } }), arr = values => ({ arrayValue: { values } }), t0 = Date.now() - 3600000;
+  await emu.adminWrite(`businesses/${OWNER}/pending/history`, { name: str('Hist'), amount: n(3000), paid: n(3000), givenDay: str(ymd(0)), dueDay: { nullValue: null }, settled: { booleanValue: true }, deleted: { booleanValue: false }, loggedBy: str(STAFF),
+    createdAt: { timestampValue: new Date(t0).toISOString() }, lastPaidAt: { timestampValue: new Date().toISOString() },
+    payments: arr([map({ amount: n(1000), day: str(ymd(0)), by: str(STAFF), atMs: n(t0 + 60000) }), map({ amount: n(2000), day: str(ymd(0)), by: str(OWNER), atMs: n(t0 + 180000) })]),
+    edits: arr([map({ by: str(OWNER), atMs: n(t0 + 120000), from: n(2500), to: n(3000), name: str('Hist'), what: str('Hist · ₦2,500 → ₦3,000') })]) });
+  await op.evaluate(()=>{ document.querySelector('#pendingPaidWrap').open = true; });
+  await op.click('.paid-item:has-text("Hist")');
+  const hist = ()=> op.textContent('.paid-item:has-text("Hist")');
+  check('tapping a paid-back entry shows who added, part paid, edited and paid in full', /Added by Helper₦2,500.*Part payment by Helper₦1,000.*Edited by BossHist · ₦2,500 → ₦3,000.*Paid in full by Boss₦2,000/.test(await hist()), await hist());
+  await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'paid-history.png') });
+  await op.click('.paid-item:has-text("Hist")');
+  check('...and tapping again closes it', !/Part payment by/.test(await hist()));
+  await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/pending/history`, { method: 'DELETE', headers: emu.ADMIN });
+  await until(async()=> !/Hist/.test(await text(op, '#pendingPaid')));
   await owe(op, 'Bola', '5000', ymd(0));
   // A save arriving between the two taps redraws the list; the first tap must still count.
   await op.click('.owed-item:has-text("Chidi") .owed-full');
@@ -215,6 +230,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
   check('...and the earlier error is gone', /Night saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
   check('staff can change a saved report too', !!(await sp.$('#countEditBtn')));
+  check('...and are told until when', /Can be edited until \d{1,2}:\d{2} [ap]m/.test(await text(sp, '#countResult')), await text(sp, '#countResult'));
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
   const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
@@ -342,7 +358,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.click('#handoverBtn');
   check('...counting again from blank boxes', /Taking over from Boss/.test(await text(sp, '#countHint')) && await sp.evaluate(()=> [...document.querySelectorAll('#countFields input')].every(i => !i.value) && !document.querySelector('#countFields input[data-key="takenOut"]')), await text(sp, '#countHint'));
   await sp.click('#handoverCancelBtn');
-  check('...or can go back', !!(await sp.$('#handoverBtn')) && /Change Afternoon/.test(await text(sp, '#countResult')));
+  check('...or can go back', !!(await sp.$('#handoverBtn')) && /Edit Afternoon report/.test(await text(sp, '#countResult')));
   await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 550 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   await op.click('#countPart button[data-val="afternoon"]');
   check('the owner sees both counts and the difference', await until(async()=> /Logged by Boss[\s\S]*Handover₦500 more than handed overAfternoon total \(Boss\)₦93,850Helper opened with₦94,350[\s\S]*Cash at hand₦550\+₦500[\s\S]*Taken over by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
@@ -363,6 +379,17 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check("the next morning is counted from blank when someone else closed", /Taking over from Boss, who saved Night/.test(await text(sp, '#countHint')) && (await sp.inputValue('#countFields input[data-key="cash:0"]')) === '', await text(sp, '#countHint'));
   await fillCount(sp, { 'cash:0': 700, 't:Opay': 888 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('...and compared with what they left', await until(async()=> /(more|less) than handed over[\s\S]*Night, .* total \(Boss\)₦1,665[\s\S]*Helper opened with/.test(await text(sp, '#countResult'))), await text(sp, '#countStatus') + await text(sp, '#countResult'));
+  // ---------- reports lock: staff after 10 minutes, the owner after 2 hours ----------
+  const seedMorning = atMs => emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '4321' }, by: str(STAFF), atMs: { integerValue: String(Math.round(atMs)) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} } } } } });
+  await op.click('#countPart button[data-val="opening"]');
+  await seedMorning(Date.now() - 10 * 60000 + 8000);
+  await until(async()=> /4,321/.test(await text(sp, '#countResult')));
+  await sp.click('#countEditBtn'); check('staff can still open it just before 10 minutes', await sp.isVisible('#countForm'));
+  check('...then it locks by itself, closing the boxes', await until(async()=> !(await sp.isVisible('#countForm')) && !(await sp.$('#countEditBtn')) && /Locked\. Staff can edit a report for 10 minutes/.test(await text(sp, '#countResult')), 12000), await text(sp, '#countResult'));
+  await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'report-locked.png') });
+  check('...while the owner can still change it', await until(async()=> /4,321/.test(await text(op, '#countResult')) && !!(await op.$('#countEditBtn'))), await text(op, '#countResult'));
+  await seedMorning(Date.now() - 121 * 60000);
+  check('after 2 hours it locks for the owner too', await until(async()=> !(await op.$('#countEditBtn')) && /Locked\. You can edit a report for 2 hours/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------
