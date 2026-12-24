@@ -101,6 +101,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('an overdue one comes first and says so', /Ada[\s\S]*overdue since/.test(await op.locator('#pendingList .owed-item').first().textContent()));
   check('names are shown as typed', /Anita <b>/.test(await text(op, '#pendingList')));
 
+  check('each entry shows the date and time it was added, like the log', await op.$$eval('#pendingList .owed-item', e => e.length === 5 && e.every(x => /Added by Boss\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(x.textContent))), await text(op, '#pendingList'));
   // ---------- opening: the figures from the notebook ----------
   const fillCount = async (p, v) => { for(const [k, a] of Object.entries(v)) await p.fill(`#countFields input[data-key="${k}"]`, String(a)); };
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
@@ -108,6 +109,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#addCashBoxBtn');
   check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(0, 5).join() === 'Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦),Moniepoint (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
+  check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));
   for(const [scheme, bg, fg] of [['dark', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'], ['light', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']]){
     await op.emulateMedia({ colorScheme: scheme });
     const look = () => op.$eval('#countPart button.active', e => { const c = getComputedStyle(e); return c.backgroundColor + ' / ' + c.color; });
@@ -166,6 +168,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a part payment leaves the rest', await until(async()=> /₦20,000[\s\S]*Paid ₦10,000 of ₦30,000/.test(await op.locator('.owed-item:has-text("Ada")').first().textContent())));
   await twice(op, '.owed-item:has-text("Jim") .owed-full');
   check('paid in full moves it to Paid back', await until(async()=> !/Jim/.test(await text(op, '#pendingList')) && /Jim/.test(await text(op, '#pendingPaid'))));
+  check('...with the date and time it was paid', /Paid back \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]mRecorded by Boss/.test(await text(op, '#pendingPaid')), await text(op, '#pendingPaid'));
   await owe(op, 'Bola', '5000', ymd(0));
   // A save arriving between the two taps redraws the list; the first tap must still count.
   await op.click('.owed-item:has-text("Chidi") .owed-full');
@@ -212,6 +215,15 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
   check('logging after the count warns that it is out of date', await until(async()=> /changed after this count/.test(await text(op, '#countResult'))));
+  await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-phone.png') }); await sp.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-pc.png') });
+  // ---------- everyone sees the same, with no reload ----------
+  check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await owe(sp, 'Bisi', '4000', ymd(0));
+  check('a customer added by staff shows for the owner by itself', await until(async()=> /Bisi₦4,000[\s\S]*Added by Helper\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(await text(op, '#pendingList'))), await text(op, '#pendingList'));
+  await sp.click('.owed-item:has-text("Bisi") .owed-some'); await sp.fill('#pendingPartAmount', '1500'); await sp.click('.owed-save');
+  check('...so does a part payment staff record', await until(async()=> /Paid ₦1,500 of ₦4,000 · \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(await text(op, '#pendingList'))), await text(op, '#pendingList'));
+  await twice(op, '.owed-item:has-text("Bisi") .owed-remove');
+  check('...and when the owner removes it, it goes from the staff\'s screen too', await until(async()=> !/Bisi/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
   for(const [name, p] of [['phone', op], ['computer', sp]]){ const out = await spills(p); check(`every box stays inside its card on a ${name}`, out.length === 0, out.join()); }
 
