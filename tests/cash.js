@@ -103,6 +103,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
 
   check('each entry shows the date and time it was added, like the log', await op.$$eval('#pendingList .owed-item', e => e.length === 5 && e.every(x => /Added by Boss\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(x.textContent))), await text(op, '#pendingList'));
   // ---------- opening: the figures from the notebook ----------
+  const zeros = p => p.evaluate(()=> document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { if(!i.value){ i.value = '0'; i.dispatchEvent(new Event('input', { bubbles: true })); } }));
   const fillCount = async (p, v) => { for(const [k, a] of Object.entries(v)) await p.fill(`#countFields input[data-key="${k}"]`, String(a)); };
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
@@ -201,7 +202,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.screenshot({ path: path.join(OUT, 'count-form-pc.png'), fullPage: true });
   await fillCount(sp, { 'cash:0': cash - 5000, 'cash:3': 5000, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[3]]: 61236, [ids[4]]: 35500 });
   await sp.click('#countSaveBtn');
-  check('a terminal left blank that had money this morning is asked for', /Enter the Moniepoint 2 balance/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
+  check('a terminal left blank is asked for by name', /^Enter Moniepoint 2 \(0 if there is none\)/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
   await fillCount(sp, { [ids[1]]: 190566 });
   await twice(sp, '#countSaveBtn');
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
@@ -289,9 +290,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
 
   // Started in the middle of the day: what was logged before the opening is already in its figures.
   check('an opening after some transactions asks for what is there now', /3 transactions are already logged today/.test(await text(op, '#countHint')), await text(op, '#countHint'));
+  await op.fill('#countFields input[data-key="cash:0"]', ''); await op.click('#countSaveBtn');
+  check('saving asks for every terminal and the cash still blank', /^Enter Moniepoint 1, Moniepoint 2, Kuda 1, UBA 1 and cash at hand \(0 if there is none\)\.$/.test(await text(op, '#countStatus')), await text(op, '#countStatus'));
+  check('...and goes to the first one', await op.evaluate(()=> document.activeElement.dataset.key === 't:Moniepoint'));
+  await op.fill('#countFields input[data-key="cash:0"]', '777'); await zeros(op); await wait(400);
   await twice(op, '#countSaveBtn');
   check('...and includes everything owed', await until(async()=> /Pending₦93,800Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
-  const report = async (part, v) => { await op.click(`#countPart button[data-val="${part}"]`); await fillCount(op, v); await wait(400); await twice(op, '#countSaveBtn'); }; // (the button ignores a tap too soon after the last one)
+  const report = async (part, v) => { await op.click(`#countPart button[data-val="${part}"]`); await fillCount(op, v); await zeros(op); await wait(400); await twice(op, '#countSaveBtn'); }; // (the button ignores a tap too soon after the last one)
   const fix = async v => { await op.click('.owed-item:has-text("Bola") .owed-edit'); await op.fill('#pendingEditAmount', v); await op.click('.owed-edit-save'); };
   await fix('4000');
   check('correcting a debt corrects the Morning it was in', await until(async()=> /Pending₦92,800Morning total₦94,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));

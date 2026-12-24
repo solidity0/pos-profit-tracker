@@ -4370,12 +4370,14 @@
     const day = countDay(), part = countPart, c = counts[day] || {}, name = PART_NAMES[part];
     const before = c[part] ? comparedWith(c, part) : partBefore(c, part);
     if(!txReady) return fail('Still loading the transactions. Try again in a moment.');
-    if(!cashEntered().length) return fail('Enter the cash at hand (0 if there is none).');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
-    if(before){
-      // A blank box means 0, unless that terminal had money at the report before.
-      const missed = terminals.find(t => countInput('t:' + t.id).value.trim() === '' && c[before].terminals.some(o => o.id === t.id && o.amount > 0));
-      if(missed) return fail(`Enter the ${missed.name} balance (0 if it's empty).`);
+    // Every terminal and the cash must be filled in, so a forgotten box is never saved as ₦0.
+    const blank = terminals.filter(t => countInput('t:' + t.id).value.trim() === '').map(t => ({ name: t.name, box: countInput('t:' + t.id) }));
+    if(!cashEntered().length) blank.push({ name: 'cash at hand', box: cashInputs()[0] });
+    if(blank.length){
+      const names = blank.map(b => b.name), last = names.pop();
+      if(blank[0].box) blank[0].box.focus();
+      return fail(`Enter ${names.length ? names.join(', ') + ' and ' : ''}${last} (0 if there is none).`);
     }
     const data = { cash: money2(cashEntered().reduce((a, n)=> a + n, 0)), cashParts: cashEntered(), terminals, by: currentUser.uid, atMs: Date.now() };
     // A correction keeps who logged it first, and when.
