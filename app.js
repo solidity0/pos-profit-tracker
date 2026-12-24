@@ -3829,6 +3829,23 @@
     renderPending();
     cashStatus('#pendingStatus', `${fmt(amount)} from ${p.name} recorded ✓`, 'deepgreen');
   }
+  // The two taps on "Paid in full" and "Remove" are remembered by entry, not by button (like
+  // deleting in the log), so a redraw between them doesn't lose the first one.
+  let pendingArmed = { key: '', at: 0 }, pendingArmTimer = null;
+  const isPendingArmed = key => pendingArmed.key === key && Date.now() - pendingArmed.at < 3000;
+  function tapPending(key, onConfirm){
+    const now = Date.now();
+    if(isPendingArmed(key)){
+      if(now - pendingArmed.at < 350) return; // ignore a phone's ghost double-tap
+      pendingArmed = { key: '', at: 0 };
+      onConfirm();
+    } else {
+      pendingArmed = { key, at: now };
+      clearTimeout(pendingArmTimer);
+      pendingArmTimer = setTimeout(renderPending, 3050);
+    }
+    renderPending();
+  }
   function renderPending(){
     const list = $('#pendingList');
     if(!role) return;
@@ -3844,20 +3861,20 @@
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
         <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}</div>
-        <div class="owed-actions"><button type="button" class="owed-full">Paid in full</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button>${role === 'owner' ? '<button type="button" class="owed-remove">Remove</button>' : ''}</div>
+        <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
       </div>`;
     }).join('');
     list.querySelectorAll('.owed-item').forEach(el =>{
       const id = el.dataset.id, p = open.find(x => x.id === id);
       const full = el.querySelector('.owed-full'), rm = el.querySelector('.owed-remove'), save = el.querySelector('.owed-save');
-      full.addEventListener('click', ()=> armTapTwice(full, 'Paid in full', `Tap again: ${fmt(owedLeft(p))} paid`, ()=> payPending(id, owedLeft(p))));
+      full.addEventListener('click', ()=> tapPending('full:' + id, ()=> payPending(id, owedLeft(p))));
       el.querySelector('.owed-some').addEventListener('click', ()=>{
         pendingPartId = pendingPartId === id ? null : id;
         renderPending();
         const box = $('#pendingPartAmount'); if(box) box.focus();
       });
-      if(rm) rm.addEventListener('click', ()=> armTapTwice(rm, 'Remove', 'Tap again to remove', ()=>{
+      if(rm) rm.addEventListener('click', ()=> tapPending('remove:' + id, ()=>{
         fb.updateDoc(bdoc('pending', id), { deleted: true, settled: true }).catch(err => cashStatus('#pendingStatus', 'Not removed: ' + err.message, 'error'));
       }));
       if(save){

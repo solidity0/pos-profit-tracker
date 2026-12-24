@@ -101,6 +101,16 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '.owed-item:has-text("Jim") .owed-full');
   check('paid in full moves it to Paid back', await until(async()=> !/Jim/.test(await text(op, '#pendingList')) && /Jim/.test(await text(op, '#pendingPaid'))));
   await owe(op, 'Bola', '5000', ymd(0));
+  // A save arriving between the two taps redraws the list; the first tap must still count.
+  await op.click('.owed-item:has-text("Chidi") .owed-full');
+  const redrawn = await op.evaluateHandle(()=> document.querySelector('#pendingList .owed-item'));
+  await emu.adminWrite(`businesses/${OWNER}/pending/other-phone`, { name: str('Other phone'), amount: { integerValue: '1' }, paid: { integerValue: '0' }, payments: { arrayValue: {} }, givenDay: str(ymd(0)), dueDay: { nullValue: null }, settled: { booleanValue: false }, deleted: { booleanValue: false }, loggedBy: str(STAFF), lastPaidAt: { nullValue: null } });
+  await until(()=> redrawn.evaluate(e => !e.isConnected), 2500);
+  check('a redraw between two taps keeps the first', /Tap again/.test(await op.textContent('.owed-item:has-text("Chidi") .owed-full')));
+  await wait(3200);
+  check('...and it lets go after 3 seconds', (await op.textContent('.owed-item:has-text("Chidi") .owed-full')) === 'Paid in full');
+  await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/pending/other-phone`, { method: 'DELETE', headers: emu.ADMIN });
+  await until(async()=> !/Other phone/.test(await text(op, '#pendingList')));
   await owe(op, 'Mistake', '700', ymd(0)); await until(()=> op.isVisible('.owed-item:has-text("Mistake")')); await twice(op, '.owed-item:has-text("Mistake") .owed-remove');
   check('the owner can remove a mistake', await until(async()=> !/Mistake/.test(await text(op, '#pendingList')) && /₦93,800 owed/.test(await text(op, '#pendingTotal'))), await text(op, '#pendingTotal'));
 
