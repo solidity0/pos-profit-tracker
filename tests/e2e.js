@@ -176,14 +176,14 @@ function sideAware(p){
   check('an entry starts with its details hidden', !(await ownerEntry.locator('.log-details').isVisible()) && (await ownerEntry.locator('.log-main').getAttribute('aria-expanded')) === 'false');
   await ownerEntry.locator('.log-main').click();
   const ownerDetails = await ownerEntry.locator('.log-details').innerText().catch(()=> '');
-  check('tapping an entry shows its details', await ownerEntry.locator('.log-details').isVisible() && /Transaction/.test(ownerDetails) && /Customer charged/.test(ownerDetails) && /Logged by\s*Test Staff/.test(ownerDetails) && /Date and time/.test(ownerDetails), ownerDetails.replace(/\s+/g,' ').slice(0,200));
+  check('tapping an entry shows its details', await ownerEntry.locator('.log-details').isVisible() && /Transaction/.test(ownerDetails) && /Service fee/.test(ownerDetails) && /Logged by\s*Test Staff/.test(ownerDetails) && /Date and time/.test(ownerDetails), ownerDetails.replace(/\s+/g,' ').slice(0,200));
   check('...including the cost breakdown for the owner', /Base fee/.test(ownerDetails) && /Total cost/.test(ownerDetails), ownerDetails.replace(/\s+/g,' ').slice(0,200));
   await ownerEntry.locator('.log-main').click();
   check('tapping it again hides them', !(await ownerEntry.locator('.log-details').isVisible()) && (await ownerEntry.locator('.log-main').getAttribute('aria-expanded')) === 'false');
   const staffEntry = sp.locator('#logList .log-item').first();
   await staffEntry.locator('.log-main').click();
   const staffDetails = await staffEntry.locator('.log-details').innerText().catch(()=> '');
-  check('staff see the details too, without the owner-only cost breakdown', /Customer charged/.test(staffDetails) && /Profit|Loss/.test(staffDetails) && !/Base fee|Total cost|Auto-save/.test(staffDetails), staffDetails.replace(/\s+/g,' ').slice(0,200));
+  check('staff see the details too, without the owner-only cost breakdown', /Service fee/.test(staffDetails) && /Profit|Loss/.test(staffDetails) && !/Base fee|Total cost|Auto-save/.test(staffDetails), staffDetails.replace(/\s+/g,' ').slice(0,200));
   check('...and still see the cost line on the entry', /cost -₦/.test(await staffEntry.locator('.log-main').innerText()));
   await staffEntry.locator('.log-main').click();
   await op.click('#summaryToggle');
@@ -1046,6 +1046,8 @@ function sideAware(p){
     await (await (await adaRow()).$('.admin-remove')).click(); await (await (await adaRow()).$('.admin-confirm-yes')).click();
     await until(async()=> /access to Ledger has been removed until/.test(await ap.textContent('#authBlocked')), 15000);
   }
+  // Ada's page can hear of it before the admin's own list has refreshed.
+  check('...removed again, to restore early', await until(async()=> /Access removed until/.test(await (await adaRow()).textContent())));
   await (await (await adaRow()).$('.admin-restore')).click();
   check('admin restores Ada Stores early', await until(async()=> /Status\s*Active/.test(await (await adaRow()).textContent())));
   check('...which opens her ledger again by itself', await until(async()=> await ap.isVisible('#appWrap') && (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 15000), await ap.textContent('#whoLabel').catch(()=>''));

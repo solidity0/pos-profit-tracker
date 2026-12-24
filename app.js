@@ -919,15 +919,21 @@
     renderImportUI();
   }
 
+  let settingsSaving = 0, settingsListenerRun = 0;
   async function saveSettings(){
-    const json = JSON.stringify(settings);
-    try{ await store.set(settingsCacheKey(), json); }catch(e){}
+    const json = JSON.stringify(settings), cacheKey = settingsCacheKey();
     // Only the owner's changes reach the shared settings; Firebase rejects anyone else's.
     // Not awaited: offline, the write waits in the queue and uploads on reconnect.
     if(fb && role === 'owner'){
+      // Until it's uploaded, copies arriving from Firebase are older than what's on screen
+      // (an earlier save coming back), so the listener leaves them alone.
+      const run = settingsListenerRun;
+      settingsSaving++;
       fb.setDoc(bdoc('settings', 'shop'), { json, updatedAt: fb.serverTimestamp() })
-        .catch(err => setStatus('Settings not saved online: ' + err.message, 'error'));
+        .catch(err => setStatus('Settings not saved online: ' + err.message, 'error'))
+        .then(()=>{ if(run === settingsListenerRun) settingsSaving--; });
     }
+    try{ await store.set(cacheKey, json); }catch(e){}
   }
 
   function applyProviderTheme(provider){
@@ -2691,7 +2697,7 @@
     bills.forEach((bill, i)=>add(bills.length > 1 ? `Bill ${i + 1} · ${bill.biller || 'Bill'}` : `${bill.biller || 'Bill'} paid`, money(bill.amount)));
     if(t.cashGivenAmount > 0) add('Cash given to customer', money(t.cashGivenAmount));
     if(t.keptFeeAmount > 0) add('Kept as service fee/charge', money(t.keptFeeAmount));
-    add('Customer charged', money(t.customerFee));
+    add('Service fee', money(t.customerFee));
     add('Base fee', money(t.baseFee), true);
     add('VAT', money(t.vatAmt || 0), true);
     add('Stamp duty', money(t.stampAmt || 0), true);
@@ -3496,8 +3502,9 @@
   }
 
   function startSettingsListener(){
+    settingsListenerRun++; settingsSaving = 0;
     settingsUnsub = fb.onSnapshot(bdoc('settings', 'shop'), (snap)=>{
-      if(snap.metadata.hasPendingWrites) return; // our own edit echoing back
+      if(snap.metadata.hasPendingWrites || settingsSaving > 0) return; // our own edit echoing back
       if(!snap.exists()){
         // First run: publish the owner's current rates so the salesperson's phone uses them.
         if(role === 'owner' && !snap.metadata.fromCache) saveSettings();
@@ -3900,18 +3907,37 @@
     const root = $('#terminalsEditor');
     if(root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // don't take a name away while it's typed
     const list = Array.isArray(settings.terminals) ? settings.terminals : [];
-    root.innerHTML = list.map(t => `<div class="terminal-row" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.name)}" /></div><button type="button" aria-label="Remove ${escapeHtml(t.name || 'terminal')}">✕</button></div>`).join('');
+    root.innerHTML = list.map(t => `<div class="terminal-row${t.name ? '' : ' unsaved'}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
     root.querySelectorAll('.terminal-row').forEach(el =>{
-      const id = el.dataset.id;
-      el.querySelector('input').addEventListener('change', e =>{
-        const name = e.target.value.trim(), list = settings.terminals || [];
-        const t = list.find(x => x.id === id);
-        // Missing when an earlier save came back from Firebase while this name was being typed.
-        if(t) t.name = name; else settings.terminals = list.concat({ id, name });
-        saveSettings(); renderCount();
-      });
-      el.querySelector('button').addEventListener('click', ()=>{
-        settings.terminals = settings.terminals.filter(x => x.id !== id);
+      const id = el.dataset.id, input = el.querySelector('input');
+      const savedName = () => ((settings.terminals || []).find(x => x.id === id) || {}).name || '';
+      // ✓ saves, and so do Enter and leaving the box, so a name is never lost.
+      const save = ()=>{
+        const name = input.value.trim(), list = settings.terminals || [];
+        if(!name) return cashStatus('#terminalsStatus', "Enter the terminal's name, or tap ✕ to remove it.", 'error');
+        const taken = n => ['moniepoint', 'opay'].includes(n.toLowerCase()) || list.some(x => x.id !== id && x.name.toLowerCase() === n.toLowerCase());
+        if(taken(name)){
+          const stem = name.replace(/\s*\d+$/, '') || name;
+          let n = 2; while(taken(`${stem} ${n}`)) n++;
+          return cashStatus('#terminalsStatus', `${name} is already in the count. If this is another one, call it ${stem} ${n}.`, 'error');
+        }
+        if(name !== savedName()){
+          const t = list.find(x => x.id === id);
+          // Missing when an earlier save came back from Firebase while this name was being typed.
+          if(t) t.name = name; else settings.terminals = list.concat({ id, name });
+          saveSettings(); renderCount();
+        }
+        input.value = name;
+        el.classList.remove('unsaved');
+        cashStatus('#terminalsStatus', `${name} saved ✓`, 'deepgreen');
+      };
+      input.addEventListener('input', ()=> el.classList.toggle('unsaved', !input.value.trim() || input.value.trim() !== savedName()));
+      input.addEventListener('change', save);
+      input.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); input.blur(); } });
+      el.querySelector('.terminal-save').addEventListener('click', save);
+      el.querySelector('.terminal-remove').addEventListener('click', ()=>{
+        settings.terminals = (settings.terminals || []).filter(x => x.id !== id);
+        cashStatus('#terminalsStatus', '');
         saveSettings(); renderTerminalsEditor(); renderCount();
       });
     });
@@ -3932,9 +3958,17 @@
     const list = [{ id: 'Moniepoint', name: 'Moniepoint' }, { id: 'Opay', name: 'OPay' }]
       .concat((settings.terminals || []).filter(t => t.name));
     ((saved && saved.terminals) || []).forEach(t =>{ if(!list.some(x => x.id === t.id)) list.push({ id: t.id, name: t.name }); });
-    return list;
+    // Every Moniepoint together first, then every OPay, then the rest in the order they were added.
+    const rank = t => /^moniepoint/i.test(t.name) ? 0 : /^opay/i.test(t.name) ? 1 : 2;
+    return list.sort((a, b)=> rank(a) - rank(b));
   }
   const countDay = () => $('#countDay').value || dayKey(new Date());
+  // Cash can be kept in several places: each has its own box, saved as cashParts beside the total.
+  const CASH_BOXES_MIN = 2, CASH_BOXES_MAX = 20;
+  let cashBoxes = CASH_BOXES_MIN;
+  const cashPartsOf = c => !c ? [] : c.cashParts && c.cashParts.length ? c.cashParts : [c.cash];
+  const cashInputs = () => Array.from(document.querySelectorAll('#countFields input[data-key^="cash:"]'));
+  const cashEntered = () => cashInputs().filter(i => i.value.trim() !== '').map(i => countVal(i.dataset.key));
   const balances = c => money2(c.cash + c.terminals.reduce((a, t)=> a + t.amount, 0));
   function lastClosingBefore(day){
     const d = Object.keys(counts).filter(k => k < day && counts[k].closing).sort().pop();
@@ -3972,21 +4006,38 @@
     const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '']);
     if(key !== countFormKey){
       const kept = {};
-      const samePlace = countFormKey && JSON.parse(countFormKey).slice(0, 4).join() === JSON.parse(key).slice(0, 4).join();
+      const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
+      const samePlace = was.slice(0, 4).join() === now.slice(0, 4).join(), samePrefill = samePlace && was[5] === now[5];
       if(samePlace) document.querySelectorAll('#countFields input').forEach(i => { kept[i.dataset.key] = i.value; });
       countFormKey = key;
       const from = saved || (countPart === 'opening' && prev ? prev.closing : null);
       const start = {};
-      if(from){ start.cash = from.cash; from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
+      const parts = cashPartsOf(from), boxesFor = countPart === 'closing' && !saved ? cashPartsOf(c.opening).length : parts.length;
+      // Always an even number, like the transfer boxes, and never fewer than are already open.
+      cashBoxes = Math.max(samePlace ? cashBoxes : 0, CASH_BOXES_MIN, boxesFor + boxesFor % 2);
+      parts.forEach((n, i) => { start['cash:' + i] = n; });
+      if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       if(saved && countPart === 'closing'){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
       const box = (k, label, hint) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="${hint || '0'}" /></div>`;
-      $('#countFields').innerHTML = `<div class="row2">${box('cash', 'Cash at hand')}${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`
+      const cashBox = i => box('cash:' + i, 'Cash ' + (i + 1));
+      $('#countFields').innerHTML = `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
+        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>
+        <div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`
         + (countPart === 'closing' ? `<div class="hint">Only if you added your own money today, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
+      const addCash = $('#addCashBoxBtn');
+      const showAddCash = ()=>{ addCash.style.display = cashBoxes >= CASH_BOXES_MAX ? 'none' : ''; };
+      const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
+      addCash.addEventListener('click', ()=>{
+        $('#cashBoxes').insertAdjacentHTML('beforeend', cashBox(cashBoxes) + cashBox(cashBoxes + 1));
+        cashBoxes += 2;
+        cashInputs().slice(-2).forEach(wireBox);
+        showAddCash();
+      });
+      showAddCash();
       document.querySelectorAll('#countFields input').forEach(i =>{
-        attachCommaFormatting(i);
+        wireBox(i);
         const v = start[i.dataset.key];
-        i.value = i.dataset.key in kept && kept[i.dataset.key] !== '' ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
-        i.addEventListener('input', renderCountTotals);
+        i.value = i.dataset.key in kept && (samePrefill || kept[i.dataset.key] !== '') ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
       });
     }
     $('#countHint').textContent = !showForm ? '' : countPart === 'opening'
@@ -4013,7 +4064,7 @@
   }
   function renderCountTotals(){
     const pending = pendingOn(countDay(), countPart === 'opening');
-    let sum = countVal('cash');
+    let sum = cashEntered().reduce((a, n)=> a + n, 0);
     document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { sum += countVal(i.dataset.key); });
     $('#countPending').textContent = fmt(pending);
     $('#countTotal').textContent = fmt(sum + pending);
@@ -4045,7 +4096,7 @@
       const now = dayProfit(day);
       if(now.n !== saved.txCount || Math.abs(now.profit - saved.profit) >= 0.01) html += `<div class="hint">Transactions for this day changed after this count.${role === 'owner' ? ' Change the closing to count again.' : ' Ask the owner to count again.'}</div>`;
     }
-    html += '<div class="count-box">' + line('Cash at hand', fmt(saved.cash)) + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
+    html += '<div class="count-box">' + line('Cash at hand', fmt(saved.cash)) + (cashPartsOf(saved).length > 1 ? `<div class="owed-meta">${cashPartsOf(saved).map(fmt).join(' + ')}</div>` : '') + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
       + line('Pending', fmt(pending)) + line(countPart === 'closing' ? 'Closing total' : 'Opening total', fmt(balances(saved) + pending), 'total')
       + `<div class="owed-meta">Saved by ${escapeHtml(nameFor(saved.by))} · ${whenText(saved.atMs)}</div></div>`;
     if(role === 'owner') html += `<button class="pdfbtn" id="countEditBtn" type="button">Change ${countPart}</button>`;
@@ -4067,14 +4118,14 @@
     const day = countDay(), part = countPart, c = counts[day] || {};
     if(part === 'closing' && !c.opening) return;
     if(part === 'closing' && !txReady) return fail('Still loading the transactions. Try again in a moment.');
-    if(countInput('cash').value.trim() === '') return fail('Enter the cash at hand (0 if there is none).');
+    if(!cashEntered().length) return fail('Enter the cash at hand (0 if there is none).');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
     if(part === 'closing'){
       // A blank box means 0, unless that terminal had money this morning.
       const missed = terminals.find(t => countInput('t:' + t.id).value.trim() === '' && c.opening.terminals.some(o => o.id === t.id && o.amount > 0));
       if(missed) return fail(`Enter the ${missed.name} balance (0 if it's empty).`);
     }
-    const data = { cash: countVal('cash'), terminals, by: currentUser.uid, atMs: Date.now() };
+    const data = { cash: money2(cashEntered().reduce((a, n)=> a + n, 0)), cashParts: cashEntered(), terminals, by: currentUser.uid, atMs: Date.now() };
     if(part === 'closing'){
       const p = dayProfit(day);
       Object.assign(data, { added: countVal('added'), takenOut: countVal('takenOut'), pending: pendingOn(day), openingPending: pendingOn(day, true), profit: p.profit, txCount: p.n });

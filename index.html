@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=5d2cd91a" />
+<link rel="stylesheet" href="app.css?v=c8f6fce9" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -596,8 +596,9 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTerminalsBody"><span class="perf-section-title">Other terminals<span class="settings-cat-desc">Terminals to include in the Daily Count</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
         <h3>Other terminals</h3>
-        <div class="hint">Moniepoint and OPay are always in the Daily Count. Add any other terminal you use, and tap its name to change it. These are only for the count: they don't appear when logging a transaction.</div>
+        <div class="hint">Moniepoint and OPay are always in the Daily Count. Add any other terminal you use and tap ✓ to save it. Tap a name to change it. If you have two Moniepoint terminals, add the second one as "Moniepoint 2". These are only for the count: they don't appear when logging a transaction.</div>
         <div id="terminalsEditor"></div>
+        <div class="status" id="terminalsStatus" role="status"></div>
         <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
        </div>
       </section>
@@ -800,6 +801,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=f85f2246"></script>
+<script src="app.js?v=6687f21b"></script>
 </body>
 </html>

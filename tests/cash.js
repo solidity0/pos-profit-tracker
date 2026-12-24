@@ -46,13 +46,42 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   };
 
   // ---------- other terminals ----------
+  await inSettings('setCatTerminals', async()=>{
+    const status = () => text(op, '#terminalsStatus'), last = () => op.locator('#terminalsEditor .terminal-row').last();
+    await op.click('#addTerminalBtn'); await last().locator('.terminal-save').click();
+    check('saving a terminal with no name asks for one', /Enter the terminal's name/.test(await status()), await status());
+    await last().locator('input').fill('opay'); await last().locator('.terminal-save').click();
+    check('a terminal already in the count is refused', /already in the count.*call it opay 2/.test(await status()), await status());
+    await last().locator('input').fill('Kolomoni');
+    check('the ✓ button lights up while the name is unsaved', await last().evaluate(e => e.classList.contains('unsaved')));
+    await last().locator('.terminal-save').click();
+    check('...and says so once it is saved', /Kolomoni saved ✓/.test(await status()) && !(await last().evaluate(e => e.classList.contains('unsaved'))), await status());
+    for(const [name, size] of [['phone', phone], ['pc', pc]]){
+      await op.setViewportSize(size); await wait(300);
+      const g = await op.evaluate(()=>{ const r = s => document.querySelector(s).getBoundingClientRect(); const f = r('.terminal-row input'), s = r('.terminal-save'), x = r('.terminal-remove'), a = r('#addTerminalBtn'); return { left: f.left - a.left, right: x.right - a.right, tops: [s.top - f.top, x.top - f.top], heights: [s.height - f.height, x.height - f.height] }; });
+      check(`name, ✓ and ✕ line up with each other and with Add terminal (${name})`, [g.left, g.right, ...g.tops, ...g.heights].every(n => Math.abs(n) <= 1), JSON.stringify(g));
+      await op.locator('#setCatTerminals').screenshot({ path: path.join(OUT, `terminals-${name}.png`) });
+    }
+    await op.setViewportSize(phone); await wait(300);
+    await last().locator('.terminal-remove').click();
+    check('✕ removes it', (await op.$$('.terminal-row')).length === 0);
+  });
   const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('#terminalsEditor input').last().blur(); };
-  await inSettings('setCatTerminals', async()=>{ await addTerminal('Kudi'); await addTerminal('UBA'); await addTerminal('M2');
+  await inSettings('setCatTerminals', async()=>{ await addTerminal('Kudi'); await addTerminal('UBA'); await addTerminal('Moniepoint 2');
     await op.locator('#terminalsEditor input').first().fill('Kuda'); await op.locator('#terminalsEditor input').first().blur(); await wait(300); });
+  // Settings changed one straight after another all survive, even as earlier saves come back.
+  await inSettings('setCatTerminals', async()=>{
+    for(let i = 1; i <= 8; i++) await addTerminal('Quick ' + i);
+    await wait(1200);
+    const kept = await op.$$eval('#terminalsEditor input', e => e.map(x => x.value));
+    check('terminals added quickly are all kept', kept.join() === 'Kuda,UBA,Moniepoint 2,' + [1,2,3,4,5,6,7,8].map(i => 'Quick ' + i).join(), kept.join());
+    for(let i = 1; i <= 8; i++) await op.locator('.terminal-remove').last().click();
+    await wait(600);
+  });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
-  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Cash at hand (₦),Moniepoint (₦),OPay (₦),Kuda (₦),UBA (₦),M2 (₦)'), (await labels()).join());
+  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Cash 1 (₦),Cash 2 (₦),Moniepoint (₦),Moniepoint 2 (₦),OPay (₦),Kuda (₦),UBA (₦)'), (await labels()).join());
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
 
   // ---------- pending, given before today ----------
@@ -69,11 +98,28 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- opening: the figures from the notebook ----------
   const fillCount = async (p, v) => { for(const [k, a] of Object.entries(v)) await p.fill(`#countFields input[data-key="${k}"]`, String(a)); };
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
-  const book = { cash: 578100, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[3]]: 61236, [ids[4]]: 35500, [ids[5]]: 190566 };
+  await op.fill('#countFields input[data-key="cash:0"]', '47000');
+  await op.click('#addCashBoxBtn');
+  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(0, 5).join() === 'Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦),Moniepoint (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
+  for(const [scheme, bg, fg] of [['dark', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'], ['light', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']]){
+    await op.emulateMedia({ colorScheme: scheme });
+    const look = () => op.$eval('#countPart button.active', e => { const c = getComputedStyle(e); return c.backgroundColor + ' / ' + c.color; });
+    check(`the chosen Opening/Closing button is ${scheme === 'dark' ? 'white in dark' : 'black in day'} mode`, await until(async()=> (await look()) === bg + ' / ' + fg), await look());
+    await op.locator('#countCard').screenshot({ path: path.join(OUT, `count-${scheme}.png`) });
+  }
+  const book = { 'cash:0': 47000, 'cash:1': 430000, 'cash:2': 93500, 'cash:3': 7600, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[5]]: 61236, [ids[6]]: 35500, [ids[3]]: 190566 };
   await fillCount(op, book);
   check('the opening total matches the notebook (terminals + cash + pending)', (await text(op, '#countTotal')) === '₦1,044,453', await text(op, '#countTotal'));
   await twice(op, '#countSaveBtn');
   check('the opening is saved', await until(async()=> /Opening total₦1,044,453/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+
+  check('...with the cash added up and each part shown', /Cash at hand₦578,100₦47,000 \+ ₦430,000 \+ ₦93,500 \+ ₦7,600/.test(await text(op, '#countResult')), await text(op, '#countResult'));
+  await op.click('#countEditBtn');
+  check('changing it brings every cash box back', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:3"]')) === '7,600' && (await op.$$('#cashBoxes input')).length === 4));
+  await op.click('#countPart button[data-val="closing"]');
+  check('the closing starts with as many cash boxes as the opening', await until(async()=> (await op.$$('#cashBoxes input')).length === 4 && (await op.inputValue('#countFields input[data-key="cash:0"]')) === ''));
+  await op.click('#countPart button[data-val="opening"]');
 
   // ---------- a day's work ----------
   const setBox = (sel, on) => op.evaluate(([s, v]) => { const e = document.querySelector(s); if(typeof v === 'boolean') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); }, [sel, on]);
@@ -121,10 +167,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.click('#countPart button[data-val="closing"]');
   // Short by 1,000: everything adds up except the cash.
   const inTerminals = 366053, shouldHold = 1044453 + profit, cash = shouldHold - 93800 - inTerminals - 1000;
-  await fillCount(sp, { cash, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[3]]: 61236, [ids[4]]: 35500 });
+  await sp.screenshot({ path: path.join(OUT, 'count-form-pc.png'), fullPage: true });
+  await fillCount(sp, { 'cash:0': cash - 5000, 'cash:3': 5000, 't:Moniepoint': 59645, 't:Opay': 19106, [ids[5]]: 61236, [ids[6]]: 35500 });
   await sp.click('#countSaveBtn');
-  check('a terminal left blank that had money this morning is asked for', /Enter the M2 balance/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
-  await fillCount(sp, { [ids[5]]: 190566 });
+  check('a terminal left blank that had money this morning is asked for', /Enter the Moniepoint 2 balance/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
+  await fillCount(sp, { [ids[3]]: 190566 });
   await twice(sp, '#countSaveBtn');
   check('the closing shows what is missing', await until(async()=> (await text(sp, '.count-verdict')) === 'Short by ₦1,000'), await text(sp, '#countResult'));
   check('...and the earlier error is gone', /Closing saved/.test(await text(sp, '#countStatus')), await text(sp, '#countStatus'));
@@ -132,6 +179,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
   const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
+
+  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('pendingCard').left - r('entryCard').left, right: r('countCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
+  check('...and together fill the whole row, half each', Object.values(row).every(n => Math.abs(n) <= 2), JSON.stringify(row));
 
   // ---------- the owner corrects it ----------
   await op.click('#countPart button[data-val="closing"]');
@@ -149,7 +199,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(-1)}`, { day: str(ymd(-1)), closing: { mapValue: { fields: { cash: { integerValue: '777' }, by: str(OWNER), atMs: { integerValue: '1' }, pending: { integerValue: '0' }, openingPending: { integerValue: '0' }, profit: { integerValue: '0' }, txCount: { integerValue: '0' }, terminals: { arrayValue: { values: [{ mapValue: { fields: { id: str('Opay'), name: str('OPay'), amount: { integerValue: '888' } } } }] } } } } }, opening: { mapValue: { fields: { cash: { integerValue: '1665' }, by: str(OWNER), atMs: { integerValue: '1' }, terminals: { arrayValue: {} } } } } });
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
   await op.click('#countPart button[data-val="opening"]');
-  check('the opening is filled in from the last closing', await until(async()=> (await op.inputValue('#countFields input[data-key="cash"]')) === '777' && (await op.inputValue('#countFields input[data-key="t:Opay"]')) === '888'), await text(op, '#countHint'));
+  check('the opening is filled in from the last closing', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:0"]')) === '777' && (await op.inputValue('#countFields input[data-key="t:Opay"]')) === '888'), await text(op, '#countHint'));
 
   // ---------- search ----------
   const found = () => op.$$eval('#logList .log-item', e => e.length);
