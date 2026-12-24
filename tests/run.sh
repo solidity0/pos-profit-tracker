@@ -16,7 +16,9 @@ cp ../firestore.rules .firestore.rules
 if [ "${1:-all}" = all ]; then
   mkdir -p out
   # Fetched once here: on a new machine the groups would all download it over each other.
-  npx firebase setup:emulators:firestore
+  # (Skipped when it's already there: the command also checks in online, and can hang.)
+  JAR=$(node -p "require('firebase-tools/lib/emulator/downloadableEmulators').getDownloadDetails('firestore').downloadPath")
+  [ -s "$JAR" ] || npx firebase setup:emulators:firestore
   LEDGER_GROUP=1 ./run.sh quick > out/quick.log 2>&1 & A=$!
   LEDGER_GROUP=2 ./run.sh e2e > out/e2e.log 2>&1 & B=$!
   LEDGER_GROUP=3 ./run.sh cash > out/cash.log 2>&1 & C=$!

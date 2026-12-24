@@ -349,6 +349,8 @@
   .provider-filter button.active{ border-color: var(--accent); color: #ffffff; background: var(--accent); }
   #providerFilter button[data-val="All"].active{ border-color: #000000; color: #ffffff; background: #000000; }
   [data-theme="night"] #providerFilter button[data-val="All"].active{ border-color: #ffffff; color: #000000; background: #ffffff; }
+  #countPart button.active, #countPart button.active:hover{ border-color: #000000; color: #ffffff; background: #000000; }
+  [data-theme="night"] #countPart button.active, [data-theme="night"] #countPart button.active:hover{ border-color: #ffffff; color: #000000; background: #ffffff; }
   #providerFilter button[data-val="Moniepoint"]{ border-color: var(--mp); color: var(--mp-soft); }
   #providerFilter button[data-val="Opay"]{ border-color: var(--op); color: var(--op-soft); }
   #providerFilter button[data-val="Moniepoint"].active{ border-color: var(--mp); color: #ffffff; background: var(--mp); }
@@ -527,6 +529,15 @@
   .cash-card .field input[type="date"]{ min-width: 0; max-width: 100%; padding-left: 8px; padding-right: 8px; }
   @media (max-width: 420px){ .cash-card .field input[type="date"]{ font-size: 13.5px; } }
   @media (max-width: 420px) and (pointer: coarse){ .cash-card .field input[type="date"]{ font-size: 16px; } .cash-dates{ grid-template-columns: minmax(0, 1fr) !important; } }
+  /* Four columns wide: Pending and Daily Count take half the row each, with their boxes spread across. */
+  @media (min-width: 1400px){
+    .dashboard-row > .cash-card{ grid-column: span 2; }
+    #pendingContent[style*="block"]{ display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
+    #pendingContent > :not(.row2){ grid-column: 1 / -1; }
+    #pendingList:has(.owed-item + .owed-item){ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+    #countFields .row2:has(> :nth-child(3)){ grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #countFields .row2:has(> :nth-child(4)){ grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
   .cash-more{ margin-top: 14px; }
   .cash-more summary{ cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: center; padding: 6px 0; }
   .owed-item{ border-top: 1px solid var(--line-soft); padding: 12px 0; }
@@ -550,9 +561,13 @@
   .count-verdict.ok, .count-ok{ color: var(--profit) !important; }
   .count-verdict.short, .count-short{ color: var(--loss) !important; }
   .count-verdict.over, .count-over{ color: var(--accent) !important; }
-  .terminal-row{ display: flex; gap: 8px; align-items: center; }
-  .terminal-row .field{ flex: 1; margin: 6px 0; }
-  .terminal-row button{ width: 42px; height: 42px; border: none; background: none; color: var(--loss); font-size: 15px; cursor: pointer; }
+  .terminal-row{ display: grid; grid-template-columns: minmax(0, 1fr) 46px 46px; gap: 8px; align-items: stretch; margin-top: 10px; }
+  .settings .terminal-row .field{ margin: 0; }
+  .terminal-row .field input{ height: 100%; min-height: 46px; }
+  .terminal-row button{ padding: 0; border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; }
+  .terminal-row .terminal-save{ color: var(--profit); }
+  .terminal-row.unsaved .terminal-save{ background: var(--theme); border-color: var(--theme); color: var(--theme-text); }
+  .terminal-row .terminal-remove{ color: var(--loss); }
 
   .log-date-sep{ font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 0 6px; font-family: 'Space Grotesk', sans-serif; }
   /* Three columns with equal outer sides, so the middle button (Share PDF) sits in the true
