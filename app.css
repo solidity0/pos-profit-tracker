@@ -553,6 +553,13 @@
   .owed-part{ display: flex; gap: 8px; margin-top: 9px; }
   .owed-part .field{ flex: 1; margin: 0; }
   .owed-part button{ padding: 0 16px; border-radius: var(--radius-sm); border: none; background: var(--theme); color: var(--theme-text); font: 700 13px 'Inter', sans-serif; cursor: pointer; }
+  .cash-box{ position: relative; min-width: 0; }
+  .cash-box .field input:not([type="checkbox"]){ padding-left: 30px; padding-right: 30px; }
+  .cash-box .field{ margin-bottom: 0; }
+  .cash-box-x{ position: absolute; right: 1px; bottom: 1px; width: 32px; height: 42px; padding: 0; border: none; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .cash-box-x:hover{ color: var(--loss); }
+  #cashBoxes{ row-gap: 16px; margin-bottom: 14px; }
+  #cashBoxes.only-one .cash-box-x{ display: none; }
   .provider-filter.count-tabs{ grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
   .count-line{ padding: 7px 0; font-size: 13px; color: var(--text-dim); }
   .count-line.total{ border-top: 1px solid var(--line-soft); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
