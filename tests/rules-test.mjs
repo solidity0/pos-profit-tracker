@@ -216,6 +216,8 @@ console.log('--- daily count (each part saved once by the team; only the owner c
   const cnt = (who, day) => doc(db[who], 'businesses', A, 'counts', day);
   const part = (uid, cash) => ({ cash, terminals:[{ id:'Moniepoint', name:'Moniepoint', amount:5 }], by:uid, atMs:1 });
   const save = (who, day, f, cash, extra={}) => ()=>setDoc(cnt(who, day), { day, [f]: part(accounts[who], cash), updatedBy:accounts[who], updatedAt:serverTimestamp(), ...extra }, { mergeFields:['day', f, 'updatedBy', 'updatedAt'] });
+  await expect("staff changes their shop's settings, terminals included", false, ()=>setDoc(doc(db.SA, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
+  await expect("the owner changes the shop's settings", true, ()=>setDoc(doc(db.A, 'businesses', A, 'settings', 'shop'), { json:'{"terminals":[]}', updatedAt:serverTimestamp() }));
   await expect('staff saves the opening', true, save('SA','2026-12-24','opening',1000));
   await expect('staff changes the saved opening', false, save('SA','2026-12-24','opening',900));
   await expect('staff saves the afternoon', true, save('SA','2026-12-24','afternoon',1100));

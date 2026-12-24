@@ -66,9 +66,16 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await last().locator('.terminal-remove').click();
     check('✕ removes it', (await op.$$('.terminal-row')).length === 0);
   });
-  const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('#terminalsEditor input').last().blur(); };
+  const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('.terminal-save').last().click(); };
   await inSettings('setCatTerminals', async()=>{ await addTerminal('Kudi'); await addTerminal('UBA'); await addTerminal('Moniepoint 2');
-    await op.locator('#terminalsEditor input').first().fill('Kuda'); await op.locator('#terminalsEditor input').first().blur(); await wait(300); });
+    const first = op.locator('#terminalsEditor input').first(), inCount = () => op.$$eval('#countFields label', e => e.map(x => x.textContent).join());
+    await first.fill('Kuda'); await first.press('Enter'); await wait(300);
+    check('a changed name is not saved without ✓', /Kuda is not saved yet/.test(await text(op, '#terminalsStatus')) && /Kudi 1/.test(await inCount()) && !/Kuda/.test(await inCount()), await inCount());
+    await op.click('#addTerminalBtn'); await op.locator('.terminal-remove').last().click();
+    check('...and stays in the box, marked, when the list is redrawn', (await first.inputValue()) === 'Kuda' && await op.locator('.terminal-row').first().evaluate(e => e.classList.contains('unsaved')));
+    await op.locator('.terminal-save').first().click(); await wait(300);
+    check('✓ saves it', /Kuda 1/.test(await inCount()) && !/Kudi/.test(await inCount()), await inCount()); });
+  check('staff have no Settings to change terminals in', await (async()=>{ const p = await open('staff@test.com', 'staff', phone); const ok = await p.evaluate(()=>{ const e = document.getElementById('settingsCard'); return !e || getComputedStyle(e).display === 'none'; }); await p.close(); return ok; })());
   // Settings changed one straight after another all survive, even as earlier saves come back.
   await inSettings('setCatTerminals', async()=>{
     for(let i = 1; i <= 8; i++) await addTerminal('Quick ' + i);
