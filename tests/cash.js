@@ -331,6 +331,38 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a day can start with the Afternoon', await until(async()=> /Afternoon total₦93,850/.test(await text(op, '#countResult'))) && !(await op.$('.count-verdict')), await text(op, '#countStatus') + await text(op, '#countResult'));
   await op.click('#countPart button[data-val="opening"]');
   check('...and then the Morning can no longer be added', (await op.isDisabled('#countSaveBtn')) && /Afternoon is already saved/.test(await text(op, '#countHint')), await text(op, '#countHint'));
+  // ---------- a handover ----------
+  check('whoever saved the last report is not asked to take over', !(await op.$('#handoverBtn')));
+  check('someone else is offered to take over', await until(async()=> /Boss saved Afternoon at .*Taking over\?/.test(await text(sp, '#countHandover'))), await text(sp, '#countHandover'));
+  await sp.click('#countPart button[data-val="closing"]');
+  await sp.evaluate(()=>{ document.querySelector('#countHistoryWrap').open = true; });
+  await sp.click('#countHistory .past-report[data-part="afternoon"] >> nth=0');
+  check('tapping it in Past reports opens it in full, with taking over right under it', await until(()=> sp.evaluate(()=> /Afternoon total/.test(document.querySelector('#countResult').textContent) && document.querySelector('#countResult').nextElementSibling.contains(document.querySelector('#handoverBtn')))), await text(sp, '#countResult'));
+  await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'handover-offer.png') });
+  await sp.click('#handoverBtn');
+  check('...counting again from blank boxes', /Taking over from Boss/.test(await text(sp, '#countHint')) && await sp.evaluate(()=> [...document.querySelectorAll('#countFields input')].every(i => !i.value) && !document.querySelector('#countFields input[data-key="takenOut"]')), await text(sp, '#countHint'));
+  await sp.click('#handoverCancelBtn');
+  check('...or can go back', !!(await sp.$('#handoverBtn')) && /Change Afternoon/.test(await text(sp, '#countResult')));
+  await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 550 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
+  await op.click('#countPart button[data-val="afternoon"]');
+  check('the owner sees both counts and the difference', await until(async()=> /Logged by Boss[\s\S]*Handover₦500 more than handed overAfternoon total \(Boss\)₦93,850Helper opened with₦94,350[\s\S]*Cash at hand₦550\+₦500[\s\S]*Taken over by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'handover-phone.png') });
+  check('a handover is not offered twice', !(await sp.$('#handoverBtn')) && !(await op.$('#handoverBtn')));
+  await sp.click('#countPart button[data-val="evening"]'); await fillCount(sp, { 'cash:0': 450 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
+  check('the next report is measured from the handover', await until(async()=> (await text(sp, '#countResult .count-verdict')) === 'Short by ₦100' && /Afternoon handover total₦94,350/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  check('Activity says who took over', await until(async()=> /Helper took over ?Afternoon handover · [^|]*₦94,350 · ₦500 more than handed over/.test(await acts())), await acts());
+  await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+  // Overnight: the Morning is the handover when someone else saved the last report.
+  await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
+  await until(async()=> /Not started today/.test(await text(sp, '#countSub')));
+  await sp.click('#countHistory .past-report[data-part="closing"] >> nth=0');
+  check('last night\'s report can be taken over the next morning', await until(async()=> (await sp.inputValue('#countDay')) !== ymd(0) && !!(await sp.$('#handoverBtn'))), await sp.inputValue('#countDay'));
+  await sp.click('#handoverBtn');
+  check('...which opens today\'s Morning', (await sp.inputValue('#countDay')) === ymd(0) && /Morning/.test(await text(sp, '#countPart .active')), await text(sp, '#countPart .active'));
+  check("the next morning is counted from blank when someone else closed", /Taking over from Boss, who saved Night/.test(await text(sp, '#countHint')) && (await sp.inputValue('#countFields input[data-key="cash:0"]')) === '', await text(sp, '#countHint'));
+  await fillCount(sp, { 'cash:0': 700, 't:Opay': 888 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
+  check('...and compared with what they left', await until(async()=> /(more|less) than handed over[\s\S]*Night, .* total \(Boss\)₦1,665[\s\S]*Helper opened with/.test(await text(sp, '#countResult'))), await text(sp, '#countStatus') + await text(sp, '#countResult'));
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------

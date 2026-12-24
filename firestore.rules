@@ -212,6 +212,7 @@ service cloud.firestore {
 
       // Daily Reports: cash and terminal balances in the morning (opening), afternoon, evening
       // and at night (closing), one document per day.
+      // Each can be followed by a handover ("...To"), counted again by whoever takes over.
       // Anyone on the team saves each part, and can change it after; a change must keep who
       // logged it first and add to its record of changes.
       match /counts/{day} {
@@ -232,10 +233,11 @@ service cloud.firestore {
         allow create, update: if isMemberOf(b)
           && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && request.resource.data.day == day
-          && request.resource.data.keys().hasOnly(['day', 'opening', 'afternoon', 'evening', 'closing', 'updatedBy', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['day', 'opening', 'openingTo', 'afternoon', 'afternoonTo', 'evening', 'eveningTo', 'closing', 'closingTo', 'updatedBy', 'updatedAt'])
           && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.updatedAt == request.time
-          && (isOwnerOf(b) || (partKept('opening') && partKept('afternoon') && partKept('evening') && partKept('closing')));
+          && (isOwnerOf(b) || (partKept('opening') && partKept('afternoon') && partKept('evening') && partKept('closing')
+              && partKept('openingTo') && partKept('afternoonTo') && partKept('eveningTo') && partKept('closingTo')));
         allow delete: if false;
       }
 

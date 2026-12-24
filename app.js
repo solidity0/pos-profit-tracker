@@ -2510,7 +2510,7 @@
     netEl.classList.toggle('neg', sumNet < 0);
     // Under the Transaction Log heading: entries in the log for the current filter (deleted ones not counted).
     const logN = getFilteredForLog().filter(t => !t.deleted).length;
-    $('#logCount').textContent = logSearch.trim() ? logN + ' found' : logN + ' transaction' + (logN===1?'':'s');
+    $('#logCount').textContent = !txTodayReady ? 'Loading…' : logSearch.trim() ? logN + ' found' : logN + ' transaction' + (logN===1?'':'s');
     $('#txCount').textContent = filtered.length + ' transaction' + (filtered.length===1?'':'s') + (olderState === 'loading' && needsOlderTransactions() ? ' · loading older…' : '');
     const customSt = $('#customDateStatus');
     if(state.period !== 'custom') customSt.textContent = '';
@@ -2767,7 +2767,7 @@
     $('#logSearchClear').style.display = logSearch ? '' : 'none';
 
     if(logFiltered.length === 0){
-      $('#emptyState').textContent = searching ? `Nothing matches "${logSearch.trim()}" for this filter.` : 'No transactions yet for this filter.';
+      $('#emptyState').textContent = searching ? `Nothing matches "${logSearch.trim()}" for this filter.` : txTodayReady ? 'No transactions yet for this filter.' : 'Loading…';
       $('#emptyState').style.display = 'block';
       clearBtn.style.display = 'none';
       shareBtn.style.display = 'none';
@@ -3466,20 +3466,52 @@
   window.addEventListener('online', updateSyncBadge);
   window.addEventListener('offline', updateSyncBadge);
 
+  // Today's entries are asked for on their own first: on a slow phone the last RECENT_DAYS can
+  // take many seconds, and today's are what's needed. The full list then takes over.
+  let txTodayReady = false, txTodayLive = false, txTimer = null, txWait = null;
   function startTxListener(){
     if(txUnsub){ txUnsub(); txUnsub = null; }
-    const col = bcol('transactions');
-    // Everyone in the business loads all of its entries: the Transaction Log shows them all,
-    // while a salesperson's totals and reports are narrowed to their own on screen.
-    const q = fb.query(col, fb.where('date', '>=', recentSinceISO()), fb.orderBy('date', 'desc'));
-    txUnsub = fb.onSnapshot(q, { includeMetadataChanges: true }, (snap)=>{
+    clearTimeout(txTimer);
+    const col = bcol('transactions'), run = {};
+    let todayUnsub = null, fullUnsub = null, full = false, startedFull = false;
+    const stopToday = ()=>{ if(todayUnsub){ todayUnsub(); todayUnsub = null; } };
+    txUnsub = ()=>{ run.over = true; clearTimeout(txTimer); clearTimeout(txWait); stopToday(); if(fullUnsub) fullUnsub(); };
+    const failed = err => { if(!run.over) setStatus(syncErrorMessage(err), 'error'); };
+    const show = snap =>{
       recentTx = snap.docs.map(docToTx);
-      txReady = true;
       pendingUploads = recentTx.filter(t => t.pending).length;
       mergeTransactions();
       updateSyncBadge();
       render();
-    }, (err)=>{ setStatus(syncErrorMessage(err), 'error'); });
+    };
+    // Everyone in the business loads all of its entries: the Transaction Log shows them all,
+    // while a salesperson's totals and reports are narrowed to their own on screen.
+    const startFull = ()=>{
+      if(startedFull || run.over) return;
+      startedFull = true;
+      fullUnsub = fb.onSnapshot(fb.query(col, fb.where('date', '>=', recentSinceISO()), fb.orderBy('date', 'desc')), { includeMetadataChanges: true }, (snap)=>{
+        // The phone's own copy may still hold only today's: keep waiting for the rest if online.
+        if(!full && snap.metadata.fromCache && navigator.onLine && snap.size < recentTx.length) return;
+        full = true; stopToday();
+        txTodayReady = true;
+        if(!snap.metadata.fromCache || !navigator.onLine) txReady = true;
+        show(snap);
+      }, failed);
+    };
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    todayUnsub = fb.onSnapshot(fb.query(col, fb.where('date', '>=', midnight.toISOString()), fb.orderBy('date', 'desc')), { includeMetadataChanges: true }, (snap)=>{
+      if(full) return;
+      // Nothing saved on this phone yet isn't the same as nothing logged today.
+      if(snap.metadata.fromCache && snap.empty && navigator.onLine) return;
+      txTodayReady = true;
+      const sure = !snap.metadata.fromCache || !navigator.onLine;
+      if(sure) txTodayLive = true;
+      show(snap);
+      if(sure) startFull();
+    }, failed);
+    txTimer = setTimeout(startFull, 4000);
+    // Connected but getting nowhere: work with the phone's own copy, as when offline.
+    txWait = setTimeout(()=>{ txReady = txTodayReady = true; render(); }, 20000);
   }
 
   function syncErrorMessage(err){
@@ -3522,14 +3554,14 @@
     mergeTransactions();
     render();
   }
-  // Loaded quietly a few seconds after the app opens (when online), so All Time is usually
+  // Loaded quietly half a minute after the app opens (when online), out of the way of what's on screen, so All Time is usually
   // ready before it's tapped.
   function preloadOlderTransactions(){
     const gen = olderGen;
     setTimeout(()=>{
       const go = ()=>{ if(gen === olderGen && fb && role && olderState === 'idle' && navigator.onLine) loadOlderTransactions(); };
       if(window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go();
-    }, 5000);
+    }, 30000);
   }
 
   function startSettingsListener(){
@@ -3567,6 +3599,7 @@
       renderLoggedByFilter();
       renderActivity();
       renderPending();
+      renderCount();
       render();
     }, ()=>{});
   }
@@ -3576,7 +3609,7 @@
     txUnsub = settingsUnsub = teamUnsub = presenceUnsub = activityUnsub = null;
     stopActivityRange();
     activityEvents = [];
-    txReady = false;
+    txReady = txTodayReady = txTodayLive = false;
     stopCashListeners();
     stopPresence();
   }
@@ -3715,14 +3748,14 @@
     delete: ['🗑️', 'deleted a transaction', true], clear: ['🧹', 'cleared transactions', true], restore: ['↩️', 'restored a transaction'],
     tx: ['🧾', 'logged a transaction'], export: ['📥', 'downloaded a report'], settings: ['⚙️', 'changed the settings', true], profile: ['🪪', 'changed the business details', true], staff_changed: ['👤', 'changed a team member'],
     staff_added: ['➕', 'added a team member'], staff_removed: ['⛔', 'removed access', true],
-    report: ['📋', 'logged a daily report'], report_changed: ['✏️', 'changed a daily report', true],
+    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'changed a daily report', true],
     pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a pending payment paid back'],
     pending_edited: ['✏️', 'edited a pending payment', true], pending_removed: ['🗑️', 'removed a pending payment', true],
     staff_restored: ['✅', 'restored access'], staff_deleted: ['❌', 'deleted a team member permanently', true]
   };
   // Daily reports and pending payments already say who saved them and when, so they're read from
   // there rather than noted a second time.
-  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed'] };
+  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed', 'handover'] };
   const activityKindOf = type => Object.keys(ACTIVITY_KINDS).find(k => ACTIVITY_KINDS[k].includes(type)) || 'team';
   // Transactions, pending payments and reports already say who did what and when, so they're
   // read from those records rather than noted a second time.
@@ -3738,8 +3771,8 @@
     });
     if(pendingReady) Object.keys(counts).forEach(day => partsIn(counts[day]).forEach(part =>{
       const r = counts[day][part], x = countCompare(day, part);
-      const what = `${PART_NAMES[part]} · ${dayText(day)} · ${fmt(x.total)}${x.base ? ' · ' + countVerdict(x.diff).text : ''}`;
-      add(day + part, 'report', r.firstBy || r.by, r.firstAtMs || r.atMs, what);
+      const what = `${PART_NAMES[part]} · ${dayText(day)} · ${fmt(x.total)}${verdictOf(day, part) ? ' · ' + verdictOf(day, part).text : ''}`;
+      add(day + part, isHandover(part) ? 'handover' : 'report', r.firstBy || r.by, r.firstAtMs || r.atMs, what);
       const changes = r.changes || (r.firstBy ? [{ by: r.by, atMs: r.atMs }] : []);
       changes.forEach((ch, i)=>{
         const to = i < changes.length - 1 ? changes[i + 1].from : x.total;
@@ -3975,7 +4008,7 @@
     if(oldForm && oldForm.dataset.id === pendingEditId) oldForm.querySelectorAll('input').forEach(i =>{ editTyped[i.id] = i.value; });
     const today = dayKey(new Date());
     const open = allPending().filter(p => !p.settled).sort((a, b)=> (a.dueDay || '9999').localeCompare(b.dueDay || '9999') || a.givenDay.localeCompare(b.givenDay));
-    $('#pendingTotal').textContent = cashError ? 'Not available yet' : `${fmt(open.reduce((a, p)=> a + owedLeft(p), 0))} owed · ${open.length} customer${open.length === 1 ? '' : 's'}`;
+    $('#pendingTotal').textContent = cashError ? 'Not available yet' : !pendingReady ? 'Loading…' : `${fmt(open.reduce((a, p)=> a + owedLeft(p), 0))} owed · ${open.length} customer${open.length === 1 ? '' : 's'}`;
     if(cashError){ list.innerHTML = `<div class="empty">${NOT_READY_MSG}</div>`; return; }
     list.innerHTML = !pendingReady ? '<div class="empty">Loading…</div>' : !open.length ? '<div class="empty">Nobody owes you.</div>' : open.map(p =>{
       const late = p.dueDay && p.dueDay < today;
@@ -4155,8 +4188,13 @@
   const cashEntered = () => cashInputs().filter(i => i.value.trim() !== '').map(i => countVal(i.dataset.key));
   const balances = c => money2(c.cash + c.terminals.reduce((a, t)=> a + t.amount, 0));
   // Four reports a day, saved under these names. Each is compared with the one before it that day.
-  const PARTS = ['opening', 'afternoon', 'evening', 'closing'];
-  const PART_NAMES = { opening: 'Morning', afternoon: 'Afternoon', evening: 'Evening', closing: 'Night' };
+  // Each can be followed by a handover ("...To"): whoever takes over counts again, so both
+  // people's figures are kept and the next report is measured from the second one.
+  const PARTS = ['opening', 'openingTo', 'afternoon', 'afternoonTo', 'evening', 'eveningTo', 'closing', 'closingTo'];
+  const isHandover = p => p.endsWith('To'), reportOf = p => p.replace(/To$/, '');
+  const loggerOf = r => r.firstBy || r.by;
+  const PART_NAMES = { opening: 'Morning', afternoon: 'Afternoon', evening: 'Evening', closing: 'Night',
+    openingTo: 'Morning handover', afternoonTo: 'Afternoon handover', eveningTo: 'Evening handover', closingTo: 'Night handover' };
   const PART_USUAL = { opening: '6:30 am', afternoon: '12 pm', evening: '6 pm', closing: '10 pm' }; // a guide until it's saved; then the real time shows
   const partsIn = c => PARTS.filter(p => c && c[p]);
   const partBefore = (c, part) => partsIn(c).filter(p => PARTS.indexOf(p) < PARTS.indexOf(part)).pop() || null;
@@ -4165,6 +4203,16 @@
   function lastReportBefore(day){
     const d = Object.keys(counts).filter(k => k < day && partsIn(counts[k]).length).sort().pop();
     return d ? { day: d, part: partsIn(counts[d]).pop(), report: counts[d][partsIn(counts[d]).pop()] } : null;
+  }
+  // The earlier day's last report, when someone else logged it: their Morning is a handover.
+  function handedFrom(day){
+    const prev = lastReportBefore(day);
+    return prev && currentUser && loggerOf(prev.report) !== currentUser.uid ? prev : null;
+  }
+  // The profit logged between an earlier day's report and this morning's.
+  function profitSince(prev, day, soFar){
+    const between = transactions.filter(t =>{ const d = dayKey(new Date(t.date)); return !t.deleted && d > prev.day && d < day; }).reduce((a, t)=> a + t.netProfit, 0);
+    return money2(dayProfit(prev.day).profit - (prev.report.profit || 0) + between + soFar);
   }
   // The whole shop's profit for the day, whatever the Filter is set to.
   function dayProfit(day){
@@ -4215,17 +4263,21 @@
       $('#countResult').innerHTML = '';
       return;
     }
-    const day = countDay(), c = counts[day] || {}, saved = c[countPart];
+    const day = countDay(), c = counts[day] || {};
+    if(isHandover(countPart) && (c[countPart] ? !countEditing : !c[reportOf(countPart)])) countPart = reportOf(countPart);
+    const saved = c[countPart];
     const showForm = !saved || countEditing;
     $('#countPart').querySelectorAll('button').forEach(b =>{
       const r = c[b.dataset.val], when = r ? stampText(r.firstAtMs || r.atMs).split(' · ') : ['Usually', PART_USUAL[b.dataset.val]];
-      b.classList.toggle('active', b.dataset.val === countPart);
+      b.classList.toggle('active', b.dataset.val === reportOf(countPart));
       b.innerHTML = `${PART_NAMES[b.dataset.val]}<small>${when.map(w => `<span>${w}</span>`).join(' ')}</small>`;
     });
     $('#countForm').style.display = showForm ? '' : 'none';
     // Rebuild the boxes only when what they're for changes, so typing is never wiped.
     const terminals = countTerminals(saved);
     const prev = lastReportBefore(day), before = partBefore(c, countPart), after = partAfter(c, countPart), name = PART_NAMES[countPart];
+    const handed = countPart === 'opening' && !saved ? handedFrom(day) : null;
+    renderHandover(day, c);
     const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before]);
     if(key !== countFormKey){
       const kept = {};
@@ -4233,9 +4285,9 @@
       const samePlace = was.slice(0, 4).join() === now.slice(0, 4).join(), samePrefill = samePlace && was[5] === now[5];
       if(samePlace) document.querySelectorAll('#countFields input').forEach(i => { kept[i.dataset.key] = i.value; });
       countFormKey = key;
-      const from = saved || (countPart === 'opening' && prev ? prev.report : null);
+      const from = saved || (countPart === 'opening' && prev && !handed ? prev.report : null);
       const start = {};
-      const parts = cashPartsOf(from), boxesFor = before && !saved ? cashPartsOf(c[before]).length : parts.length;
+      const parts = cashPartsOf(from), boxesFor = handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
       // As many as were used last time. Boxes added or removed (✕) on this form stay that way.
       cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : 0, boxesFor || CASH_BOXES_START);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
@@ -4246,7 +4298,7 @@
       $('#countFields').innerHTML = `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>
         <div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
         <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`
-        + (before ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
+        + (before && !isHandover(countPart) ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
       // The ✕ is hidden while only one box is left.
@@ -4286,10 +4338,12 @@
     // Reports are saved in order, and an Afternoon or Evening only on its day: what was logged and owed by
     // then can't be worked out later.
     const blocked = saved ? '' : after ? `${PART_NAMES[after]} is already saved, so ${name} can't be added now.`
-      : (countPart === 'afternoon' || countPart === 'evening') && day !== today ? `The ${name} report can only be saved on its own day.` : '';
+      : countPart !== 'opening' && countPart !== 'closing' && !saved && day !== today ? `The ${name} report can only be saved on its own day.` : '';
     const logged = !before && !saved && day === today ? dayProfit(day).n : 0;
-    const filled = countPart === 'opening' && prev && !saved ? `Filled in from ${PART_NAMES[prev.part]} on ${dayText(prev.day)}. ` : '';
+    const filled = countPart === 'opening' && prev && !saved && !handed ? `Filled in from ${PART_NAMES[prev.part]} on ${dayText(prev.day)}. ` : '';
     $('#countHint').textContent = !showForm ? '' : blocked ? blocked
+      : isHandover(countPart) && !saved ? `Taking over from ${nameFor(loggerOf(c[before]))}. Count and enter what you have right now, even if nothing changed.`
+      : handed ? `Taking over from ${nameFor(loggerOf(handed.report))}, who saved ${PART_NAMES[handed.part]} on ${dayText(handed.day)}. Count and enter what you have right now, even if nothing changed.`
       : logged ? `${filled}${logged} transaction${logged === 1 ? ' is' : 's are'} already logged today, so enter what you have right now.`
       : filled ? filled + 'Check each one before saving.'
       : before ? `What you have right now. It's compared with ${PART_NAMES[before]}.`
@@ -4307,11 +4361,11 @@
     const days = Object.keys(counts).filter(d => partsIn(counts[d]).length).sort().reverse();
     $('#countHistoryWrap').style.display = days.length ? '' : 'none';
     $('#countHistory').innerHTML = days.map(d => `<div class="owed-item"><div class="owed-head"><span>${dayText(d)}</span></div>${partsIn(counts[d]).map(p =>{
-      const r = countCompare(d, p), v = r.base && countVerdict(r.diff), x = counts[d][p];
-      return `<div class="count-line"><span>${PART_NAMES[p]}<small>${stampText(x.firstAtMs || x.atMs)}</small></span><strong>${fmt(r.total)}${v ? `<small class="count-${v.cls}">${v.text}</small>` : ''}</strong></div>`;
+      const r = countCompare(d, p), v = verdictOf(d, p), x = counts[d][p];
+      return `<div class="count-line past-report" role="button" tabindex="0" data-day="${d}" data-part="${p}"><span>${PART_NAMES[p]}<small>${stampText(x.firstAtMs || x.atMs)}</small></span><strong>${fmt(r.total)}${v ? `<small class="count-${v.cls}">${v.text}</small>` : ''}</strong></div>`;
     }).join('')}</div>`).join('');
-    const t = counts[today] || {}, last = partsIn(t).pop(), lastCmp = last && countCompare(today, last);
-    $('#countSub').textContent = !last ? 'Not started today' : `${PART_NAMES[last]}: ${lastCmp.base ? countVerdict(lastCmp.diff).text : 'saved'}`;
+    const t = counts[today] || {}, last = partsIn(t).pop(), lastCmp = last && verdictOf(today, last);
+    $('#countSub').textContent = !last ? 'Not started today' : `${PART_NAMES[last]}: ${lastCmp ? lastCmp.text : 'saved'}`;
   }
   function renderCountTotals(){
     const day = countDay(), pending = reportPending(day, countPart, reportBase(day, countPart, counts[day] || {}));
@@ -4323,6 +4377,35 @@
   function countVerdict(diff){
     return Math.abs(diff) < 1 ? { cls: 'ok', text: 'Balanced ✓' }
       : diff < 0 ? { cls: 'short', text: `Short by ${fmt(-diff)}` } : { cls: 'over', text: `Over by ${fmt(diff)}` };
+  }
+  // Someone else saved the latest report: offer to take over from them.
+  function renderHandover(day, c){
+    const root = $('#countHandover'), today = dayKey(new Date()), last = partsIn(c).pop(), taking = isHandover(countPart);
+    // Until today has a report, yesterday's last one can be taken over too: that's this Morning.
+    const latest = day === today || (!partsIn(counts[today]).length && (lastReportBefore(today) || {}).day === day);
+    const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing;
+    // Right under the report being taken over; above the boxes of any other.
+    if(offer && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
+    else if($('#countHint').previousElementSibling !== root) $('#countHint').before(root);
+    const html = offer ? `<div class="handover"><span>${escapeHtml(nameFor(loggerOf(c[last])))} saved ${PART_NAMES[last]} at ${stampText(c[last].firstAtMs || c[last].atMs).split(' · ')[1]}.</span><button type="button" id="handoverBtn">Taking over? Enter what you have</button></div>`
+      : taking && !c[countPart] ? '<div class="handover"><button type="button" id="handoverCancelBtn">Not taking over</button></div>' : '';
+    if(root._html === html) return;
+    root._html = html; root.innerHTML = html;
+    const go = $('#handoverBtn'), cancel = $('#handoverCancelBtn');
+    if(go) go.addEventListener('click', ()=>{ const now = dayKey(new Date());
+      if(countDay() === now) countPart = partsIn(counts[now]).pop() + 'To'; else { $('#countDay').value = now; countPart = 'opening'; }
+      countEditing = false; cashStatus('#countStatus', ''); renderCount(); $('#countHint').scrollIntoView({ block: 'center' }); const box = document.querySelector('#countFields input'); if(box) box.focus({ preventScroll: true }); });
+    if(cancel) cancel.addEventListener('click', ()=>{ countPart = reportOf(countPart); renderCount(); });
+  }
+  function handVerdict(diff){
+    if(Math.abs(diff) < 0.01) return { cls: 'ok', text: 'Matches the handover ✓' };
+    return diff > 0 ? { cls: 'over', text: `${fmt(diff)} more than handed over` } : { cls: 'short', text: `${fmt(-diff)} less than handed over` };
+  }
+  // How a saved report came out, or null if there was nothing to compare it with.
+  function verdictOf(day, part){
+    const r = countCompare(day, part), from = counts[day][part].from;
+    if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
+    return from ? handVerdict(money2(r.total - from.total - from.profit)) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -4343,43 +4426,68 @@
     if(!saved || countEditing){ root.innerHTML = ''; return; }
     const cashLine = c => `<div class="owed-meta">${cashPartsOf(c).map(fmt).join(' + ')}</div>`;
     const line = (label, value, cls) => `<div class="count-line${cls ? ' ' + cls : ''}"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`;
-    const r = countCompare(day, countPart), name = PART_NAMES[countPart];
-    let html = '';
-    if(r.base){
-      const v = countVerdict(r.diff);
-      // With all the day's reports in, how the whole day came out too.
-      const diffs = PARTS.slice(0, PARTS.indexOf(countPart) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(x => x.base);
-      const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, x)=> a + x.diff, 0))) : null;
-      html += `<div class="count-verdict ${v.cls}">${v.text}</div><div class="count-box">` + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit))
-        + (saved.added ? line('Money added', fmt(saved.added)) : '') + (saved.takenOut ? line('Money taken out', '−' + fmt(saved.takenOut)) : '')
-        + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
-        + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
-      const now = dayProfit(day);
-      if(countPart === 'closing' && (now.n !== saved.txCount || Math.abs(now.profit - saved.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Change it to count again.</div>`;
-    }
-    html += '<div class="count-box">' + saved.terminals.map(t => line(t.name, fmt(t.amount))).join('')
-      + line('Cash at hand', fmt(saved.cash)) + (cashPartsOf(saved).length > 1 ? cashLine(saved) : '')
-      + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
-      + `<div class="owed-meta">Logged by ${escapeHtml(nameFor(saved.firstBy || saved.by))} · ${stampText(saved.firstAtMs || saved.atMs)}${saved.firstBy ? `<br>Changed by ${escapeHtml(nameFor(saved.by))} · ${stampText(saved.atMs)}` : ''}</div></div>`;
-    html += `<button class="pdfbtn" id="countEditBtn" type="button">Change ${name}</button>`;
+    const small = d => d ? `<small>${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</small>` : '';
+    const reportHtml = part =>{
+      const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
+      let html = taken ? '<div class="handover-title">Handover</div>' : '';
+      if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
+      if(taken || (!r.base && x.from)){
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: x.from.profit };
+        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) + line('Should have', fmt(money2(was.total + was.profit))) : '')
+          + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
+      } else if(r.base){
+        // With all the day's reports in, how the whole day came out too.
+        const diffs = PARTS.slice(0, PARTS.indexOf(part) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(d => d.base);
+        const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, d)=> a + d.diff, 0))) : null;
+        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit))
+          + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
+          + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
+          + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
+        const now = dayProfit(day);
+        if(part === 'closing' && !c.closingTo && (now.n !== x.txCount || Math.abs(now.profit - x.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Change it to count again.</div>`;
+      }
+      // With nothing logged in between, each box can be compared with the one handed over.
+      const old = taken && c[r.base].txCount === x.txCount ? c[r.base] : null;
+      const moved = (id, amount) =>{ const o = old && old.terminals.find(t => t.id === id); return o ? small(money2(amount - o.amount)) : ''; };
+      return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
+        + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
+        + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
+        + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Changed by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
+        + `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Change ${name}</button>`;
+    };
+    const html = reportHtml(countPart) + (c[countPart + 'To'] ? reportHtml(countPart + 'To') : '');
     if(root._html === html && root.innerHTML) return;
     root._html = html;
     root.innerHTML = html;
     const edit = $('#countEditBtn');
     if(edit) edit.addEventListener('click', ()=>{ countEditing = true; renderCount(); });
+    const editTo = $('#countEditToBtn');
+    if(editTo) editTo.addEventListener('click', ()=>{ countPart += 'To'; countEditing = true; renderCount(); });
   }
   $('#countPart').querySelectorAll('button').forEach(btn => btn.addEventListener('click', ()=>{ countPart = btn.dataset.val; countEditing = false; renderCount(); }));
+  // A past report opens in full, with the way to take over from it if it's the latest.
+  function openPastReport(e){
+    const row = e.target.closest('.past-report');
+    if(!row || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    $('#countDay').value = row.dataset.day; countPart = reportOf(row.dataset.part); countEditing = false;
+    cashStatus('#countStatus', '');
+    renderCount();
+    $('#countPart').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  $('#countHistory').addEventListener('click', openPastReport);
+  $('#countHistory').addEventListener('keydown', openPastReport);
   $('#countDay').addEventListener('change', ()=>{
     const box = $('#countDay');
     if(!box.value || box.value > box.max) box.value = box.max;
     if(box.value < box.min) box.value = box.min;
-    countEditing = false; renderCount();
+    countPart = reportOf(countPart); countEditing = false; renderCount();
   });
   $('#countSaveBtn').addEventListener('click', ()=>{
     const fail = msg => cashStatus('#countStatus', msg, 'error');
     const day = countDay(), part = countPart, c = counts[day] || {}, name = PART_NAMES[part];
     const before = c[part] ? comparedWith(c, part) : partBefore(c, part);
-    if(!txReady) return fail('Still loading the transactions. Try again in a moment.');
+    if(!(txReady || (txTodayLive && part !== 'opening' && day === dayKey(new Date())))) return fail('Still loading the transactions. Try again in a moment.');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
     // Every terminal and the cash must be filled in, so a forgotten box is never saved as ₦0.
     const blank = terminals.filter(t => countInput('t:' + t.id).value.trim() === '').map(t => ({ name: t.name, box: countInput('t:' + t.id) }));
@@ -4397,7 +4505,10 @@
     Object.assign(data, base);
     // A Morning's pending is worked out from what it stands on, until a later report settles it.
     if(part !== 'opening') data.pending = reportPending(day, part, base);
-    if(before) Object.assign(data, { basePart: before, basePending: reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: countVal('added'), takenOut: countVal('takenOut') });
+    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: countVal('added'), takenOut: countVal('takenOut') });
+    const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
+    if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
+    else if(c[part] && c[part].from) data.from = c[part].from;
     armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
         .catch(err => fail('Not saved: ' + err.message));
@@ -5019,8 +5130,7 @@
       if(snap.exists() && snap.data().active !== false){
         if(role !== 'staff'){
           bizId = b;
-          try{ const biz = await fb.getDoc(fb.doc(fb.db, 'businesses', b)); bizName = ((biz.data() || {}).name || '').trim(); }catch(e){}
-          enterApp('staff');
+          enterApp('staff'); // the shop's name follows from the listener below
         }
         return;
       }
@@ -5035,6 +5145,7 @@
     }));
     // Live: if the business is suspended mid-shift, lock them out.
     accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'businesses', b), { includeMetadataChanges: true }, (snap)=>{
+      if(snap.exists() && snap.data().name && bizId === b){ bizName = snap.data().name.trim(); updateWhoLabel(); }
       if(!snap.exists() || (snap.metadata.fromCache && navigator.onLine)) return;
       if(snap.data().suspended) lockOut(SUSPENDED_MSG);
       else if(snap.data().removed === true) lockOut(BIZ_REMOVED_STAFF_MSG);
@@ -5210,11 +5321,11 @@
     renderAdminUI();
     loadBusinessSettings().then(startSettingsListener);
     startTeamListener();
+    startCashListeners(); // small, so ahead of the transactions
     startTxListener();
     preloadOlderTransactions();
     startPresence();
     startActivityListener();
-    startCashListeners();
     if(signingIn){ signingIn = false; logActivity('login'); }
     render();
     openDesktopCardsOnce();
@@ -5796,6 +5907,11 @@
         authMod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
         fsMod.connectFirestoreEmulator(db, '127.0.0.1', 8080);
       }
+      // Lets the phone find entries in its own copy by date, instead of reading through them all.
+      try{
+        const cacheIndexes = fsMod.getPersistentCacheIndexManager(db);
+        if(cacheIndexes) fsMod.enablePersistentCacheIndexAutoCreation(cacheIndexes);
+      }catch(e){}
       fb = {
         auth, db,
         onAuthStateChanged: authMod.onAuthStateChanged,

@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, Timestamp, writeBatch, setLogLevel } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, serverTimestamp, Timestamp, writeBatch, setLogLevel } from 'firebase/firestore';
 import emu from './emulator.cjs';
 const T = () => ({ termsAcceptedAt: serverTimestamp(), termsVersion: '2026-10-27' });
 setLogLevel('silent');
@@ -245,6 +245,9 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect('the owner changes the afternoon', true, save('A','2026-12-24','afternoon',1150));
   await expect('staff saves the evening', true, save('SA','2026-12-24','evening',1200));
   await expect('staff changes the saved evening', false, save('SA','2026-12-24','evening',1000));
+  await expect('staff saves a handover', true, save('SA','2026-12-24','eveningTo',1200));
+  await expect('staff changes a saved handover with no record', false, save('SA','2026-12-24','eveningTo',1100));
+  await expect('staff erases a handover', false, ()=>updateDoc(cnt('SA','2026-12-24'), { eveningTo:deleteField(), updatedBy:SA, updatedAt:serverTimestamp() }));
   await expect('staff saves a report that does not exist', false, save('SA','2026-12-24','midnight',1));
   await expect('staff saves the closing', true, save('SA','2026-12-24','closing',1200));
   await expect('staff changes the saved closing', false, save('SA','2026-12-24','closing',1300));
