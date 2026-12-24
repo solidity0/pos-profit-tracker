@@ -222,7 +222,7 @@ function sideAware(p){
   await op.click('#activityRange button[data-val="today"]');
   check('Today shows what happened today', (await op.textContent('#activitySub')) === 'today' && /signed in/.test(await actList()), await actList());
   await op.click('#activityRange button[data-val="yesterday"]');
-  check('Yesterday has nothing in these tests', await until(async()=> /Nothing in this period/.test(await actList())), await actList());
+  check('Yesterday shows only what was logged yesterday', await until(async()=> /logged a transaction/.test(await actList()) && !/signed in|just now/.test(await actList())), await actList());
   await op.click('#activityRange button[data-val="30d"]');
   check('30 days reaches the older delete', await until(async()=> /Withdrawal from three weeks ago/.test(await actList())) && /signed in/.test(await actList()), await actList());
   await op.click('#activityRange button[data-val="custom"]');

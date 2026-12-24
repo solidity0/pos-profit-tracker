@@ -10,7 +10,7 @@
     --chart-up: #13A874; --chart-down: #FF3B30; /* bar colours, checked against the dark card */
     --deepgreen: #16A34A; --deepgreen-tint: rgba(22,163,74,0.13);
     --loss: #FF3B30;
-    --accent: #FF8A1E;
+    --accent: #ffffff; --accent-text: #000000;
     --mp: #3B7CFF; --mp-soft: #83ABFF; --mp-tint: rgba(59,124,255,0.13);
     --op: #17C4A0; --op-soft: #5FE3C4; --op-tint: rgba(23,196,160,0.13); --op-text: #241463;
     /* dynamic — switched by JS to match the selected provider */
@@ -52,7 +52,7 @@
     --chart-up: #0E9F6E; --chart-down: #DC2626;
     --deepgreen: #15803D; --deepgreen-tint: rgba(21,128,61,0.1);
     --loss: #DC2626;
-    --accent: #C9660A;
+    --accent: #000000; --accent-text: #ffffff;
     --mp-soft: #1D4ED8;
     --op-soft: #0D8F73;
   }
@@ -346,7 +346,7 @@
   #perfReports .pdfbtn{ margin-top: 0; background: var(--surface); }
   #perfReports .status:empty{ display:none; }
   .provider-filter button{ flex:none; background: var(--surface-2); border: 1.5px solid var(--theme); color: var(--text); padding: 10px 6px; border-radius: var(--radius-sm); cursor:pointer; font-family: 'Inter', sans-serif; font-weight:700; font-size:12px; transition: border-color 0.15s, color 0.15s, background 0.15s; }
-  .provider-filter button.active{ border-color: var(--accent); color: #ffffff; background: var(--accent); }
+  .provider-filter button.active{ border-color: var(--accent); color: var(--accent-text); background: var(--accent); }
   #providerFilter button[data-val="All"].active{ border-color: #000000; color: #ffffff; background: #000000; }
   [data-theme="night"] #providerFilter button[data-val="All"].active{ border-color: #ffffff; color: #000000; background: #ffffff; }
   #countPart button.active, #countPart button.active:hover{ border-color: #000000; color: #ffffff; background: #000000; }
@@ -458,6 +458,8 @@
   .activity-time{ color: var(--muted-2); font-size: 11px; }
   .activity-item.warn{ border-color: rgba(248,113,113,0.35); }
   .activity-empty{ color: var(--muted); font-size: 12.5px; padding: 6px 2px; }
+  .provider-filter.activity-kind{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .provider-filter.activity-kind button{ flex: 1 1 auto; padding: 9px 10px; }
   .provider-filter.activity-range{ grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
   .activity-range button{ padding: 9px 2px; font-size: 11.5px; }
   /* Full-screen settings. */
@@ -551,6 +553,8 @@
   .owed-actions button{ padding: 9px 12px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
   .owed-actions button.armed{ border-color: var(--accent); color: var(--accent); }
   .owed-actions .owed-remove{ margin-left: auto; color: var(--loss); }
+  @media (max-width: 480px){ .owed-actions{ gap: 6px; } .owed-actions button{ padding: 9px 8px; font-size: 11.5px; } }
+  .owed-edit-form{ margin-top: 12px; }
   .owed-part{ display: flex; gap: 8px; margin-top: 9px; }
   .owed-part .field{ flex: 1; margin: 0; }
   .owed-part button{ padding: 0 16px; border-radius: var(--radius-sm); border: none; background: var(--theme); color: var(--theme-text); font: 700 13px 'Inter', sans-serif; cursor: pointer; }
@@ -562,7 +566,14 @@
   #cashBoxes{ row-gap: 16px; margin-bottom: 14px; }
   #countFields .add-transfer{ margin-bottom: 18px; }
   #cashBoxes.only-one .cash-box-x{ display: none; }
-  .provider-filter.count-tabs{ grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+  .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+  .count-tabs button{ padding: 9px 2px; }
+  .count-tabs small{ display: block; margin-top: 3px; font-size: 9.5px; font-weight: 500; opacity: 0.75; line-height: 1.35; }
+  .count-tabs small span{ display: inline-block; white-space: nowrap; }
+  .count-line small{ display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+  .count-line strong{ text-align: right; }
+  /* What customers owe is in red: the Pending heading and total, and its line in the reports. */
+  #pendingToggle > span:not(.log-caret), #pendingToggle .calc-title-icon, #pendingTotal, .count-line.owed span, .count-line.owed strong{ color: var(--loss); }
   .count-line{ padding: 7px 0; font-size: 13px; color: var(--text-dim); }
   .count-line.total{ border-top: 1px solid var(--line-soft); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
   .count-box{ border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); padding: 10px 14px; margin-top: 10px; }
@@ -653,7 +664,7 @@
   .settings-password input:focus{ border-color: var(--theme); }
   .settings-password button{ background: var(--theme); color: var(--theme-text); border:none; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:12.5px; padding: 10px 16px; border-radius: var(--radius-sm); cursor:pointer; white-space:nowrap; }
   .settings-password .status{ width:100%; margin-top:2px; text-align:left; color: var(--loss); }
-  .lock-reminder{ display:flex; align-items:flex-start; gap:8px; background: rgba(255,138,30,0.08); border: 1px solid rgba(255,138,30,0.3); border-radius: var(--radius-sm); padding: 10px 12px; margin: 10px 0 12px; font-size: 11.5px; color: var(--accent); line-height:1.5; }
+  .lock-reminder{ display:flex; align-items:flex-start; gap:8px; background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 10px 12px; margin: 10px 0 12px; font-size: 11.5px; color: var(--accent); line-height:1.5; }
   .lock-reminder svg{ width:15px; height:15px; flex-shrink:0; margin-top:1px; }
   .lock-now-btn{ display:flex; align-items:center; justify-content:center; gap:7px; width:100%; background: var(--loss); color:#1A0E0E; border:none; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:13px; padding:11px; border-radius: var(--radius-sm); cursor:pointer; margin-bottom: 14px; }
   .lock-now-btn svg{ width:15px; height:15px; }
