@@ -51,7 +51,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await op.click('#addTerminalBtn'); await last().locator('.terminal-save').click();
     check('saving a terminal with no name asks for one', /Enter the terminal's name/.test(await status()), await status());
     await last().locator('input').fill('opay'); await last().locator('.terminal-save').click();
-    check('a terminal already in the count is refused', /already in the count.*call it opay 2/.test(await status()), await status());
+    check('a second one with the same name is numbered by itself', (await last().locator('input').inputValue()) === 'OPay 2' && /OPay 2 saved/.test(await status()), await status());
     await last().locator('input').fill('Kolomoni');
     check('the ✓ button lights up while the name is unsaved', await last().evaluate(e => e.classList.contains('unsaved')));
     await last().locator('.terminal-save').click();
@@ -81,11 +81,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
-  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint (₦),Moniepoint 2 (₦),OPay (₦),Kuda (₦),UBA (₦),Cash 1 (₦),Cash 2 (₦)'), (await labels()).join());
+  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦)'), (await labels()).join());
   // A misspelt Moniepoint still sits beside the first one.
   await inSettings('setCatTerminals', async()=>{ await addTerminal('Moinepoint'); await addTerminal('Money point 3'); await addTerminal('Kolomoni'); });
   await card(op, 'count');
-  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint (₦),Moniepoint 2 (₦),Moinepoint (₦),Money point 3 (₦),OPay (₦),Kuda (₦),UBA (₦),Kolomoni (₦)'), (await labels()).join());
+  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
   await card(op, 'count');
   await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await op.locator('.terminal-remove').last().click(); });
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
@@ -107,7 +107,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
   await op.click('#addCashBoxBtn');
-  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
+  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
   check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));
   for(const [scheme, bg, fg] of [['dark', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'], ['light', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']]){
