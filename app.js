@@ -270,7 +270,7 @@
     const parts = [fmt(bd.base)];
     if(bd.vat > 0) parts.push('VAT ' + fmt(bd.vat));
     if(bd.stamp > 0) parts.push('stamp ' + fmt(bd.stamp));
-    if(bd.autosave > 0) parts.push('autosave ' + fmt(bd.autosave));
+    if(bd.autosave > 0) parts.push('auto-save ' + fmt(bd.autosave));
     return `<div class="fee-row"><span class="fee-row-amt">${label}</span><span class="fee-row-detail">${parts.join(' + ')} = <strong>${fmt(bd.total)}</strong></span></div>`;
   }
 
@@ -843,7 +843,7 @@
     } else {
       breakdownText = `fee ${fmt(bd.base)} · VAT ${fmt(bd.vat)} · stamp duty ${fmt(bd.stamp)}`;
     }
-    if(bd.autosave > 0) breakdownText += ` · autosave ${fmt(bd.autosave)}`;
+    if(bd.autosave > 0) breakdownText += ` · auto-save ${fmt(bd.autosave)}`;
     $('#machineBreakdown').textContent = breakdownText;
     renderMoniepointFeeTable();
   }
@@ -1233,7 +1233,7 @@
       if(billWd.billTotal <= 0) errors.push({ msg: 'Select the bill paid and enter its amount.', cls: 'error' });
       else if($('#customerFee').value.trim() === '' && !skipFeeReminder) errors.push({ msg: 'Enter the fee you charged the customer.', cls: 'deepgreen' });
     } else if(amountMissing){
-      const label = isCombo ? 'Enter amount withdrawn.' : 'Enter amount withdrawn/sent.';
+      const label = isCombo ? 'Enter the amount withdrawn.' : 'Enter the amount withdrawn or sent.';
       errors.push({ msg: label, cls: 'error' });
     } else if($('#customerFee').value.trim() === '' && !skipFeeReminder){
       errors.push({ msg: 'Enter the fee you charged the customer.', cls: 'deepgreen' });
@@ -1246,7 +1246,7 @@
       errors.push({ msg: `${fmt(billWd.unallocated)} is still unallocated. Tick gave cash to customer or kept as service fee/charge.`, cls: 'error' });
     }
     if(!amountMissing && isCombo && (!legs || legs.length === 0)){
-      errors.push({ msg: 'Enter at least one transfer amount. No transfer? Log it under Bill and tick Withdrawal.', cls: 'error' });
+      errors.push({ msg: 'Enter at least one transfer amount. No transfer? Log it under Bills and tick Withdrawal.', cls: 'error' });
     }
     if(!amountMissing && isCombo && legs && legs.length > 0){
       const legsSumCheck = legs.reduce((a,l)=>a+l.amount, 0);
@@ -3112,7 +3112,7 @@
     const pdfBtn = $('#downloadPdfBtn');
     const pdfStatus = $('#pdfStatus');
     if(typeof window.jspdf === 'undefined'){
-      pdfStatus.textContent = 'PDF library failed to load — check your connection and retry.';
+      pdfStatus.textContent = 'The PDF tool didn\'t load. Check your connection and try again.';
       return;
     }
     pdfBtn.disabled = true;
@@ -3121,7 +3121,7 @@
     try{
       const built = buildPdfDoc();
       if(!built){
-        pdfStatus.textContent = 'PDF library failed to load — check your connection and retry.';
+        pdfStatus.textContent = 'The PDF tool didn\'t load. Check your connection and try again.';
         return;
       }
       built.doc.save(built.fileName);
@@ -3136,7 +3136,7 @@
 
   async function sharePdf(pdfBtn = $('#sharePdfBtn'), pdfStatus = $('#pdfStatus')){
     if(typeof window.jspdf === 'undefined'){
-      pdfStatus.textContent = 'PDF library failed to load — check your connection and retry.';
+      pdfStatus.textContent = 'The PDF tool didn\'t load. Check your connection and try again.';
       return;
     }
     pdfBtn.disabled = true;
@@ -3145,7 +3145,7 @@
     try{
       const built = buildPdfDoc();
       if(!built){
-        pdfStatus.textContent = 'PDF library failed to load — check your connection and retry.';
+        pdfStatus.textContent = 'The PDF tool didn\'t load. Check your connection and try again.';
         return;
       }
       const { doc, fileName, periodLabel, sumNet } = built;
@@ -3164,7 +3164,7 @@
       logActivity('export', 'PDF · ' + periodLabel);
       if(!shared){
         doc.save(fileName);
-        pdfStatus.textContent = 'Sharing isn\'t available on this device — PDF downloaded instead.';
+        pdfStatus.textContent = 'Sharing isn\'t available on this device, so the PDF was downloaded instead.';
         setTimeout(()=>{ pdfStatus.textContent = ''; }, 4000);
       }
     } finally {
@@ -3748,8 +3748,8 @@
     delete: ['🗑️', 'deleted a transaction', true], clear: ['🧹', 'cleared transactions', true], restore: ['↩️', 'restored a transaction'],
     tx: ['🧾', 'logged a transaction'], export: ['📥', 'downloaded a report'], settings: ['⚙️', 'changed the settings', true], profile: ['🪪', 'changed the business details', true], staff_changed: ['👤', 'changed a team member'],
     staff_added: ['➕', 'added a team member'], staff_removed: ['⛔', 'removed access', true],
-    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'changed a daily report', true],
-    pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a pending payment paid back'],
+    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'edited a daily report', true],
+    pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a payment from a pending customer'],
     pending_edited: ['✏️', 'edited a pending payment', true], pending_removed: ['🗑️', 'removed a pending payment', true],
     staff_restored: ['✅', 'restored access'], staff_deleted: ['❌', 'deleted a team member permanently', true]
   };
@@ -3814,7 +3814,7 @@
     const more = shown.length > activityShown;
     // Paid-back debts and reports are kept on the phone for about a month.
     const oldPeriod = bounds && bounds.start < Date.now() - 31 * 86400e3 && (activityKind === 'all' || activityKind === 'pending' || activityKind === 'report');
-    const emptyText = !bounds ? 'Choose a start and end date.'
+    const emptyText = !bounds ? 'Choose a start date and an end date.'
       : loading ? 'Loading…'
       : activityRange === '7d' ? 'Nothing yet. Everything your team does in Ledger will show here.'
       : 'Nothing in this period.';
@@ -3930,7 +3930,7 @@
     if(!name) return fail("Enter the customer's name.");
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(givenDay > today) return fail("The date given can't be in the future.");
-    if(dueDay && dueDay < givenDay) return fail("The pay back date can't be before the date given.");
+    if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     fb.setDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
       loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => fail('Not saved: ' + err.message));
@@ -3948,12 +3948,12 @@
     if(amount < p.paid) return fail(`${fmt(p.paid)} is already paid back, so the amount can't be less than that.`);
     if(!givenDay) return fail('Choose the date given.');
     if(givenDay > dayKey(new Date())) return fail("The date given can't be in the future.");
-    if(dueDay && dueDay < givenDay) return fail("The pay back date can't be before the date given.");
+    if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
     const what = [];
     if(name !== p.name) what.push(`${p.name} renamed ${name}`);
     if(amount !== p.amount) what.push(`${fmt(p.amount)} → ${fmt(amount)}`);
     if(givenDay !== p.givenDay) what.push(`date given ${dayText(p.givenDay)} → ${dayText(givenDay)}`);
-    if(dueDay !== (p.dueDay || null)) what.push(dueDay ? `pay back by ${dayText(dueDay)}` : 'pay back date removed');
+    if(dueDay !== (p.dueDay || null)) what.push(dueDay ? `pay back by ${dayText(dueDay)}` : 'pay-back date removed');
     pendingEditId = null;
     if(what.length){
       fb.updateDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
@@ -4219,7 +4219,7 @@
   // locks for good. The security rules hold everyone to the same times.
   const editUntil = r => (r.firstAtMs || r.atMs) + (role === 'owner' ? 120 : 10) * 60000;
   const reportOpen = r => Date.now() < editUntil(r);
-  const lockedText = () => role === 'owner' ? 'Locked. You can edit a report for 2 hours after it was first saved.' : 'Locked. Staff can edit a report for 10 minutes after it was first saved, the owner for 2 hours.';
+  const lockedText = () => role === 'owner' ? 'Locked. You can edit a report for 2 hours after it is first saved.' : 'Locked. Staff can edit a report for 10 minutes after it is first saved.';
   let countLockTimer = null;
   const PART_NAMES = { opening: 'Morning', afternoon: 'Afternoon', evening: 'Evening', closing: 'Night',
     openingTo: 'Morning handover', afternoonTo: 'Afternoon handover', eveningTo: 'Evening handover', closingTo: 'Night handover' };
@@ -4294,7 +4294,7 @@
     const day = countDay(), c = counts[day] || {};
     if(isHandover(countPart) && (c[countPart] ? !countEditing : !c[reportOf(countPart)])) countPart = reportOf(countPart);
     const saved = c[countPart];
-    if(saved && countEditing && !reportOpen(saved)){ countEditing = false; cashStatus('#countStatus', lockedText(), 'error'); return renderCount(); }
+    if(saved && countEditing && !reportOpen(saved)){ countEditing = false; cashStatus('#countStatus', ''); return renderCount(); }
     // Locks by itself, even with the card left open.
     clearTimeout(countLockTimer);
     const locks = [c[countPart], c[countPart + 'To']].filter(r => r && reportOpen(r)).map(editUntil);
@@ -4485,7 +4485,7 @@
       return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
-        + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Changed by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
+        + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
         + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
           : `<div class="hint count-lock">${lockedText()}</div>`);
     };
@@ -4729,7 +4729,7 @@
 
   function addStaffError(err){
     const code = (err && err.code) || '';
-    if(code === 'auth/email-already-in-use') return 'That email already has a login. Enter the password they use, or tap "Restore access" on their row if they are only removed.';
+    if(code === 'auth/email-already-in-use') return 'That email already has a login. Enter the password they use, or tap "Restore access" on their row if they were only removed.';
     if(code === 'permission-denied') return 'That login (or username) already belongs to another business, so it can\'t be added here.';
     if(code === 'auth/weak-password') return 'The password must be at least 6 characters.';
     if(code === 'auth/invalid-email') return "That email address doesn't look right.";
@@ -5703,7 +5703,7 @@
       list.querySelectorAll('.admin-decline').forEach(btn=>{
         btn.addEventListener('click', ()=>{
           const r = byId(btn.dataset.id);
-          askConfirm(btn, `Decline the sign-up for ${bizLabel(r)}? The owner is told their account wasn't approved and can't use Ledger. You can still approve them later with "Approve after all".`,
+          askConfirm(btn, `Decline the sign-up for ${bizLabel(r)}? The owner will see that their account wasn't approved, and won't be able to use Ledger. You can still approve them later with "Approve after all".`,
             'Yes, decline', ()=> run('decline', ()=> fb.updateDoc(bizRef(r.id), { declined: true, declinedAt: fb.serverTimestamp() })));
         });
       });

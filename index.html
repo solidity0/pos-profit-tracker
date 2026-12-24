@@ -133,7 +133,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <button data-val="WithdrawTransfer"><span class="icon-combo"><svg class="ic-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg><svg class="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></span><span>Withdraw+Transfer</span></button>
       <button data-val="Bill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg><span>Bills</span></button>
     </div>
-    <div class="hint" id="comboHint" style="display:none; text-align:center; margin-top:-6px; margin-bottom:12px;">Customer withdraws funds and sends part/all of it to a preferred account or splits funds into different accounts — charged as separate fees (withdrawal + each transfer), each with its own VAT and stamp duty check. Auto-save applies to each part.</div>
+    <div class="hint" id="comboHint" style="display:none; text-align:center; margin-top:-6px; margin-bottom:12px;">The customer withdraws money and sends part or all of it to one account, or splits it between several. The withdrawal and each transfer are charged separately, each with its own VAT and stamp duty check. Auto-save applies to each part.</div>
 
     <div class="biller-row" id="billerSeg" style="display:none;">
       <button data-val="Electricity" class="active">Electricity</button>
@@ -179,7 +179,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <span id="billCashLabel">Gave cash to customer</span>
           </label>
           <div class="field breathing-field" id="billCashAmountWrap" style="display:none; margin: 10px 0 0;">
-            <label style="min-height:auto; display:block;">Enter the actual amount given to customer (₦)</label>
+            <label style="min-height:auto; display:block;">Enter the actual amount given to the customer (₦)</label>
             <input type="text" id="billCashAmount" inputmode="numeric" autocomplete="off" placeholder="e.g. 1,000" style="text-align:center;" />
           </div>
         </div>
@@ -247,7 +247,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <span id="remainingHandlingCustomerLabel">Gave cash to customer</span>
           </label>
           <div class="field breathing-field" id="cashGivenAmountWrap" style="display:none; margin: 10px 0 0;">
-            <label style="min-height:auto; display:block;">Enter the actual amount given to customer (₦)</label>
+            <label style="min-height:auto; display:block;">Enter the actual amount given to the customer (₦)</label>
             <input type="text" id="cashGivenAmount" inputmode="numeric" autocomplete="off" placeholder="e.g. 1,000" style="text-align:center;" />
           </div>
         </div>
@@ -282,7 +282,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     </div>
 
     <button class="addbtn" id="addBtn">Add Transaction</button>
-    <div class="hint owner-only">Net profit = fee you charged customer − everything Moniepoint/OPay deducted (fee + VAT + stamp duty + autosave). Check "override fee" for a free same-bank transfer — the base fee and VAT drop to ₦0, while stamp duty and autosave still calculate automatically per leg.</div>
+    <div class="hint owner-only">Net profit = the fee you charged the customer − everything Moniepoint/OPay deducted (fee + VAT + stamp duty + auto-save). Check "override fee" for a free same-bank transfer: the base fee and VAT drop to ₦0, while stamp duty and auto-save are still worked out automatically for each part.</div>
     <div class="status" id="status"></div>
     </div>
   </div>
@@ -562,7 +562,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="status" id="ownerPhoneStatus"></div>
         <div class="hint edit-limit" id="ownerPhoneLimit">Can be changed once every 3 months.</div>
         <div class="field"><label>Your email</label><input type="email" id="ownerEmailShown" disabled /></div>
-        <div class="hint edit-limit">Your email stays as you signed up with.</div>
+        <div class="hint edit-limit">This is the email you signed up with. It can't be changed.</div>
         <div class="field"><label>Your username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
         <button class="pdfbtn" id="ownerUsernameBtn" type="button" style="margin-top:0;">Save username</button>
         <div class="status" id="ownerUsernameStatus"></div>
@@ -587,7 +587,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
           <div class="status" id="addStaffStatus"></div>
           <button class="pdfbtn" id="addStaffResetBtn" type="button" style="display:none; margin-top:6px;">Send them a password reset email</button>
           <details style="margin-top:8px;">
-            <summary class="hint" style="cursor:pointer; text-align:center;">They already have a login?</summary>
+            <summary class="hint" style="cursor:pointer; text-align:center;">Do they already have a login?</summary>
             <div class="hint">Find their <strong>User UID</strong> in Firebase → Authentication → Users, and paste it here with their name above.</div>
             <div class="field" style="margin-top:8px;"><label>User UID</label><input type="text" id="newStaffUid" autocomplete="off" placeholder="e.g. LDtRV9smFf…" /></div>
             <button class="pdfbtn" id="addStaffByUidBtn" type="button" style="margin-top:0;">Add by UID</button>
@@ -622,7 +622,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="field"><label>VAT rate (%)</label><input type="number" id="mp_vatRate" step="0.1" /></div>
         <div class="field"><label>Auto-save per transaction (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="autosaveFlat" /></div>
         <div class="switchrow"><label>Track auto-save automatically</label><input type="checkbox" id="autosaveEnabled" checked /></div>
-        <div class="hint">Currently set to exact 0.5%. Use "override fee" on the entry form if a specific transaction doesn't match what Moniepoint actually shows. Table below updates live with whatever rates and auto-save amount you set above.</div>
+        <div class="hint">Currently set to exactly 0.5%. Use "override fee" on the entry form if a specific transaction doesn't match what Moniepoint actually shows. The table below updates live with the rates and auto-save amount you set above.</div>
 
         <h3 class="op-heading">OPay rates</h3>
         <div class="row2">
@@ -636,7 +636,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="field"><label>VAT rate (%)</label><input type="number" id="op_vatRate" step="0.1" /></div>
 
         <h3>VAT on machine fee</h3>
-        <div class="hint">Confirmed as Transfer-only: your statement shows ₦1.50 VAT on every ₦20 transfer fee (exactly 7.5%), but no VAT line at all on Withdrawal/Purchase credits — their "Our fee" figure is the full deduction, VAT-free. Rate is set per-provider above — set a provider's VAT rate to 0 to turn it off.</div>
+        <div class="hint">Confirmed as Transfer-only: your statement shows ₦1.50 VAT on every ₦20 transfer fee (exactly 7.5%), but no VAT line at all on Withdrawal/Purchase credits — their "Our fee" figure is the full deduction, VAT-free. The rate is set for each provider above. Set a provider's VAT rate to 0 to turn it off.</div>
 
         <h3>Stamp Duty (EMTL)</h3>
         <div class="row2">
@@ -644,15 +644,15 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
           <div class="field"><label>Applies at/above amount (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="stampThreshold" /></div>
         </div>
         <div class="switchrow"><label>Also apply to Withdrawals</label><input type="checkbox" id="stampOnWithdrawal" /></div>
-        <div class="hint">Confirmed on your statement for Transfers ≥ ₦10,000 (₦50 flat). Whether withdrawals also attract it isn't confirmed yet — leave off unless you see it on a withdrawal line too. Set the flat charge to 0 to turn stamp duty off entirely.</div>
+        <div class="hint">Confirmed on your statement for Transfers ≥ ₦10,000 (₦50 flat). Whether withdrawals also attract it isn't confirmed yet — leave it off unless you see it on a withdrawal line too. Set the flat charge to 0 to turn stamp duty off entirely.</div>
 
         <h3>Bill Payments (Electricity, DSTV, GOTV, StarTimes, Airtime/Data)</h3>
         <div class="field"><label>Machine charge on bill payments (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="billFee" /></div>
-        <div class="hint">Your record book shows a dash under MC for Electricity/GOTV rows — no machine charge on bill payments — so this defaults to ₦0 and your full fee is profit. Edit if that ever changes.</div>
+        <div class="hint">Your record book shows a dash under MC for Electricity/GOTV rows — no machine charge on bill payments — so this defaults to ₦0 and your full fee is profit. Change it if that ever changes.</div>
 
         <h3>Betting</h3>
         <div class="field"><label>Machine charge on betting top-ups (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="bettingFee" /></div>
-        <div class="hint">Betting top-ups default to ₦0 machine fee, same as other bill payments. Edit if your terminal actually charges something for it.</div>
+        <div class="hint">Betting top-ups default to ₦0 machine fee, the same as other bill payments. Change it if your terminal actually charges something for it.</div>
 
         <div class="fee-table-wrap">
           <button class="fee-table-title" id="mpFeeTableToggle" type="button">
@@ -672,7 +672,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatFeesBody"><span class="perf-section-title">What you charge customers<span class="settings-cat-desc">Your service fee tables</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatFeesBody" hidden>
         <h3>Service Fee Table <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers)</span></h3>
-        <div class="hint">Set the fee you charge customers at each amount tier. Edit any box — this also shows as a quick reference in Educational &amp; Safety Tips.</div>
+        <div class="hint">Set the fee you charge customers at each amount tier. Edit any box. The table also shows as a quick reference in Educational &amp; Safety Tips.</div>
         <div class="row2" id="serviceFeeInputs"></div>
         <div class="field"><label>Above ₦20,000 — fee per ₦10,000 (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="serviceFeeAboveInput" /></div>
 
@@ -685,7 +685,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTipsBody"><span class="perf-section-title">Educational & safety tips<span class="settings-cat-desc">Edit the tips your team sees</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatTipsBody" hidden>
         <h3>Educational &amp; Safety Tips</h3>
-        <div class="hint">Edit any tip below, remove one, or add a new one — updates instantly on the Educational &amp; Safety Tips card.</div>
+        <div class="hint">Edit any tip below, remove one, or add a new one. Changes show straight away on the Educational &amp; Safety Tips card.</div>
         <div id="safetyTipsEditor"></div>
         <button class="pdfbtn" id="addTipBtn" type="button" style="margin-top:8px;">+ Add tip</button>
        </div>
@@ -812,6 +812,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=e4c1dfd0"></script>
+<script src="app.js?v=b7d7670d"></script>
 </body>
 </html>

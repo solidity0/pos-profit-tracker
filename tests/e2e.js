@@ -480,7 +480,7 @@ function sideAware(p){
     await op.click('#typeSeg button[data-val="WithdrawTransfer"]');
     await op.fill('#amount', '20300');
     await op.click('#addBtn');
-    check('Withdraw+Transfer with no transfer points to Bill', await until(async()=> /at least one transfer amount.*Bill and tick Withdrawal/.test(await op.textContent('#status'))), await op.textContent('#status'));
+    check('Withdraw+Transfer with no transfer points to Bill', await until(async()=> /at least one transfer amount.*Bills and tick Withdrawal/.test(await op.textContent('#status'))), await op.textContent('#status'));
     await op.click('#typeSeg button[data-val="Bill"]');
     await op.click('#billerSeg button[data-val="DSTV"]');
     check('a plain Bill shows the Withdrawal tick but not its boxes', await op.isVisible('#billWithdrawCheck') && !(await op.isVisible('#billWithdrawAmount')) && !(await op.isVisible('#billCashCheck')));
@@ -550,7 +550,7 @@ function sideAware(p){
     await op.check('#remainingHandlingBillCheck');
     await op.click('#comboBillerSeg button[data-val="Airtime/Data"]');
     await op.fill('#comboBillerAmounts input[data-biller="Airtime/Data"]', '1000');
-    check('Withdraw+Transfer can pay Airtime, with auto-save on each part', /autosave ₦150/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
+    check('Withdraw+Transfer can pay Airtime, with auto-save on each part', /auto-save ₦150/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
     await op.fill('#amount', '');
     await op.click('#typeSeg button[data-val="Bill"]');
     await op.fill('#amount', billAmount);
@@ -1264,7 +1264,7 @@ function sideAware(p){
   check('ticking kept takes the 400', /Kept ₦400/.test(await op.textContent('#remainingHandlingBalanceLabel')) && /fully allocated/.test(await remainingText()), await op.textContent('#remainingHandlingBalanceLabel'));
   check('kept stands in for the service fee box', !(await op.isVisible('#customerFee')));
   check('the charges match the terminal: 34.50 + 40 + 3 VAT + 200 auto-save', (await deducted()) === '₦277.5', await deducted());
-  check('the breakdown lists every part', /withdrawal fee ₦34\.5 \+ 2 transfer fees ₦40 · VAT ₦3 · stamp duty ₦0 · autosave ₦200/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
+  check('the breakdown lists every part', /withdrawal fee ₦34\.5 \+ 2 transfer fees ₦40 · VAT ₦3 · stamp duty ₦0 · auto-save ₦200/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
   await op.click('#addBtn');
   const shot = logCombo('withdrew ₦6,900');
   check('it saves with the full story', await until(async()=> /withdrew ₦6,900 \+ ₦7,000 cash brought in \+ sent ₦5,000 \+ ₦5,000 \(2 transfers\) \+ paid ₦3,500 Airtime\/Data payment \+ ₦400 kept as service fee\/charge/.test(await flat(shot))), await flat(shot).catch(()=>''));
@@ -1308,7 +1308,7 @@ function sideAware(p){
   await op.check('#remainingHandlingBillCheck');
   await op.click('#comboBillerSeg button[data-val="DSTV"]'); await op.click('#comboBillerSeg button[data-val="Betting"]');
   await op.fill('#comboBillerAmounts input[data-biller="DSTV"]', '3000'); await op.fill('#comboBillerAmounts input[data-biller="Betting"]', '1000');
-  check('each bill adds its own fee and auto-save', /\+ bill fee ₦35/.test(await op.textContent('#machineBreakdown')) && /autosave ₦200/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
+  check('each bill adds its own fee and auto-save', /\+ bill fee ₦35/.test(await op.textContent('#machineBreakdown')) && /auto-save ₦200/.test(await op.textContent('#machineBreakdown')), await op.textContent('#machineBreakdown'));
   await op.click('#comboBillerSeg button[data-val="Betting"]');
   check('deselecting a bill takes it off', /\+ bill fee ₦10/.test(await op.textContent('#machineBreakdown')) && /₦1,000/.test(await remainingText()), await op.textContent('#machineBreakdown'));
   await op.uncheck('#remainingHandlingBillCheck');
@@ -1366,7 +1366,7 @@ function sideAware(p){
   // Missing pieces.
   await op.click('#addCashBtn'); await op.fill('#cashAmount', '5000'); await op.fill(legInput(1), '5000');
   await op.click('#addBtn');
-  check('no withdrawal amount is asked for', /Enter amount withdrawn/.test(await statusText()), await statusText());
+  check('no withdrawal amount is asked for', /Enter the amount withdrawn/.test(await statusText()), await statusText());
   await op.fill(legInput(1), ''); await op.click('#cashRemoveBtn');
   await op.fill('#amount', '5000');
   await op.click('#addBtn');

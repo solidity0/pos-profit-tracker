@@ -257,14 +257,14 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '.owed-item:has-text("Bisi") .owed-remove');
   check('...and when the owner removes it, it goes from the staff\'s screen too', await until(async()=> !/Bisi/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
   // ---------- Activity says who logged what ----------
-  check('a corrected report keeps who logged it first', /Logged by Helper[\s\S]*Changed by Boss/.test(await text(op, '#countResult')), await text(op, '#countResult'));
+  check('a corrected report keeps who logged it first', /Logged by Helper[\s\S]*Edited by Boss/.test(await text(op, '#countResult')), await text(op, '#countResult'));
   await op.click('#sideMenuBtn'); await op.click('#activityToggle');
   const acts = async () => (await op.$$eval('#activityList .activity-item', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join(' | ');
   const seen = await acts();
   check('Activity says who logged the opening', /Boss logged a daily report ?Morning · [^|]*₦1,044,453/.test(seen), seen);
-  check('...and the closing, and who changed it', /Helper logged a daily report ?Night · [^|]*Balanced/.test(seen) && /Boss changed a daily report ?Night/.test(seen));
+  check('...and the closing, and who changed it', /Helper logged a daily report ?Night · [^|]*Balanced/.test(seen) && /Boss edited a daily report ?Night/.test(seen));
   check('...who added a pending payment', /Boss added a pending payment ?Bola · ₦5,000/.test(seen));
-  check('...and who recorded one paid back', /Boss recorded a pending payment paid back ?Ada paid ₦10,000/.test(seen) && /Jim paid ₦1,500 · nothing left to pay/.test(seen));
+  check('...and who recorded one paid back', /Boss recorded a payment from a pending customer ?Ada paid ₦10,000/.test(seen) && /Jim paid ₦1,500 · nothing left to pay/.test(seen));
   check('...and the transactions, with who logged them', /(Boss|Helper) logged a transaction ?[^|]*₦/.test(seen), seen);
   check('...and settings changes', /Boss changed the settings ?[^|]*Terminal/.test(seen), seen);
   await op.screenshot({ path: path.join(OUT, 'activity-phone.png') });
@@ -304,9 +304,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await twice(op, '.owed-item:has-text("Tunde") .owed-remove'); await until(async()=> !/Tunde/.test(await text(op, '#pendingList')));
   await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key="t:Opay"]', '19000'); await twice(sp, '#countSaveBtn');
-  check('staff can correct a report; the owner sees the change and who logged it first', await until(async()=> /OPay 1₦19,000[\s\S]*Logged by Helper[\s\S]*Changed by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
+  check('staff can correct a report; the owner sees the change and who logged it first', await until(async()=> /OPay 1₦19,000[\s\S]*Logged by Helper[\s\S]*Edited by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
   await op.click('#sideMenuBtn'); await op.click('#activityToggle');
-  check("...and staff's edits are in Activity with the old and new figures", await until(async()=>{ const t = await acts(); return /Helper changed a daily report ?Night · [^|]*₦[\d,.]+ → ₦/.test(t) && /Helper edited a pending payment ?Tunde B · ₦1,250 → ₦1,300/.test(t) && /Boss changed a daily report/.test(t); }), await acts());
+  check("...and staff's edits are in Activity with the old and new figures", await until(async()=>{ const t = await acts(); return /Helper edited a daily report ?Night · [^|]*₦[\d,.]+ → ₦/.test(t) && /Helper edited a pending payment ?Tunde B · ₦1,250 → ₦1,300/.test(t) && /Boss edited a daily report/.test(t); }), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
   for(const [name, p] of [['phone', op], ['computer', sp]]){ const out = await spills(p); check(`every box stays inside its card on a ${name}`, out.length === 0, out.join()); }
@@ -385,7 +385,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await seedMorning(Date.now() - 10 * 60000 + 8000);
   await until(async()=> /4,321/.test(await text(sp, '#countResult')));
   await sp.click('#countEditBtn'); check('staff can still open it just before 10 minutes', await sp.isVisible('#countForm'));
-  check('...then it locks by itself, closing the boxes', await until(async()=> !(await sp.isVisible('#countForm')) && !(await sp.$('#countEditBtn')) && /Locked\. Staff can edit a report for 10 minutes/.test(await text(sp, '#countResult')), 12000), await text(sp, '#countResult'));
+  check('...then it locks by itself, closing the boxes', await until(async()=> !(await sp.isVisible('#countForm')) && !(await sp.$('#countEditBtn')) && /Locked\. Staff can edit a report for 10 minutes after it is first saved\.(?!.*owner)/.test(await text(sp, '#countResult')) && (await text(sp, '#countStatus')) === '', 12000), await text(sp, '#countResult'));
   await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'report-locked.png') });
   check('...while the owner can still change it', await until(async()=> /4,321/.test(await text(op, '#countResult')) && !!(await op.$('#countEditBtn'))), await text(op, '#countResult'));
   await seedMorning(Date.now() - 121 * 60000);
