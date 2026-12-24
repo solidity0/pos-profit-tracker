@@ -338,7 +338,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,365Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   await report('closing', { 'cash:0': 877, 't:Opay': 888 });
   check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,565Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
-  check('Past reports list all four with their times', /Morning\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465Afternoon\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,365Short by ₦100Evening\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced ✓Night\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
+  check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,365Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'reports-phone.png') });
   // The day can start with the Afternoon; an earlier report can't be added after it.
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
@@ -366,6 +366,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a handover is not offered twice', !(await sp.$('#handoverBtn')) && !(await op.$('#handoverBtn')));
   await sp.click('#countPart button[data-val="evening"]'); await fillCount(sp, { 'cash:0': 450 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('the next report is measured from the handover', await until(async()=> (await text(sp, '#countResult .count-verdict')) === 'Short by ₦100' && /Afternoon handover total₦94,350/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  check('Past reports say who logged and who took over', await until(async()=> /AfternoonLogged by Boss[\s\S]*Afternoon handoverTaken over by Helper[\s\S]*EveningLogged by Helper/.test(await text(op, '#countHistory'))), await text(op, '#countHistory'));
+  await op.evaluate(()=>{ document.querySelector('#countHistoryWrap').open = true; }); await op.locator('#countHistoryWrap').screenshot({ path: path.join(OUT, 'past-reports.png') });
   await op.click('#sideMenuBtn'); await op.click('#activityToggle');
   check('Activity says who took over', await until(async()=> /Helper took over ?Afternoon handover · [^|]*₦94,350 · ₦500 more than handed over/.test(await acts())), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
