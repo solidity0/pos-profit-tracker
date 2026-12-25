@@ -737,9 +737,6 @@
   .switchrow label{ font-size: 12px; color: var(--text); font-weight:500; }
   .switchrow input[type="checkbox"]{ accent-color: var(--theme); }
   .resetbtn{ background:none; border: 1.5px solid var(--loss); color: var(--loss); font-family: 'Inter', sans-serif; font-weight:600; font-size: 12px; padding: 9px 14px; border-radius: var(--radius-sm); cursor:pointer; margin-top: 16px; transition: all 0.15s; }
-  .settings-bottom-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  .donebtn{ background: var(--theme); color: var(--theme-text); border:none; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size: 13px; padding: 10px 22px; border-radius: var(--radius-sm); cursor:pointer; margin-top: 16px; transition: opacity 0.15s; }
-  .donebtn:hover{ opacity:0.9; }
   .resetbtn.armed{ background: var(--loss); color: #1A0E0E; }
   .card.has-clear{ position:relative; }
   .clearbtn{ background:none; border: 1.5px solid var(--line); color: var(--muted); font-family: 'Inter', sans-serif; font-weight:600; font-size: 11px; padding: 6px 13px; border-radius: 20px; cursor:pointer; transition: all 0.15s; flex-shrink:0; white-space:nowrap; }

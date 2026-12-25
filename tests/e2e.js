@@ -42,6 +42,12 @@ async function tapTwice(find){
   }
 }
 async function until(fn, ms=8000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(200); } return false; }
+// Back leads to the menu; close that too, to be on the home page again.
+const leaveSettings = async p =>{
+  await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+  if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
+  await until(async()=> !(await p.isVisible('#sideDrawer')));
+};
 
 // Owners reach Tips and Settings through the side menu: like a person would, open it before
 // tapping something inside it, and close it before tapping something on the page.
@@ -139,7 +145,7 @@ function sideAware(p){
   check('old transactions upload', await until(async()=> /Uploaded 3 transactions/.test(await op.textContent('#importStatus'))), await op.textContent('#importStatus'));
   check('once uploaded, the old-records box goes away', await until(async()=> !(await op.isVisible('#importSection'))));
   check('header shows owner name', await until(async()=> (await op.textContent('#whoLabel')) === 'Triumph Ventures · Uweribe · OWNER'), await op.textContent('#whoLabel'));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
 
   // ---------- staff ----------
   const St = await ctx(b, 'staff'); const sp = St.p;
@@ -309,7 +315,7 @@ function sideAware(p){
   await op.fill('#mp_transfer', '30'); await op.dispatchEvent('#mp_transfer','change');
   await sp.click('#typeSeg button[data-val="Transfer"]'); await sp.fill('#amount','5000');
   check('owner rate change reaches staff (₦30 + 7.5% VAT = ₦32.25, auto-save ₦0)', await until(async()=> (await sp.$eval('#machineTotal', e=>e.textContent)) === '₦32.25', 10000), await sp.textContent('#machineTotal'));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
 
   await op.screenshot({ path: OUT + '/owner.png', fullPage: false });
   await sp.click('#logToggle').catch(()=>{});
@@ -439,12 +445,12 @@ function sideAware(p){
   await np.reload();
   check('...and can sign in again', await until(async()=> (await np.textContent('#whoLabel')) === 'Triumph Ventures · New Person · STAFF', 15000), await np.textContent('#whoLabel'));
   check('owner stayed signed in as owner', (await op.textContent('#whoLabel')) === 'Triumph Ventures · Uweribe · OWNER', await op.textContent('#whoLabel'));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
 
   // ---------- old-ledger recopy ----------
   await op.click('#settingsToggle');
   check('the old-ledger box is hidden when nothing is missing', await until(async()=> /none/.test(await op.$eval('#legacySection', e => e.style.display)), 10000) && !(await op.isVisible('#legacySection')));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
   await admin('transactions/oldtop-2', { id:{stringValue:'oldtop-2'}, loggedBy:{ stringValue:'LDtRV9smFfdcudaBjiWixXyyg9A2' }, deleted:{ booleanValue:false }, date:{ stringValue: tenDaysAgo }, createdAt:{ timestampValue: tenDaysAgo }, provider:{stringValue:'Opay'}, type:{stringValue:'Withdrawal'}, amount:{integerValue:'1000'}, customerFee:{integerValue:'100'}, baseFee:{integerValue:'10'}, providerFee:{integerValue:'10'}, netProfit:{integerValue:'90'} });
   await op.reload(); await until(()=> op.isVisible('#appWrap'), 20000);
   await op.click('#settingsToggle');
@@ -457,7 +463,7 @@ function sideAware(p){
   check("salesperson sees the new business name", await until(async()=> /^Triumph Ventures/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
   await op.fill('#bizNameInput', 'Triumph Ventures'); await op.dispatchEvent('#bizNameInput', 'change');
   await until(async()=> /^Triumph Ventures · /.test(await op.textContent('#whoLabel')));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
 
   // ---------- Withdraw+Transfer: the amount kept counts as the fee charged ----------
   {
@@ -908,7 +914,7 @@ function sideAware(p){
     check('the spreadsheet has the bill and cash columns', /Bills paid,Bill amount,Cash given to customer,Kept as service fee/.test(csvRows[0]), csvRows[0]);
     check('the spreadsheet shows each bill, the total, the cash and the kept fee', csvRows.some(r => /Withdraw\+Bill,.*,DSTV 11000; GOTV 4000,15000,4700,300,/.test(r)), csvRows.find(r => /DSTV 11000; GOTV/.test(r)) || '');
   }
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
 
   // ---------- a wrong phone clock can't backdate an entry ----------
   const Clk = await ctx(b, 'clock'); const kp = Clk.p;
@@ -930,7 +936,7 @@ function sideAware(p){
   check('a badly formed owner username is refused', await until(async()=> /3–30 letters/.test(await op.textContent('#ownerUsernameStatus'))), await op.textContent('#ownerUsernameStatus'));
   await op.fill('#ownerUsernameInput', 'Uweribe'); await op.click('#ownerUsernameBtn');
   check('owner saves a username', await until(async()=> /Saved ✓/.test(await op.textContent('#ownerUsernameStatus'))) && (await op.$eval('#ownerUsernameInput', e=>e.value)) === 'uweribe', await op.textContent('#ownerUsernameStatus'));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
   {
     const OU = await ctx(b, 'owner-username'); const up = OU.p;
     await signIn(up, 'uweribe', 'secret123', 'owner');
@@ -998,7 +1004,7 @@ function sideAware(p){
   check("Ada can't take Triumph's salesperson", await until(async()=> /belongs to another business/.test(await ap.textContent('#addStaffStatus'))), await ap.textContent('#addStaffStatus'));
   check("Ada doesn't see the old-ledger section", !(await ap.isVisible('#legacySection')));
   check("Ada doesn't see the platform admin section", !(await ap.isVisible('#adminSection')));
-  await ap.click('#settingsDoneBtn');
+  await leaveSettings(ap);
 
   // ---------- platform admin ----------
   await op.click('#settingsToggle');
@@ -1088,7 +1094,7 @@ function sideAware(p){
   await ap.click('#settingsBackBtn');
   await op.click('#adminRefreshBtn');
   check('the admin list shows her new business name and phone', await until(async()=> /Ada Stores Ltd[\s\S]*0812 000 1111/.test(await (await adaRow()).textContent())), (await (await adaRow()).textContent()).replace(/\s+/g,' '));
-  await op.click('#settingsDoneBtn');
+  await leaveSettings(op);
   await Ada.c.close();
 
   // ---------- legal pages + copyright ----------

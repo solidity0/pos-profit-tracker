@@ -1403,7 +1403,6 @@
     let box = null;
     Array.from(root.children).forEach(el=>{
       const isOwnSection = el.tagName === 'DIV' && el.firstElementChild && el.firstElementChild.tagName === 'H3';
-      if(el.querySelector && (el.id === 'settingsDoneBtn' || el.querySelector('#settingsDoneBtn'))){ box = null; return; }
       if(isOwnSection){ el.classList.add('settings-section'); box = null; return; }
       if(el.tagName === 'H3'){
         box = document.createElement('div');
@@ -2187,10 +2186,6 @@
     }, 3000);
   }
 
-  $('#settingsDoneBtn').addEventListener('click', ()=>{
-    hideSettingsPanels();
-    closeSide(); // Done with the menu too
-  });
   $('#settingsBackBtn').addEventListener('click', ()=> leaveSettingsFull());
 
   $('#clearLogBtn').addEventListener('click', ()=>{
