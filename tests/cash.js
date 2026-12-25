@@ -251,13 +251,18 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   // ---------- the loan repayment comes off the Night report ----------
-  const loan = async (amount, from) => inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
+  const loan = async (amount, from, name = 'Loan repayment') => inSettings('setCatLoan', async()=>{ await op.fill('#loanName', name); await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
+  await inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', '500'); await op.click('#loanSaveBtn');
+    check('the nightly deduction needs a name', /Give it a name/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'nightly-deduction.png') }); });
   await loan('500', ymd(0));
   check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by ₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by ₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
   check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
-  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /loan repayment of ₦500 is already taken off/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
+  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already taken off/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
+  await loan('500', ymd(0), 'Ajo <b>');
+  check('the owner can call it anything', await until(async()=> /Ajo <b>−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await loan('500', ymd(0));
   await loan('700', ymd(1));
   check('a change from tomorrow leaves tonight alone', await until(async()=> /Loan repayment−₦500/.test(await text(op, '#countResult'))) && !/₦700/.test(await text(op, '#countResult')), await text(op, '#countResult'));
   await loan('0', ymd(0));
