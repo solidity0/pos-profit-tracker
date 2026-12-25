@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=84d17a84" />
+<link rel="stylesheet" href="app.css?v=57f2e1f0" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -607,6 +607,32 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
 
+      <section class="perf-section settings-cat" id="setCatLoan">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Deductions<span class="settings-cat-desc">Money that leaves your account every day</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatLoanBody" hidden>
+        <h3>Deductions</h3>
+        <div class="hint">For money that leaves your account every day, such as a loan repayment or savings. Ledger deducts it from the daily report you choose, so the shop doesn't look short. Your net profit doesn't change. Your team sees the name and amount on the report, but only you can change them.</div>
+        <div class="field"><label>Name</label><input type="text" id="loanName" maxlength="40" autocomplete="off" placeholder="e.g. Loan repayment" /></div>
+        <div class="field"><label>Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="loanAmount" placeholder="0" /></div>
+        <div class="field"><label id="loanPartLabel">Deducted from</label>
+          <div class="provider-filter count-tabs" id="loanPart" role="group" aria-labelledby="loanPartLabel">
+            <button type="button" data-val="opening">Morning</button>
+            <button type="button" data-val="afternoon">Afternoon</button>
+            <button type="button" data-val="evening">Evening</button>
+            <button type="button" data-val="closing" class="active">Night</button>
+          </div>
+        </div>
+        <div class="hint">Choose the first report you save after the money leaves. For example, if it leaves at 8 pm, choose Night.</div>
+        <div class="row2 loan-dates">
+          <div class="field"><label>Starts on</label><input type="date" id="loanFrom" /></div>
+          <div class="field"><label>Ends on (optional)</label><input type="date" id="loanTo" /></div>
+        </div>
+        <div class="hint">Leave the end date empty to keep it going. If the amount changes later, set the start date to the first day of the new amount. Earlier days stay as they were.</div>
+        <div class="status" id="loanStatus" role="status"></div>
+        <button class="pdfbtn" id="loanSaveBtn" type="button" style="margin-top:8px;">Save</button>
+       </div>
+      </section>
+
       <section class="perf-section settings-cat" id="setCatRates">
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatRatesBody"><span class="perf-section-title">Provider rates & charges<span class="settings-cat-desc">What Moniepoint and OPay deduct: fees, VAT, stamp duty, bills, betting</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatRatesBody" hidden>
@@ -812,6 +838,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=f3ed1bf2"></script>
+<script src="app.js?v=b222672b"></script>
 </body>
 </html>
