@@ -589,7 +589,7 @@
   @media (max-width: 420px){ .loan-dates .field input[type="date"]{ font-size: 13.5px; } }
   @media (max-width: 420px) and (pointer: coarse){ .loan-dates{ grid-template-columns: minmax(0, 1fr); } .loan-dates .field input[type="date"]{ font-size: 16px; } }
   #loanPart{ margin: 0; }
-  #setCatLoan .hint.centered{ text-align: center; }
+  .settings .hint.centered{ text-align: center; }
   #loanDesc.ok{ color: var(--profit); font-weight: 600; }
   .count-line.minus span{ color: #D6C68C; }
   [data-theme="day"] .count-line.minus span{ color: #857032; }
@@ -603,18 +603,29 @@
   .count-lock{ margin-top: 8px; text-align: center; }
   .past-report{ cursor: pointer; }
   #countPart{ scroll-margin-top: 90px; }
-  .late-ask-choice{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .late-ask-choice button{ padding: 11px 8px; border-radius: 12px; border: 1.5px solid var(--theme); background: var(--surface-2); color: var(--text); font: 600 13px 'Inter', sans-serif; cursor: pointer; }
-  .late-ask-choice button.active{ border-color: #000000; background: #000000; color: #ffffff; }
-  [data-theme="night"] .late-ask-choice button.active{ border-color: #ffffff; background: #ffffff; color: #000000; }
-  .late-note{ text-align: center; }
-  .late-all{ display: block; margin: 8px auto 0; padding: 9px 14px; border-radius: 10px; border: 1.5px solid var(--theme); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
-  .late-title{ text-align: center; font-weight: 700; font-size: 13px; }
-  .late-list{ max-height: 320px; overflow-y: auto; margin-top: 10px; }
-  .late-list label{ display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: 13px; font-weight: 500; text-align: left; text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
-  .late-list input{ width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--theme); }
-  .late-list span{ flex: 1; min-width: 0; }
-  .late-list small{ display: block; font-size: 11px; color: var(--muted); }
+  /* Logged after the report: a quiet line under its profit. */
+  .count-line.later{ width: 100%; margin: 0; padding: 0 0 8px 12px; border: 0; background: none; font: 500 12px 'Inter', sans-serif; color: var(--muted-strong); text-align: left; }
+  .count-line.later span{ position: relative; }
+  .count-line.later span::before{ content: ''; position: absolute; left: -12px; top: -3px; width: 7px; height: 11px; border-left: 1.5px solid var(--line-soft); border-bottom: 1.5px solid var(--line-soft); border-bottom-left-radius: 4px; }
+  .count-line.later strong{ font-weight: 600; color: var(--muted-strong); }
+  button.count-line.later{ cursor: pointer; }
+  button.count-line.later span, button.count-line.later strong{ color: var(--theme-soft); }
+  /* Settings: the day's transactions under the report each one counts in. */
+  .move-list{ max-height: min(42vh, 440px); overflow-y: auto; overscroll-behavior: contain; margin-top: 12px; border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); }
+  .move-list label{ display: flex; align-items: center; gap: 11px; margin: 0; padding: 10px 12px; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; text-align: left; color: var(--text); cursor: pointer; }
+  .move-list label + label{ border-top: 1px solid var(--line); }
+  .move-list label:not(.move-head):has(input:checked){ background: var(--theme-tint); }
+  .move-list input{ width: 19px; height: 19px; margin: 0; flex: none; accent-color: var(--theme); }
+  .move-list span{ flex: 1; min-width: 0; }
+  .move-list strong{ font-weight: 600; font-variant-numeric: tabular-nums; }
+  .move-list small{ display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .move-list .move-head{ position: sticky; top: 0; z-index: 1; background: var(--surface-3); border-bottom: 1px solid var(--line-soft); font-family: 'Space Grotesk', sans-serif; font-weight: 700; }
+  .move-group + .move-group .move-head{ border-top: 1px solid var(--line-soft); }
+  .move-head strong{ font-size: 12px; color: var(--muted-strong); }
+  .move-empty{ padding: 26px 12px; text-align: center; font-size: 12.5px; color: var(--muted); }
+  #movePart button:disabled{ border-color: var(--line-soft); cursor: default; }
+  #movePart small[class^="count-"]{ opacity: 1; font-weight: 600; }
+  #movePartLabel{ text-align: center; }
   .handover-title{ margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line-soft); text-align: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
   .count-verdict{ text-align: center; font: 700 18px 'Space Grotesk', sans-serif; padding: 8px 0 4px; }
   .count-verdict.ok, .count-ok{ color: var(--profit) !important; }
