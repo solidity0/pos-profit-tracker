@@ -1403,7 +1403,6 @@
     let box = null;
     Array.from(root.children).forEach(el=>{
       const isOwnSection = el.tagName === 'DIV' && el.firstElementChild && el.firstElementChild.tagName === 'H3';
-      if(el.querySelector && (el.id === 'settingsDoneBtn' || el.querySelector('#settingsDoneBtn'))){ box = null; return; }
       if(isOwnSection){ el.classList.add('settings-section'); box = null; return; }
       if(el.tagName === 'H3'){
         box = document.createElement('div');
@@ -2187,10 +2186,6 @@
     }, 3000);
   }
 
-  $('#settingsDoneBtn').addEventListener('click', ()=>{
-    hideSettingsPanels();
-    closeSide(); // Done with the menu too
-  });
   $('#settingsBackBtn').addEventListener('click', ()=> leaveSettingsFull());
 
   $('#clearLogBtn').addEventListener('click', ()=>{
@@ -4566,7 +4561,7 @@
       return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
-        + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
+        + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
         + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
           : `<div class="hint count-lock">${lockedText()}</div>`);
     };

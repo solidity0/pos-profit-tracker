@@ -38,11 +38,17 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const text = (p, sel) => p.textContent(sel);
   const twice = async (p, sel) => { await p.click(sel); await wait(450); await p.click(sel); };
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
+  // Back leads to the menu; close that too, to be on the home page again.
+  const leaveSettings = async p =>{
+    await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+    if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
+    await until(async()=> !(await p.isVisible('#sideDrawer')));
+  };
   // Settings live in the side menu.
   const inSettings = async (cat, fn) => {
     await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
     if(!(await op.isVisible(`#${cat}Body`))) await op.click(`#${cat} .perf-section-toggle`);
-    await fn(); await op.click('#settingsDoneBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+    await fn(); await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   };
 
   // ---------- other terminals ----------
@@ -259,10 +265,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
   await sp.evaluate(()=>{ document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); }); }); await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'deduction-dark.png') }); await sp.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
+  const byline = p => p.evaluate(()=> getComputedStyle(document.querySelector('#countResult .logged-by')).textAlign);
+  check('Logged by is centred on a phone, not on a computer', await byline(op) === 'center' && await byline(sp) !== 'center', await byline(op) + ' ' + await byline(sp));
   check('over is green, and the deduction has its own colour', await sp.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); return c('#countResult .count-verdict') === green && c('#countResult .count-line.minus span') === 'rgb(133, 112, 50)'; }));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
   check('saving closes Deductions, with what is set under its title', !(await op.isVisible('#setCatLoanBody')) && /Loan repayment/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
   const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); return [p.right - b.right, b.left - t.right, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2)].map(Math.round); });
+  check('there is no Done button: Back is the one way out', !(await op.$('#settingsDoneBtn')));
   check('Back is on the right, with the title in the middle', bar[0] === 0 && bar[1] >= 0 && bar[2] <= 1 && bar[3] <= 1, bar.join());
   await op.screenshot({ path: path.join(OUT, 'settings-phone.png'), fullPage: true });
   await op.click('#setCatLoan .perf-section-toggle');
@@ -271,7 +280,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.fill('#loanAmount', '501'); const changed = await canSave(); await op.fill('#loanAmount', '500');
   check('...only once something is changed', changed && !(await canSave()));
   await op.fill('#loanName', 'Loan'); check('...such as the name', await canSave()); await op.fill('#loanName', 'Loan repayment');
-  await op.click('#settingsDoneBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+  await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already deducted/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
   await loan('500', ymd(0), 'Ajo <b>');
