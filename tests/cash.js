@@ -483,6 +483,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-note.png') });
   await op.click('#lateMoveBtn');
   check('its button opens the right place in Settings', await until(()=> op.isVisible('#moveList')) && await until(async()=> /Not in a report yet4 · ₦800Withdrawal ₦20,000Helper · \d{1,2}:\d{2} [ap]m₦200[\s\S]*Morning\d+ · /.test(await text(op, '#moveList'))), await text(op, '#moveList'));
+  const ids4 = await op.$$eval('.move-group[data-group="none"] input[data-id]', e => e.map(x => parseInt(x.dataset.id, 10)));
+  check('the latest logged is at the top', ids4.length === 4 && ids4.every((t, i) => !i || t < ids4[i - 1]), ids4.join());
   check('nothing can be moved until something is ticked', !(await op.isEnabled('#movePart button')) && /Tick transactions to move them/.test(await text(op, '#movePartLabel')) && /Afternoon\s*None\s*Over \+₦400/.test(await text(op, '#movePart')));
   check('on a phone the list and the four reports fit on one screen', await op.evaluate(()=> document.getElementById('movePart').getBoundingClientRect().bottom <= innerHeight && document.getElementById('moveList').getBoundingClientRect().top >= 0), await op.evaluate(()=> document.getElementById('movePart').getBoundingClientRect().bottom + ' of ' + innerHeight));
   await op.screenshot({ path: path.join(OUT, 'moves-screen.png') });
