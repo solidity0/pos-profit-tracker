@@ -4566,7 +4566,7 @@
       return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total')
-        + `<div class="owed-meta">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
+        + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
         + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
           : `<div class="hint count-lock">${lockedText()}</div>`);
     };
