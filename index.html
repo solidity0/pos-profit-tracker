@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=57f2e1f0" />
+<link rel="stylesheet" href="app.css?v=03319fba" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -529,7 +529,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <div class="card owner-only" id="settingsCard">
     <div class="calc-topbar settings-topbar">
       <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Back to the home page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
-      <span class="calc-topbar-title">Settings &amp; rate table</span>
+      <span class="calc-topbar-title">Settings</span>
       <span></span>
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -538,21 +538,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
       <div class="settings-content settings scroll-panel" id="settingsContent" style="display:none;">
 
-      <section class="perf-section settings-cat" id="setCatAdmin" style="display:none;">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatAdminBody"><span class="perf-section-title">Master admin<span class="settings-cat-desc">Approve sign-ups, remove access, suspend</span></span><span class="perf-caret">▶</span></button>
-       <div class="perf-section-body settings-cat-body" id="setCatAdminBody" hidden>
-        <div id="adminSection" style="display:none;">
-          <h3>Master admin · all businesses</h3>
-          <div class="hint">Only you see this. New business owners can't use Ledger until you approve them; those waiting show first. Approve or decline each sign-up (a declined one can still be approved later). For an approved business that misuses the app: Remove access shuts its owner and staff out for 3 months (their email and phone can't sign up again until then; after that they can apply again), and Suspend shuts them out for good (their email and phone can never sign up again). Restore lets them back in. You see who signed up, not their transactions.</div>
-          <button class="pdfbtn" id="adminRefreshBtn" type="button">Load businesses</button>
-          <div class="status" id="adminStatus"></div>
-          <div id="adminList"></div>
-        </div>
-       </div>
-      </section>
-
       <section class="perf-section settings-cat" id="setCatBusiness">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBusinessBody"><span class="perf-section-title">My business<span class="settings-cat-desc">Business name, your phone, email and username</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBusinessBody"><span class="perf-section-title">My business<span class="settings-cat-desc">Business name, phone number, email and username</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatBusinessBody" hidden>
         <h3>Business</h3>
         <div class="field"><label>Business name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
@@ -571,7 +558,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </section>
 
       <section class="perf-section settings-cat" id="setCatTeam">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTeamBody"><span class="perf-section-title">Team<span class="settings-cat-desc">Who can sign in, and adding staff</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTeamBody"><span class="perf-section-title">Team<span class="settings-cat-desc">Add staff and choose who can sign in</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatTeamBody" hidden>
         <h3>Team</h3>
         <div class="hint">Everyone who can sign in to this ledger. Names show next to each transaction. Removing someone blocks them straight away; their past entries keep their name. After removing someone you can delete them permanently, which takes them off this list for good.</div>
@@ -608,7 +595,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </section>
 
       <section class="perf-section settings-cat" id="setCatLoan">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Deductions<span class="settings-cat-desc">Money that leaves your account every day</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Deductions<span class="settings-cat-desc" id="loanDesc" role="status">Money that leaves your account every day</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatLoanBody" hidden>
         <h3>Deductions</h3>
         <div class="hint">For money that leaves your account every day, such as a loan repayment or savings. Ledger deducts it from the daily report you choose, so the shop doesn't look short. Your net profit doesn't change. Your team sees the name and amount on the report, but only you can change them.</div>
@@ -622,12 +609,12 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <button type="button" data-val="closing" class="active">Night</button>
           </div>
         </div>
-        <div class="hint">Choose the first report you save after the money leaves. For example, if it leaves at 8 pm, choose Night.</div>
+        <div class="hint centered">Choose the first report you save after the money leaves. For example, if it leaves at 8 pm, choose Night.</div>
         <div class="row2 loan-dates">
           <div class="field"><label>Starts on</label><input type="date" id="loanFrom" /></div>
           <div class="field"><label>Ends on (optional)</label><input type="date" id="loanTo" /></div>
         </div>
-        <div class="hint">Leave the end date empty to keep it going. If the amount changes later, set the start date to the first day of the new amount. Earlier days stay as they were.</div>
+        <div class="hint centered">Leave the end date empty to keep it going. If the amount changes later, set the start date to the first day of the new amount. Earlier days stay as they were.</div>
         <div class="status" id="loanStatus" role="status"></div>
         <button class="pdfbtn" id="loanSaveBtn" type="button" style="margin-top:8px;">Save</button>
        </div>
@@ -718,7 +705,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </section>
 
       <section class="perf-section settings-cat" id="setCatBackup">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBackupBody"><span class="perf-section-title">Backup & old records<span class="settings-cat-desc">Download everything, and records from older versions</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBackupBody"><span class="perf-section-title">Backup & old records<span class="settings-cat-desc">Download all your records and copy over old ones</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatBackupBody" hidden>
         <h3>Backup</h3>
         <div class="hint">Downloads every transaction this business has ever logged — everyone's, including deleted ones (marked) — as a spreadsheet that opens in Excel or Google Sheets. Keep a copy somewhere safe, e.g. once a week.</div>
@@ -740,6 +727,19 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <button class="pdfbtn" id="importIgnoreBtn" type="button" style="margin-top:0;">Ignore</button>
           </div>
           <div class="status" id="importStatus"></div>
+        </div>
+       </div>
+      </section>
+
+      <section class="perf-section settings-cat" id="setCatAdmin" style="display:none;">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatAdminBody"><span class="perf-section-title">Master admin<span class="settings-cat-desc">Approve sign-ups, remove access or suspend a business</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatAdminBody" hidden>
+        <div id="adminSection" style="display:none;">
+          <h3>Master admin · all businesses</h3>
+          <div class="hint">Only you see this. New business owners can't use Ledger until you approve them; those waiting show first. Approve or decline each sign-up (a declined one can still be approved later). For an approved business that misuses the app: Remove access shuts its owner and staff out for 3 months (their email and phone can't sign up again until then; after that they can apply again), and Suspend shuts them out for good (their email and phone can never sign up again). Restore lets them back in. You see who signed up, not their transactions.</div>
+          <button class="pdfbtn" id="adminRefreshBtn" type="button">Load businesses</button>
+          <div class="status" id="adminStatus"></div>
+          <div id="adminList"></div>
         </div>
        </div>
       </section>
@@ -838,6 +838,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=b222672b"></script>
+<script src="app.js?v=57686f3f"></script>
 </body>
 </html>

@@ -251,13 +251,27 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   // ---------- the loan repayment comes off the Night report ----------
-  const loan = async (amount, from, name = 'Loan repayment', to = '') => inSettings('setCatLoan', async()=>{ await op.fill('#loanName', name); await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.fill('#loanTo', to); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
+  const loan = async (amount, from, name = 'Loan repayment', to = '') => inSettings('setCatLoan', async()=>{ await op.fill('#loanName', name); await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.fill('#loanTo', to); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanDesc'))); });
   await inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', '500'); await op.click('#loanSaveBtn');
     check('the deduction needs a name', /Enter a name/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
   await loan('500', ymd(0));
-  check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by ₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by ₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
+  check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by \+₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by \+₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
   check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
+  await sp.evaluate(()=>{ document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); }); }); await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'deduction-dark.png') }); await sp.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
+  check('over is green, and the deduction has its own colour', await sp.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); return c('#countResult .count-verdict') === green && c('#countResult .count-line.minus span') === 'rgb(133, 112, 50)'; }));
+  await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
+  check('saving closes Deductions, with what is set under its title', !(await op.isVisible('#setCatLoanBody')) && /Loan repayment/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
+  const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); return [p.right - b.right, b.left - t.right, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2)].map(Math.round); });
+  check('Back is on the right, with the title in the middle', bar[0] === 0 && bar[1] >= 0 && bar[2] <= 1 && bar[3] <= 1, bar.join());
+  await op.screenshot({ path: path.join(OUT, 'settings-phone.png'), fullPage: true });
+  await op.click('#setCatLoan .perf-section-toggle');
+  const canSave = () => op.isEnabled('#loanSaveBtn');
+  check('the same thing cannot be saved twice', !(await canSave()));
+  await op.fill('#loanAmount', '501'); const changed = await canSave(); await op.fill('#loanAmount', '500');
+  check('...only once something is changed', changed && !(await canSave()));
+  await op.fill('#loanName', 'Loan'); check('...such as the name', await canSave()); await op.fill('#loanName', 'Loan repayment');
+  await op.click('#settingsDoneBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already deducted/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
   await loan('500', ymd(0), 'Ajo <b>');
@@ -396,7 +410,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...or can go back', !!(await sp.$('#handoverBtn')) && /Edit Afternoon report/.test(await text(sp, '#countResult')));
   await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 550 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   await op.click('#countPart button[data-val="afternoon"]');
-  check('the owner sees both counts and the difference', await until(async()=> /Logged by Boss[\s\S]*Handover₦500 more than handed overAfternoon total \(Boss\)₦93,850Helper opened with₦94,350[\s\S]*Cash at hand₦550\+₦500[\s\S]*Taken over by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
+  check('the owner sees both counts and the difference', await until(async()=> /Logged by Boss[\s\S]*Handover\+₦500 more than handed overAfternoon total \(Boss\)₦93,850Helper opened with₦94,350[\s\S]*Cash at hand₦550\+₦500[\s\S]*Taken over by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'handover-phone.png') });
   check('a handover is not offered twice', !(await sp.$('#handoverBtn')) && !(await op.$('#handoverBtn')));
   await sp.click('#countPart button[data-val="evening"]'); await fillCount(sp, { 'cash:0': 450 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
@@ -404,7 +418,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('Past reports say who logged and who took over', await until(async()=> /AfternoonLogged by Boss[\s\S]*Afternoon handoverTaken over by Helper[\s\S]*EveningLogged by Helper/.test(await text(op, '#countHistory'))), await text(op, '#countHistory'));
   await op.evaluate(()=>{ document.querySelector('#countHistoryWrap').open = true; }); await op.locator('#countHistoryWrap').screenshot({ path: path.join(OUT, 'past-reports.png') });
   await op.click('#sideMenuBtn'); await op.click('#activityToggle');
-  check('Activity says who took over', await until(async()=> /Helper took over ?Afternoon handover · [^|]*₦94,350 · ₦500 more than handed over/.test(await acts())), await acts());
+  check('Activity says who took over', await until(async()=> /Helper took over ?Afternoon handover · [^|]*₦94,350 · \+₦500 more than handed over/.test(await acts())), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   // Overnight: the Morning is the handover when someone else saved the last report.
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });

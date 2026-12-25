@@ -4189,27 +4189,50 @@
   let loanPart = 'closing';
   const showLoanPart = () => $('#loanPart').querySelectorAll('button').forEach(b =>{ const on = b.dataset.val === loanPart; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
   let loanDraft = false; // typed but not saved yet
+  const loanTyped = () => ({ from: $('#loanFrom').value, to: $('#loanTo').value || null, amount: money2(numVal('#loanAmount') || 0), name: $('#loanName').value.trim(), part: loanPart });
+  // Save works only when something differs from what's saved, so the same thing is never saved twice.
+  function showLoanSave(){
+    const last = (settings.loanRepayments || []).slice(-1)[0], now = loanTyped();
+    const same = last ? now.from === last.from && now.to === (last.to || null) && now.amount === last.amount && now.name === last.name && now.part === (last.part || 'closing') : !now.amount && !now.name;
+    $('#loanSaveBtn').disabled = same;
+    $('#loanSaveBtn').textContent = same && last ? 'Saved' : 'Save';
+  }
+  // What's set now shows under the title, so it can be read with the section closed.
+  let loanDescTimer = null;
+  function showLoanDesc(){
+    const last = (settings.loanRepayments || []).slice(-1)[0];
+    $('#loanDesc').classList.remove('ok');
+    $('#loanDesc').textContent = last && last.amount ? `${last.name} · ${fmt(last.amount)} every day · ${PART_NAMES[last.part || 'closing']}` : 'Money that leaves your account every day';
+  }
   function renderLoanEditor(){
-    if(loanDraft) return;
+    if(!$('#loanDesc').classList.contains('ok')) showLoanDesc();
+    if(loanDraft) return showLoanSave();
     const last = (settings.loanRepayments || []).slice(-1)[0];
     $('#loanName').value = last ? last.name : '';
     $('#loanAmount').value = last && last.amount ? last.amount.toLocaleString('en-US') : '';
     $('#loanFrom').value = last ? last.from : dayKey(new Date());
     $('#loanTo').value = (last && last.to) || '';
-    loanPart = (last && last.part) || 'closing'; showLoanPart();
+    loanPart = (last && last.part) || 'closing'; showLoanPart(); showLoanSave();
   }
   attachCommaFormatting($('#loanAmount'));
-  ['#loanName', '#loanAmount', '#loanFrom', '#loanTo'].forEach(sel => $(sel).addEventListener('input', ()=>{ loanDraft = true; }));
-  $('#loanPart').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b){ loanPart = b.dataset.val; loanDraft = true; showLoanPart(); } });
+  ['#loanName', '#loanAmount', '#loanFrom', '#loanTo'].forEach(sel => $(sel).addEventListener('input', ()=>{ loanDraft = true; showLoanSave(); }));
+  $('#loanPart').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b){ loanPart = b.dataset.val; loanDraft = true; showLoanPart(); showLoanSave(); } });
   $('#loanSaveBtn').addEventListener('click', ()=>{
-    const amount = money2(numVal('#loanAmount') || 0), from = $('#loanFrom').value, name = $('#loanName').value.trim(), to = $('#loanTo').value || null;
+    const { from, to, amount, name, part } = loanTyped();
     if(amount && !name) return cashStatus('#loanStatus', 'Enter a name, e.g. Loan repayment.', 'error');
     if(!from) return cashStatus('#loanStatus', 'Choose the date it starts on.', 'error');
     if(to && to < from) return cashStatus('#loanStatus', "The end date can't be before the start date.", 'error');
-    settings.loanRepayments = (settings.loanRepayments || []).filter(l => l.from < from).concat({ from, to, amount, name, part: loanPart });
+    settings.loanRepayments = (settings.loanRepayments || []).filter(l => l.from < from).concat({ from, to, amount, name, part });
     loanDraft = false;
     saveSettings(); renderLoanEditor(); renderCount();
-    cashStatus('#loanStatus', amount ? `${name} saved ✓ ${fmt(amount)} every day from ${dayText(from)}${to ? ` to ${dayText(to)}` : ''}.` : `Saved ✓ Nothing is deducted from ${dayText(from)}.`, 'deepgreen');
+    // Done: close the section, with what was saved shown under its title.
+    cashStatus('#loanStatus', '');
+    $('#loanDesc').textContent = amount ? `${name} saved ✓ ${fmt(amount)} every day from ${dayText(from)}${to ? ` to ${dayText(to)}` : ''}.` : `Saved ✓ Nothing is deducted from ${dayText(from)}.`;
+    $('#loanDesc').classList.add('ok');
+    clearTimeout(loanDescTimer); loanDescTimer = setTimeout(showLoanDesc, 5000);
+    const toggle = $('#setCatLoan .perf-section-toggle');
+    if(!$('#setCatLoanBody').hidden) toggle.click();
+    toggle.scrollIntoView({ block: 'nearest' });
   });
 
   // --- Daily Reports
@@ -4465,7 +4488,7 @@
   }
   function countVerdict(diff){
     return Math.abs(diff) < 1 ? { cls: 'ok', text: 'Balanced ✓' }
-      : diff < 0 ? { cls: 'short', text: `Short by ${fmt(-diff)}` } : { cls: 'over', text: `Over by ${fmt(diff)}` };
+      : diff < 0 ? { cls: 'short', text: `Short by ${fmt(-diff)}` } : { cls: 'over', text: `Over by +${fmt(diff)}` };
   }
   // Someone else saved the latest report: offer to take over from them.
   function renderHandover(day, c){
@@ -4488,7 +4511,7 @@
   }
   function handVerdict(diff){
     if(Math.abs(diff) < 0.01) return { cls: 'ok', text: 'Matches the handover ✓' };
-    return diff > 0 ? { cls: 'over', text: `${fmt(diff)} more than handed over` } : { cls: 'short', text: `${fmt(-diff)} less than handed over` };
+    return diff > 0 ? { cls: 'over', text: `+${fmt(diff)} more than handed over` } : { cls: 'short', text: `${fmt(-diff)} less than handed over` };
   }
   // How a saved report came out, or null if there was nothing to compare it with.
   function verdictOf(day, part){
