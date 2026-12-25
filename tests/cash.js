@@ -250,6 +250,18 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-phone.png') }); await sp.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-pc.png') });
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  // ---------- the loan repayment comes off the Night report ----------
+  const loan = async (amount, from) => inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
+  await loan('500', ymd(0));
+  check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by ₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by ₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
+  check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
+  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /loan repayment of ₦500 is already taken off/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
+  await sp.click('#countPart button[data-val="closing"]');
+  await loan('700', ymd(1));
+  check('a change from tomorrow leaves tonight alone', await until(async()=> /Loan repayment−₦500/.test(await text(op, '#countResult'))) && !/₦700/.test(await text(op, '#countResult')), await text(op, '#countResult'));
+  await loan('0', ymd(0));
+  check('set to 0 it is gone', await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && !/Loan/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   await owe(sp, 'Bisi', '4000', ymd(0));
   check('a customer added by staff shows for the owner by itself', await until(async()=> /Bisi₦4,000[\s\S]*Added by Helper\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m/.test(await text(op, '#pendingList'))), await text(op, '#pendingList'));
   await sp.click('.owed-item:has-text("Bisi") .owed-some'); await sp.fill('#pendingPartAmount', '1500'); await sp.click('.owed-save');
@@ -392,6 +404,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...while the owner can still change it', await until(async()=> /4,321/.test(await text(op, '#countResult')) && !!(await op.$('#countEditBtn'))), await text(op, '#countResult'));
   await seedMorning(Date.now() - 121 * 60000);
   check('after 2 hours it locks for the owner too', await until(async()=> !(await op.$('#countEditBtn')) && /Locked\. You can edit a report for 2 hours/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  // No Night saved: the next Morning's handover takes off that night's repayment instead.
+  await loan('100', ymd(-1));
+  await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '900' }, by: str(STAFF), atMs: { integerValue: String(Date.now()) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} },
+    from: { mapValue: { fields: { day: str(ymd(-1)), part: str('evening'), by: str(OWNER), total: { integerValue: '1000' }, profit: { integerValue: '0' } } } } } } } });
+  check('with no Night saved, the next Morning takes off the repayment', await until(async()=> /Matches the handover[\s\S]*Loan repayment−₦100Should have₦900/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------

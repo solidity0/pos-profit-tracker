@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=84d17a84" />
+<link rel="stylesheet" href="app.css?v=5dcf4470" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -607,6 +607,21 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
 
+      <section class="perf-section settings-cat" id="setCatLoan">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Loan repayment<span class="settings-cat-desc">Taken off the Night report by itself</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatLoanBody" hidden>
+        <h3>Loan repayment</h3>
+        <div class="hint">The total that leaves your account every night. The Night report takes it off what the shop should have, so it isn't shown as short. Your net profit stays the same. Your team sees the amount on the Night report, but only you can change it here.</div>
+        <div class="row2">
+          <div class="field"><label>Amount every night (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="loanAmount" placeholder="0" /></div>
+          <div class="field"><label>Starting from</label><input type="date" id="loanFrom" /></div>
+        </div>
+        <div class="hint">Nights before this date keep the amount they had. Set the amount to 0 to stop.</div>
+        <div class="status" id="loanStatus" role="status"></div>
+        <button class="pdfbtn" id="loanSaveBtn" type="button" style="margin-top:8px;">Save loan repayment</button>
+       </div>
+      </section>
+
       <section class="perf-section settings-cat" id="setCatRates">
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatRatesBody"><span class="perf-section-title">Provider rates & charges<span class="settings-cat-desc">What Moniepoint and OPay deduct: fees, VAT, stamp duty, bills, betting</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatRatesBody" hidden>
@@ -812,6 +827,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=f3ed1bf2"></script>
+<script src="app.js?v=1030bef5"></script>
 </body>
 </html>

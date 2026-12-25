@@ -66,6 +66,7 @@
     customerFees: { 100:50, 500:50, 1000:100, 2000:100, 5000:150, 10000:200, 15000:250, 20000:300 },
     customerFeeAboveRate: 100,
     terminals: [], // terminals besides Moniepoint and OPay, for Daily Reports only: [{ id, name }]
+    loanRepayments: [], // what leaves the account every night, for the Night report: [{ from: day, amount }], oldest first
     customerFeesCombo: { r1:'100', r2:'200', r3:'300', r4:'500', r5:'700 – 1,000', r6:'1,500 – 3,000' },
     safetyTips: [
       'Never share your PIN, OTP, or login password with anyone — not even someone claiming to be from Moniepoint/OPay support.',
@@ -901,6 +902,7 @@
     renderSafetyTipsEditor();
     renderSafetyTipsDisplay();
     renderTerminalsEditor();
+    renderLoanEditor();
     renderCount();
   }
 
@@ -935,6 +937,8 @@
     const old = was.terminals || [], cur = now.terminals || [];
     cur.forEach(t =>{ const o = old.find(x => x.id === t.id); if(!o) out.push(`Terminal ${t.name} added`); else if(o.name !== t.name) out.push(`Terminal ${o.name} renamed ${t.name}`); });
     old.forEach(t =>{ if(!cur.some(x => x.id === t.id)) out.push(`Terminal ${t.name} removed`); });
+    const loanWas = was.loanRepayments || [], loanNow = now.loanRepayments || [], lastLoan = l => l[l.length - 1] || { amount: 0 };
+    if(JSON.stringify(loanWas) !== JSON.stringify(loanNow)) out.push(`Loan repayment: ${fmt(lastLoan(loanWas).amount)} → ${fmt(lastLoan(loanNow).amount)} a night${lastLoan(loanNow).from ? ' from ' + dayText(lastLoan(loanNow).from) : ''}`);
     if(JSON.stringify(was.safetyTips) !== JSON.stringify(now.safetyTips)) out.push('Safety tips changed');
     return out;
   }
@@ -3565,7 +3569,7 @@
   }
 
   function startSettingsListener(){
-    settingsListenerRun++; settingsSaving = 0; settingsNoted = null; terminalDrafts = {};
+    settingsListenerRun++; settingsSaving = 0; settingsNoted = null; terminalDrafts = {}; loanDraft = false;
     settingsUnsub = fb.onSnapshot(bdoc('settings', 'shop'), (snap)=>{
       if(snap.metadata.hasPendingWrites || settingsSaving > 0) return; // our own edit echoing back
       if(!snap.exists()){
@@ -4157,6 +4161,35 @@
     boxes[boxes.length - 1].focus();
   });
 
+  // --- Loan repayment (Settings): one amount for every night. A change counts from the day chosen,
+  // so nights before it keep the amount they had.
+  const loanOn = day => ((settings.loanRepayments || []).filter(l => l.from <= day).pop() || { amount: 0 }).amount;
+  // The nights between an earlier day's report and a morning. Its Night, if saved, has its own already.
+  function loanBetween(from, day){
+    let sum = 0;
+    for(const d = new Date(from.day + 'T12:00:00'); toDateInputValue(d) < day; d.setDate(d.getDate() + 1)){
+      if(toDateInputValue(d) !== from.day || reportOf(from.part) !== 'closing') sum += loanOn(toDateInputValue(d));
+    }
+    return money2(sum);
+  }
+  let loanDraft = false; // typed but not saved yet
+  function renderLoanEditor(){
+    if(loanDraft) return;
+    const last = (settings.loanRepayments || []).slice(-1)[0];
+    $('#loanAmount').value = last && last.amount ? last.amount.toLocaleString('en-US') : '';
+    $('#loanFrom').value = last ? last.from : dayKey(new Date());
+  }
+  attachCommaFormatting($('#loanAmount'));
+  ['#loanAmount', '#loanFrom'].forEach(sel => $(sel).addEventListener('input', ()=>{ loanDraft = true; }));
+  $('#loanSaveBtn').addEventListener('click', ()=>{
+    const amount = money2(numVal('#loanAmount') || 0), from = $('#loanFrom').value;
+    if(!from) return cashStatus('#loanStatus', 'Choose the first night.', 'error');
+    settings.loanRepayments = (settings.loanRepayments || []).filter(l => l.from < from).concat({ from, amount });
+    loanDraft = false;
+    saveSettings(); renderLoanEditor(); renderCount();
+    cashStatus('#loanStatus', amount ? `${fmt(amount)} a night from ${dayText(from)} saved ✓` : `No loan repayment from ${dayText(from)} ✓`, 'deepgreen');
+  });
+
   // --- Daily Reports
   // The terminals to count: the two built in, the ones in Settings, and any in a saved count
   // that have since been removed from Settings.
@@ -4311,7 +4344,7 @@
     const prev = lastReportBefore(day), before = partBefore(c, countPart), after = partAfter(c, countPart), name = PART_NAMES[countPart];
     const handed = countPart === 'opening' && !saved ? handedFrom(day) : null;
     renderHandover(day, c);
-    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before]);
+    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before, countPart === 'closing' ? loanOn(day) : 0]);
     if(key !== countFormKey){
       const kept = {};
       const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
@@ -4331,7 +4364,7 @@
       $('#countFields').innerHTML = `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>
         <div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
         <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`
-        + (before && !isHandover(countPart) ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
+        + (before && !isHandover(countPart) ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).${countPart === 'closing' && loanOn(day) ? ` The loan repayment of ${fmt(loanOn(day))} is already taken off, so don't add it here.` : ''}</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
       // The ✕ is hidden while only one box is left.
@@ -4438,7 +4471,7 @@
   function verdictOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
     if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
-    return from ? handVerdict(money2(r.total - from.total - from.profit)) : null;
+    return from ? handVerdict(money2(r.total - from.total - from.profit + loanBetween(from, day))) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -4449,8 +4482,9 @@
     if(!base) return { base, pending, total, diff: null };
     const start = money2(balances(c[base]) + basePendingOf(x));
     const profit = money2(x.profit - (x.baseProfit || x.openingProfit || 0));
-    const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0));
-    return { base, pending, total, start, profit, expected, diff: money2(total - expected) };
+    const loan = part === 'closing' ? loanOn(day) : 0;
+    const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan);
+    return { base, pending, total, start, profit, loan, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
     const root = $('#countResult');
@@ -4460,19 +4494,20 @@
     const cashLine = c => `<div class="owed-meta">${cashPartsOf(c).map(fmt).join(' + ')}</div>`;
     const line = (label, value, cls) => `<div class="count-line${cls ? ' ' + cls : ''}"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`;
     const small = d => d ? `<small>${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</small>` : '';
+    const loanLine = n => n ? line('Loan repayment', '−' + fmt(n), 'minus') : '';
     const reportHtml = part =>{
       const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: x.from.profit };
-        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) + line('Should have', fmt(money2(was.total + was.profit))) : '')
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: x.from.profit, loan: loanBetween(x.from, day) };
+        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + (was.profit || was.loan ? line('Should have', fmt(money2(was.total + was.profit - (was.loan || 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
         // With all the day's reports in, how the whole day came out too.
         const diffs = PARTS.slice(0, PARTS.indexOf(part) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(d => d.base);
         const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, d)=> a + d.diff, 0))) : null;
-        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit))
+        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + loanLine(r.loan)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
