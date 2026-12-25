@@ -4369,7 +4369,8 @@
   function moveList(){
     const day = $('#moveDay').value, next = new Date(day + 'T12:00:00'); next.setDate(next.getDate() + 1);
     const nextDay = dayKey(next), nextFirst = partsIn(counts[nextDay])[0], end = Math.min(next.getTime(), nextFirst ? firstAt(counts[nextDay][nextFirst]) : Infinity);
-    const list = transactions.filter(t => !t.deleted && !t.imported).sort((a, b)=> a.date < b.date ? -1 : 1), on = t => dayKey(new Date(t.date));
+    // Newest first, like the Transaction Log.
+    const list = transactions.filter(t => !t.deleted && !t.imported).sort((a, b)=> a.date < b.date ? 1 : a.date > b.date ? -1 : 0), on = t => dayKey(new Date(t.date));
     const same = list.filter(t => on(t) === day && (!t.countIn || t.countIn.day === day));
     // Logged after midnight, or the next morning before its first report: these can be this day's too.
     const after = list.filter(t => on(t) === nextDay && (t.countIn ? t.countIn.day === day : partsIn(counts[day]).length && Date.parse(t.date) < end));
