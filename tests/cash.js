@@ -251,18 +251,36 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   // ---------- the loan repayment comes off the Night report ----------
-  const loan = async (amount, from, name = 'Loan repayment') => inSettings('setCatLoan', async()=>{ await op.fill('#loanName', name); await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
+  const loan = async (amount, from, name = 'Loan repayment', to = '') => inSettings('setCatLoan', async()=>{ await op.fill('#loanName', name); await op.fill('#loanAmount', amount); await op.fill('#loanFrom', from); await op.fill('#loanTo', to); await op.click('#loanSaveBtn'); await until(async()=> /✓/.test(await text(op, '#loanStatus'))); });
   await inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', '500'); await op.click('#loanSaveBtn');
-    check('the nightly deduction needs a name', /Give it a name/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'nightly-deduction.png') }); });
+    check('the deduction needs a name', /Enter a name/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
   await loan('500', ymd(0));
   check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by ₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by ₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
   check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
-  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already taken off/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
+  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already deducted/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
   await loan('500', ymd(0), 'Ajo <b>');
   check('the owner can call it anything', await until(async()=> /Ajo <b>−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   await loan('500', ymd(0));
+  await inSettings('setCatLoan', async()=>{ await op.fill('#loanTo', ymd(-1)); await op.click('#loanSaveBtn');
+    check('it cannot end before it starts', /end date can't be before/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); });
+  await loan('500', ymd(-3), 'Loan repayment', ymd(-1));
+  check('after its end date it is no longer deducted', await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && !/Loan/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await loan('500', ymd(-3), 'Loan repayment', ymd(0));
+  check('...but it still is on the last night', await until(async()=> /Loan repayment−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await inSettings('setCatLoan', async()=>{
+    const g = await op.evaluate(()=> ['loanName', 'loanAmount', 'loanFrom', 'loanTo', 'loanSaveBtn', 'loanPart'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.height].map(Math.round); }));
+    const [nm, am, fr, to, sv, pt] = g, near = (a, b) => Math.abs(a - b) <= 1;
+    check('the boxes line up', near(nm[0], am[0]) && near(nm[1], am[1]) && near(fr[0], nm[0]) && near(to[1], nm[1]) && near(sv[0], nm[0]) && near(sv[1], nm[1]) && near(fr[2], to[2]) && near(fr[3], to[3]) && near(fr[1] - fr[0], to[1] - to[0]) && near(pt[0], nm[0]) && near(pt[1], nm[1]), JSON.stringify(g));
+    await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
+  // Not everyone's leaves at night. Afternoon was skipped here, so it comes off the next one saved.
+  await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="afternoon"]'); await op.click('#loanSaveBtn'); });
+  check('chosen for a report that was skipped, it comes off the next one', await until(async()=> /Loan repayment−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="opening"]'); await op.click('#loanSaveBtn'); });
+  check('chosen for Morning, it does not come off Night', await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && !/Loan/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
+  await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="closing"]'); await op.click('#loanSaveBtn'); });
+  check('...and back to Night, it does', await until(async()=> /Loan repayment−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   await loan('700', ymd(1));
   check('a change from tomorrow leaves tonight alone', await until(async()=> /Loan repayment−₦500/.test(await text(op, '#countResult'))) && !/₦700/.test(await text(op, '#countResult')), await text(op, '#countResult'));
   await loan('0', ymd(0));
@@ -414,6 +432,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '900' }, by: str(STAFF), atMs: { integerValue: String(Date.now()) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} },
     from: { mapValue: { fields: { day: str(ymd(-1)), part: str('evening'), by: str(OWNER), total: { integerValue: '1000' }, profit: { integerValue: '0' } } } } } } } });
   check('with no Night saved, the next Morning takes off the repayment', await until(async()=> /Matches the handover[\s\S]*Loan repayment−₦100Should have₦900/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="opening"]'); await op.click('#loanSaveBtn'); });
+  check('chosen for Morning, only this morning\'s comes off after yesterday\'s Evening', await until(async()=> /Matches the handover[\s\S]*Loan repayment−₦100Should have₦900/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
 
   // ---------- search ----------
