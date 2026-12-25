@@ -1370,6 +1370,7 @@
     $('#settingsToggle').classList.add('open');
     $('#settingsContent').scrollTop = 0;
     openSettingsFull(); // full screen on phones and computers alike
+    renderMoves();
   }
   function openSettingsFull(){
     const card = $('#settingsCard');
@@ -2527,7 +2528,7 @@
     else logNeedsRender = true;
     renderTrend(filtered);
     renderFilterSummary();
-    renderCountResult();
+    renderCountResult(); renderCountSummary();
   }
   // The Filter lives in the side menu; Performance Overview says what it's set to.
   function renderFilterSummary(){
@@ -2734,6 +2735,7 @@
     add(t.netProfit < 0 ? 'Loss' : 'Profit', money(t.netProfit));
     add('Date and time', escapeHtml(dateStr));
     if(t.loggedBy && !t.imported) add('Logged by', escapeHtml(nameFor(t.loggedBy, t.loggedByName)));
+    if(t.countIn) add('Counted in', `${PART_NAMES[t.countIn.part]} report, ${dayText(t.countIn.day)}`);
     if(t.offline && t.createdAtMs && !t.pending) add('Uploaded', escapeHtml(logDateFormat.format(new Date(t.createdAtMs)) + ' · ' + logTimeFormat.format(new Date(t.createdAtMs))));
     else if(t.clockOffMs && Math.abs(t.clockOffMs) > 10 * 60000) add('Phone clock', `was ${escapeHtml(formatGap(t.clockOffMs))} ${t.clockOffMs > 0 ? 'behind' : 'ahead'}`);
     if(t.pending) add('Sync status', 'Not uploaded yet');
@@ -4315,6 +4317,121 @@
     const between = transactions.filter(t =>{ const d = dayKey(new Date(t.date)); return !t.deleted && d > prev.day && d < day; }).reduce((a, t)=> a + t.netProfit, 0);
     return money2(dayProfit(prev.day).profit - (prev.report.profit || 0) + between + soFar);
   }
+  // Transactions are often logged after a report is saved, so the owner can choose, in Settings,
+  // which report each one counts in (countIn). Without that, it's the first report saved after it.
+  const reportRank = (day, part) => day + '/' + PARTS.indexOf(part);
+  const profitTakenAt = r => r.owedAtMs || r.firstAtMs || r.atMs;
+  // Whether a report's own figure, taken when it was saved, already had this transaction. (A past
+  // day's Morning is the start of that day, before any.)
+  const hadIt = (t, day, r) => (dayKey(new Date(t.date)) !== day || r.txCount !== 0) && Date.parse(t.date) <= profitTakenAt(r);
+  // Kept from one look to the next: there can be thousands of transactions, and few moved.
+  let movedFrom = null, moved = [];
+  const movedTx = () =>{ if(movedFrom !== transactions){ movedFrom = transactions; moved = transactions.filter(t => t.countIn); } return moved.filter(t => !t.deleted); };
+  // What the moved ones add to a report's own figure, or take from it.
+  function movedProfit(day, part){
+    const r = (counts[day] || {})[part], rank = reportRank(day, part);
+    if(!r) return 0;
+    return money2(movedTx().reduce((sum, t)=>{
+      const counted = reportRank(t.countIn.day, t.countIn.part) <= rank, had = hadIt(t, day, r);
+      return sum + (counted && !had ? t.netProfit : !counted && had && dayKey(new Date(t.date)) === day ? -t.netProfit : 0);
+    }, 0));
+  }
+  // The profit logged between an earlier day's report and this morning's.
+  const handedProfit = (from, day) => money2(from.profit + movedProfit(day, 'opening') - movedProfit(from.day, from.part));
+  // The report a transaction counts in: the one chosen, or the first saved after it that day.
+  function reportFor(t){
+    if(t.countIn) return t.countIn;
+    const day = dayKey(new Date(t.date)), c = counts[day], part = partsIn(c).find(p => !isHandover(p) && hadIt(t, day, c[p]));
+    return part ? { day, part } : null;
+  }
+  const firstAt = r => r.firstAtMs || r.atMs;
+  // Under a report's profit: what was logged after it was saved. The owner taps it to choose.
+  function lateHtml(day, part){
+    const r = counts[day][part], day2 = transactions.filter(t => !t.deleted && !t.imported && dayKey(new Date(t.date)) === day);
+    const next = partsIn(counts[day]).find(p => !isHandover(p) && PARTS.indexOf(p) > PARTS.indexOf(part)), end = next ? firstAt(counts[day][next]) : Infinity;
+    const here = t => t.countIn && t.countIn.day === day && t.countIn.part === part;
+    const into = movedTx().filter(t => here(t) && !hadIt(t, day, r)), late = day2.filter(t => !t.countIn && !hadIt(t, day, r) && Date.parse(t.date) < end);
+    const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span><strong>${profitOf(into)}</strong></div>` : '')
+      + (late.length && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
+  }
+  function openReportMoves(day){
+    $('#moveDay').value = day; moveTicked.clear(); cashStatus('#moveStatus', '');
+    openSide();
+    if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
+    if($('#setCatMovesBody').hidden) $('#setCatMoves .perf-section-toggle').click();
+    renderMoves();
+    $('#setCatMoves').scrollIntoView({ block: 'start' });
+  }
+
+  // Settings > Transactions in reports: tick transactions, then tap the report they count in.
+  const moveTicked = new Set();
+  function moveList(){
+    const day = $('#moveDay').value, next = new Date(day + 'T12:00:00'); next.setDate(next.getDate() + 1);
+    const nextDay = dayKey(next), nextFirst = partsIn(counts[nextDay])[0], end = Math.min(next.getTime(), nextFirst ? firstAt(counts[nextDay][nextFirst]) : Infinity);
+    const list = transactions.filter(t => !t.deleted && !t.imported).sort((a, b)=> a.date < b.date ? -1 : 1), on = t => dayKey(new Date(t.date));
+    const same = list.filter(t => on(t) === day && (!t.countIn || t.countIn.day === day));
+    // Logged after midnight, or the next morning before its first report: these can be this day's too.
+    const after = list.filter(t => on(t) === nextDay && (t.countIn ? t.countIn.day === day : partsIn(counts[day]).length && Date.parse(t.date) < end));
+    return { day, same, after };
+  }
+  function renderMoves(){
+    const root = $('#moveList');
+    if(role !== 'owner' || root.offsetParent === null) return;
+    const today = dayKey(new Date()), box = $('#moveDay');
+    box.max = today;
+    if(!box.value) box.value = today;
+    const ready = countsReady && txReady, { day, same, after } = ready ? moveList() : { day: box.value, same: [], after: [] }, all = same.concat(after);
+    [...moveTicked].forEach(id =>{ if(!all.some(t => t.id === id)) moveTicked.delete(id); });
+    const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    const row = t => `<label><input type="checkbox" data-id="${escapeHtml(t.id)}"${moveTicked.has(t.id) ? ' checked' : ''} /><span>${escapeHtml(typeLabel(t))} ${fmt(t.amount || 0)}<small>${escapeHtml(nameFor(t.loggedBy, t.loggedByName))} · ${stampText(Date.parse(t.date)).split(' · ')[1]}</small></span><strong>${signedFmt(t.netProfit)}</strong></label>`;
+    // Under the report each one counts in; those still in none come first.
+    const groups = moveGroups(day, same, after);
+    const html = !ready ? '<div class="move-empty">Loading…</div>' : !all.length ? '<div class="move-empty">Nothing was logged on this day.</div>'
+      : groups.filter(g => g.list.length).map(g => `<div class="move-group" data-group="${g.id}"><label class="move-head"><input type="checkbox" data-group="${g.id}"${g.list.every(t => moveTicked.has(t.id)) ? ' checked' : ''} /><span>${g.name}</span><strong>${g.list.length} · ${profitOf(g.list)}</strong></label>${g.list.map(row).join('')}</div>`).join('');
+    if(root._html !== html){ const top = root.scrollTop; root._html = html; root.innerHTML = html; root.scrollTop = top; }
+    const ticked = all.filter(t => moveTicked.has(t.id));
+    $('#movePartLabel').textContent = ticked.length ? `Move ${ticked.length} (${profitOf(ticked)} profit) to` : 'Tick transactions to move them';
+    // Each report as it stands, so what a move changes shows straight away.
+    $('#movePart').querySelectorAll('button').forEach(b =>{
+      const part = b.dataset.val, list = groups.find(g => g.id === part).list, saved = ready && pendingReady && (counts[day] || {})[part], v = saved && verdictOf(day, part);
+      b.disabled = !ticked.length;
+      const now = `${PART_NAMES[part]}<small><span>${list.length ? `${list.length} · ${profitOf(list)}` : 'None'}</span></small><small class="${v ? 'count-' + v.cls : ''}">${v ? v.text.replace(/^(Over|Short) by /, '$1 ') : saved ? 'Saved' : 'Not saved'}</small>`;
+      if(b._html !== now){ b._html = now; b.innerHTML = now; }
+    });
+  }
+  function moveGroups(day, same, after){
+    const to = t =>{ const at = reportFor(t); return at && at.day === day ? at.part : dayKey(new Date(t.date)) === day ? 'none' : 'next'; };
+    const all = same.concat(after);
+    return [['none', 'Not in a report yet'], ['next', 'Logged the next day']].concat(['opening', 'afternoon', 'evening', 'closing'].map(p => [p, PART_NAMES[p]]))
+      .map(([id, name]) => ({ id, name, list: all.filter(t => to(t) === id) }));
+  }
+  $('#moveDay').addEventListener('change', ()=>{ const box = $('#moveDay'); if(box.value > box.max) box.value = box.max; moveTicked.clear(); cashStatus('#moveStatus', ''); renderMoves(); });
+  $('#setCatMoves .perf-section-toggle').addEventListener('click', renderMoves);
+  $('#moveList').addEventListener('change', e =>{
+    const { id, group } = e.target.dataset, put = x => moveTicked[e.target.checked ? 'add' : 'delete'](x);
+    if(id) put(id);
+    else if(group){ const { day, same, after } = moveList(); moveGroups(day, same, after).find(g => g.id === group).list.forEach(t => put(t.id)); }
+    cashStatus('#moveStatus', '');
+    renderMoves();
+  });
+  $('#movePart').addEventListener('click', e =>{
+    const b = e.target.closest('button');
+    if(!b || b.disabled || role !== 'owner') return;
+    const { day, same, after } = moveList(), part = b.dataset.val, ticked = same.concat(after).filter(t => moveTicked.has(t.id));
+    const change = ticked.filter(t =>{ const at = reportFor(t); return !at || at.day !== day || at.part !== part; });
+    const said = `${ticked.length} moved to`;
+    for(let i = 0; i < change.length; i += 400){
+      const batch = fb.writeBatch(fb.db);
+      change.slice(i, i + 400).forEach(t => batch.update(bdoc('transactions', t.id), { countIn: { day, part } }));
+      batch.commit().catch(err => cashStatus('#moveStatus', 'Not saved: ' + err.message, 'error'));
+    }
+    if(change.length) logActivity('settings', `${change.length} transaction${change.length === 1 ? '' : 's'} counted in ${PART_NAMES[part]} · ${dayText(day)}`);
+    moveTicked.clear();
+    markLocal(change.map(t => t.id), { countIn: { day, part } });
+    renderMoves();
+    cashStatus('#moveStatus', `${said} ${PART_NAMES[part]} ✓`, 'deepgreen');
+  });
   // The whole shop's profit for the day, whatever the Filter is set to.
   function dayProfit(day){
     const list = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day);
@@ -4465,6 +4582,13 @@
     $('#countSaveBtn').disabled = !!blocked;
     renderCountTotals();
     renderCountResult();
+    renderCountSummary();
+  }
+  // The heading and Past reports. Transactions logged later can change these too.
+  function renderCountSummary(){
+    renderMoves();
+    if(!role || cashError || !countsReady || !pendingReady) return;
+    const today = dayKey(new Date());
     const days = Object.keys(counts).filter(d => partsIn(counts[d]).length).sort().reverse();
     $('#countHistoryWrap').style.display = days.length ? '' : 'none';
     $('#countHistory').innerHTML = days.map(d => `<div class="owed-item"><div class="owed-head"><span>${dayText(d)}</span></div>${partsIn(counts[d]).map(p =>{
@@ -4512,7 +4636,7 @@
   function verdictOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
     if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
-    return from ? handVerdict(money2(r.total - from.total - from.profit + loanBetween(from, day).amount)) : null;
+    return from ? handVerdict(money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount)) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -4522,7 +4646,7 @@
     const total = money2(balances(x) + pending);
     if(!base) return { base, pending, total, diff: null };
     const start = money2(balances(c[base]) + basePendingOf(x));
-    const profit = money2(x.profit - (x.baseProfit || x.openingProfit || 0));
+    const profit = money2(x.profit + movedProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - movedProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
     const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount);
     return { base, pending, total, start, profit, loan, expected, diff: money2(total - expected) };
@@ -4541,19 +4665,20 @@
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: x.from.profit, loan: loanBetween(x.from, day) };
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day) };
         html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + (was.profit || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + was.profit - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
         // With all the day's reports in, how the whole day came out too.
         const diffs = PARTS.slice(0, PARTS.indexOf(part) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(d => d.base);
         const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, d)=> a + d.diff, 0))) : null;
-        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + loanLine(r.loan)
+        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
-        const now = dayProfit(day);
-        if(part === 'closing' && !c.closingTo && reportOpen(x) && (now.n !== x.txCount || Math.abs(now.profit - x.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
+        // An entry deleted or restored since, rather than one logged late (those are below).
+        const then = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day && Date.parse(t.date) <= profitTakenAt(x)).length;
+        if(part === 'closing' && !c.closingTo && reportOpen(x) && then < x.txCount) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
       }
       // With nothing logged in between, each box can be compared with the one handed over.
       const old = taken && c[r.base].txCount === x.txCount ? c[r.base] : null;
@@ -4569,6 +4694,8 @@
     if(root._html === html && root.innerHTML) return;
     root._html = html;
     root.innerHTML = html;
+    const move = $('#lateMoveBtn');
+    if(move) move.addEventListener('click', ()=> openReportMoves(day));
     const edit = $('#countEditBtn');
     if(edit) edit.addEventListener('click', ()=>{ countEditing = true; renderCount(); });
     const editTo = $('#countEditToBtn');

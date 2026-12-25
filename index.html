@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=d5a5ea8f" />
+<link rel="stylesheet" href="app.css?v=7ba9714c" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -620,6 +620,25 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
 
+      <section class="perf-section settings-cat" id="setCatMoves">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatMovesBody"><span class="perf-section-title">Transactions in reports<span class="settings-cat-desc">Choose the report each transaction counts in</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatMovesBody" hidden>
+        <h3>Transactions in reports</h3>
+        <div class="hint">A transaction counts in the first report saved after it's logged. If one was logged late, tick it and move it to the report it belongs to.</div>
+        <div class="field"><label>Day</label><input type="date" id="moveDay" /></div>
+        <div class="move-list" id="moveList"></div>
+        <div class="field"><label id="movePartLabel" aria-live="polite">Tick transactions to move them</label>
+          <div class="provider-filter count-tabs" id="movePart" role="group" aria-labelledby="movePartLabel">
+            <button type="button" data-val="opening">Morning</button>
+            <button type="button" data-val="afternoon">Afternoon</button>
+            <button type="button" data-val="evening">Evening</button>
+            <button type="button" data-val="closing">Night</button>
+          </div>
+        </div>
+        <div class="status" id="moveStatus" role="status"></div>
+       </div>
+      </section>
+
       <section class="perf-section settings-cat" id="setCatRates">
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatRatesBody"><span class="perf-section-title">Provider rates & charges<span class="settings-cat-desc">What Moniepoint and OPay deduct: fees, VAT, stamp duty, bills, betting</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatRatesBody" hidden>
@@ -835,6 +854,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=fb536e4a"></script>
+<script src="app.js?v=558bf6de"></script>
 </body>
 </html>
