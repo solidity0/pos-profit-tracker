@@ -168,7 +168,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- a day's work ----------
   const setBox = (sel, on) => op.evaluate(([s, v]) => { const e = document.querySelector(s); if(typeof v === 'boolean') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); }, [sel, on]);
   await setBox('#autosaveEnabled', false); await setBox('#stampOnWithdrawal', false);
-  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn'); // cost 100, profit 200
+  const late = (p, v) => p.click(`#lateAsk button[data-val="${v}"]`);
+  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn');
+  check('with a report saved, logging first asks if it was done before it', /before or after the Morning report/.test(await text(op, '#status')) && /Was this done before the Morning report \(\d/.test(await text(op, '#lateAskLabel')), await text(op, '#status'));
+  await op.locator('#entryCard').screenshot({ path: path.join(OUT, 'late-ask.png') });
+  await late(op, 'after'); await op.click('#addBtn'); // cost 100, profit 200
   await op.click('#typeSeg button[data-val="WithdrawTransfer"]');
   await op.fill('#amount', '20000'); await op.fill('#transferAmountsGrid .transfer-amount-input', '16500');
   const deducted = async () => parseFloat((await text(op, '#machineTotal')).replace(/[^\d.]/g, ''));
@@ -251,8 +255,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('money taken out is allowed for: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
   check('the heading and Past counts say so', /Night: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
-  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
-  check('logging after the count warns that it is out of date', await until(async()=> /changed after this report/.test(await text(op, '#countResult'))));
+  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await late(op, 'after'); await op.click('#addBtn');
+  check('one logged after the report is pointed out', await until(async()=> /1 transaction logged after this report isn't counted in it/.test(await text(op, '#countResult'))));
   await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-phone.png') }); await sp.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-pc.png') });
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
@@ -390,7 +394,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await fix('5000'); await until(async()=> /Morning total₦95,465/.test(await text(op, '#countResult')));
   await report('afternoon', { 'cash:0': 677, 't:Opay': 888 });
   check('the Afternoon is compared with the Morning', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦100' && /Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
-  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn'); // profit 200
+  await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await late(op, 'after'); await op.click('#addBtn'); // profit 200
   await until(async()=> /4 transactions/.test(await text(op, '#logCount')));
   await report('evening', { 'cash:0': 877, 't:Opay': 888 });
   check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,365Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
@@ -470,6 +474,33 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#logSearchClear');
   check('...and ✕ brings everything back', await until(async()=> (await found()) === 4 && await op.isVisible('#clearLogBtn') && (await text(op, '#logCount')) === '4 transactions'));
 
+  // ---------- logged after the report, done before it ----------
+  const sale = async (p, amount, said) =>{ await p.click('#typeSeg button[data-val="Withdrawal"]'); await p.fill('#amount', amount); await p.fill('#customerFee', '300'); if(said) await late(p, said); await p.click('#addBtn'); await wait(700); };
+  const result = p => text(p, '#countResult');
+  await op.click('#countPart button[data-val="opening"]'); await until(()=> op.isVisible('#countForm'));
+  await report('opening', { 'cash:0': 1000, 't:Opay': 0 }); await until(async()=> /Logged by/.test(await result(op)));
+  await report('afternoon', { 'cash:0': 1400 });
+  check('counted before anything is logged, the Afternoon looks over', await until(async()=> (await text(op, '.count-verdict')) === 'Over by +₦400'), await result(op));
+  await until(async()=> /Afternoon report/.test(await text(sp, '#lateAskLabel')));
+  await sale(sp, '20000', 'before'); await sale(sp, '20000');
+  check('logged late but done before it, they are picked up by themselves, the answer remembered', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Profit since Morning₦400/.test(await result(op)) && /Includes 2 transactions logged after this report \(₦400 profit\)/.test(await result(op))), await result(op));
+  check('...in the heading and Past reports too', /Afternoon: Balanced/.test(await text(op, '#countSub')) && /Afternoon[\s\S]*?₦95,200Balanced/.test(await text(op, '#countHistory')), await text(op, '#countSub'));
+  await sale(sp, '20000', 'after'); await sale(sp, '20000');
+  check('done after it, they leave it alone', await until(async()=> /2 transactions logged after this report aren't counted in it/.test(await result(op))) && /^Balanced/.test(await text(op, '.count-verdict')), await result(op));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-note.png') });
+  await sp.click('#countPart button[data-val="afternoon"]');
+  check('staff see the same, but do not choose', await until(async()=> /^Balanced/.test(await text(sp, '.count-verdict'))) && !(await sp.$('#latePickBtn')), await result(sp));
+  await op.click('#latePickBtn');
+  check('the owner sees all four, with the two ticked', (await op.$$('.late-list input')).length === 4 && (await op.$$('.late-list input:checked')).length === 2);
+  await op.click('#lateAllBtn'); await op.locator('.late-pick').screenshot({ path: path.join(OUT, 'late-pick.png') });
+  await op.click('#lateSaveBtn');
+  check('...ticking all counts all four in', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦400' && /Short by ₦400/.test(await text(sp, '.count-verdict'))), await result(op));
+  await op.click('#latePickBtn'); await op.click('.late-list label:last-child input'); await op.click('.late-list label:nth-last-child(2) input'); await op.click('#lateSaveBtn');
+  check('...and two can be left out again', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict'))), await result(op));
+  await report('evening', { 'cash:0': 1800 });
+  check('the Evening counts only the ones done after the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total[^P]*Profit since Afternoon₦400/.test(await result(op)) && /Whole dayBalanced/.test(await result(op))), await result(op));
+  await op.click('#countPart button[data-val="afternoon"]'); await until(()=> op.isVisible('#latePickBtn')); await op.click('#latePickBtn'); await op.click('#lateAllBtn'); await op.click('#lateSaveBtn');
+  check('chosen after the Evening too, the profit moves from it to the Afternoon', await until(async()=> /Afternoon[\s\S]*Short by ₦400[\s\S]*Evening[\s\S]*Over by \+₦400/.test(await text(op, '#countHistory'))), await text(op, '#countHistory'));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);

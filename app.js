@@ -1274,6 +1274,8 @@
         }
       }
     }
+    const asked = lateAskFor();
+    if(asked && lateAnswer(asked) === null) errors.push({ msg: `Choose if this was done before or after the ${escapeHtml(asked.label)} report.`, cls: 'error' });
     if(errors.length > 0){
       setStatusLines(errors);
       return;
@@ -1301,7 +1303,8 @@
       keptFeeAmount,
       billFeeAmt: bd.billFeeAmt || 0,
       baseFee: base, vatAmt: vat, stampAmt: stamp, autosaveAmt: autosave, providerFee: total,
-      netProfit, manualFee: isCombo ? allLegsSameBank : wasOverridden
+      netProfit, manualFee: isCombo ? allLegsSameBank : wasOverridden,
+      ...(asked && lateAnswer(asked, true) ? { beforeReport: { day: asked.day, part: asked.part, counted: true } } : {})
     };
     cloudAddTx(tx);
 
@@ -2527,7 +2530,7 @@
     else logNeedsRender = true;
     renderTrend(filtered);
     renderFilterSummary();
-    renderCountResult();
+    renderCountResult(); renderCountSummary();
   }
   // The Filter lives in the side menu; Performance Overview says what it's set to.
   function renderFilterSummary(){
@@ -2734,6 +2737,7 @@
     add(t.netProfit < 0 ? 'Loss' : 'Profit', money(t.netProfit));
     add('Date and time', escapeHtml(dateStr));
     if(t.loggedBy && !t.imported) add('Logged by', escapeHtml(nameFor(t.loggedBy, t.loggedByName)));
+    if(countedIn(t)) add('Counted in', `${PART_NAMES[t.beforeReport.part]} report, ${dayText(t.beforeReport.day)}`);
     if(t.offline && t.createdAtMs && !t.pending) add('Uploaded', escapeHtml(logDateFormat.format(new Date(t.createdAtMs)) + ' · ' + logTimeFormat.format(new Date(t.createdAtMs))));
     else if(t.clockOffMs && Math.abs(t.clockOffMs) > 10 * 60000) add('Phone clock', `was ${escapeHtml(formatGap(t.clockOffMs))} ${t.clockOffMs > 0 ? 'behind' : 'ahead'}`);
     if(t.pending) add('Sync status', 'Not uploaded yet');
@@ -3750,20 +3754,26 @@
     delete: ['🗑️', 'deleted a transaction', true], clear: ['🧹', 'cleared transactions', true], restore: ['↩️', 'restored a transaction'],
     tx: ['🧾', 'logged a transaction'], export: ['📥', 'downloaded a report'], settings: ['⚙️', 'changed the settings', true], profile: ['🪪', 'changed the business details', true], staff_changed: ['👤', 'changed a team member'],
     staff_added: ['➕', 'added a team member'], staff_removed: ['⛔', 'removed access', true],
-    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'edited a daily report', true],
+    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'edited a daily report', true], report_late: ['🧾', 'changed which late transactions a report counts', true],
     pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a payment from a pending customer'],
     pending_edited: ['✏️', 'edited a pending payment', true], pending_removed: ['🗑️', 'removed a pending payment', true],
     staff_restored: ['✅', 'restored access'], staff_deleted: ['❌', 'deleted a team member permanently', true]
   };
   // Daily reports and pending payments already say who saved them and when, so they're read from
   // there rather than noted a second time.
-  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed', 'handover'] };
+  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed', 'report_late', 'handover'] };
   const activityKindOf = type => Object.keys(ACTIVITY_KINDS).find(k => ACTIVITY_KINDS[k].includes(type)) || 'team';
   // Transactions, pending payments and reports already say who did what and when, so they're
   // read from those records rather than noted a second time.
   function recordActivity(){
     const list = [], add = (id, type, uid, atMs, detail) => list.push({ id, type, uid, atMs, detail });
     transactions.forEach(t => add(t.id, 'tx', t.loggedBy, Date.parse(t.date), `${typeLabel(t)} ${fmt(t.amount || 0)} · ${providerDisplay(t.provider)}`));
+    const chosen = {};
+    transactions.forEach(t =>{ const b = t.beforeReport; if(b && b.atMs) (chosen[[b.day, b.part, b.by, b.atMs].join('|')] = chosen[[b.day, b.part, b.by, b.atMs].join('|')] || []).push(b.counted ? 1 : 0); });
+    Object.keys(chosen).forEach(k =>{
+      const [day, part, by, atMs] = k.split('|'), n = chosen[k].filter(Boolean).length, out = chosen[k].length - n;
+      add('late' + k, 'report_late', by, Number(atMs), `${PART_NAMES[part]} · ${dayText(day)} · ${[n ? n + ' counted in' : '', out ? out + ' left out' : ''].filter(Boolean).join(', ')}`);
+    });
     allPending(true).forEach(p =>{
       const edits = p.edits || [], pays = p.payments || [];
       if(p.createdAt) add(p.id, 'pending_added', p.loggedBy, p.createdAt.toMillis(), `${edits.length ? edits[0].name : p.name} · ${fmt(edits.length ? edits[0].from : p.amount)}`);
@@ -4315,6 +4325,113 @@
     const between = transactions.filter(t =>{ const d = dayKey(new Date(t.date)); return !t.deleted && d > prev.day && d < day; }).reduce((a, t)=> a + t.netProfit, 0);
     return money2(dayProfit(prev.day).profit - (prev.report.profit || 0) + between + soFar);
   }
+  // Transactions are often logged after a report is saved. One that was done before it says so
+  // (beforeReport), and its profit then belongs to that report, not the next one.
+  const reportRank = (day, part) => day + '/' + PARTS.indexOf(part);
+  const countedIn = t => !t.deleted && !!t.beforeReport && t.beforeReport.counted === true;
+  const profitTakenAt = r => r.owedAtMs || r.firstAtMs || r.atMs;
+  // Kept from one look to the next: there can be thousands of transactions, and few marked.
+  let markedFrom = null, marked = [];
+  const markedTx = () =>{ if(markedFrom !== transactions){ markedFrom = transactions; marked = transactions.filter(t => t.beforeReport); } return marked; };
+  // The ones a report didn't have in its own figure when it was saved.
+  function lateIn(day, part){
+    const r = (counts[day] || {})[part];
+    if(!r) return [];
+    const at = profitTakenAt(r), retaken = at - (r.firstAtMs || r.atMs) > 1000, rank = reportRank(day, part);
+    return markedTx().filter(t =>{
+      if(!countedIn(t)) return false;
+      const own = reportRank(t.beforeReport.day, t.beforeReport.part);
+      return own === rank && !retaken ? true : own <= rank && Date.parse(t.date) > at;
+    });
+  }
+  const lateProfit = (day, part) => money2(lateIn(day, part).reduce((a, t)=> a + t.netProfit, 0));
+  // Everything logged between a report and the next one: these could have been done before it.
+  function loggedAfter(day, part){
+    const at = profitTakenAt(counts[day][part]), rank = reportRank(day, part);
+    let end = new Date(day + 'T00:00:00').getTime() + 36 * 3600e3;
+    Object.keys(counts).forEach(d => partsIn(counts[d]).forEach(p =>{ if(!isHandover(p) && reportRank(d, p) > rank) end = Math.min(end, counts[d][p].firstAtMs || counts[d][p].atMs); }));
+    const own = t => t.beforeReport && t.beforeReport.day === day && t.beforeReport.part === part;
+    return transactions.filter(t => !t.deleted && !t.imported && ((countedIn(t) && own(t)) || (!countedIn(t) && Date.parse(t.date) > at && Date.parse(t.date) < end)));
+  }
+  // The profit logged between an earlier day's report and this morning's.
+  const handedProfit = (from, day) => money2(from.profit + lateProfit(day, 'opening') - lateProfit(from.day, from.part));
+
+  // While logging: the report just saved, to ask whether this one was done before it. The answer
+  // is remembered: "after" until the next report, "before" until nothing's been logged for 30 minutes.
+  const LATE_ANSWER_MS = 30 * 60000;
+  let lateSaid = null, lateSaidTimer = null;
+  function lateAskFor(){
+    if(!role || !countsReady || cashError) return null;
+    const today = dayKey(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
+    const day = [today, dayKey(y)].find(d => partsIn(counts[d]).length);
+    if(!day) return null;
+    const part = partsIn(counts[day]).filter(p => !isHandover(p)).pop();
+    if(!part) return null;
+    const r = counts[day][part], when = stampText(r.firstAtMs || r.atMs).split(' · ')[1];
+    return { day, part, key: [bizId, day, part].join('|'), label: PART_NAMES[part], when: day === today ? when : `${dayText(day)}, ${when}` };
+  }
+  function lateAnswer(asked, logging){
+    if(!lateSaid || lateSaid.key !== asked.key || (lateSaid.before && Date.now() - lateSaid.atMs > LATE_ANSWER_MS)) return null;
+    if(logging){ lateSaid.atMs = Date.now(); renderLateAsk(); }
+    return lateSaid.before;
+  }
+  function renderLateAsk(){
+    const asked = lateAskFor(), root = $('#lateAsk');
+    root.style.display = asked ? '' : 'none';
+    clearTimeout(lateSaidTimer);
+    if(!asked) return;
+    const said = lateAnswer(asked);
+    $('#lateAskLabel').textContent = `Was this done before the ${asked.label} report (${asked.when})?`;
+    root.querySelectorAll('button').forEach(b =>{ const on = said !== null && (b.dataset.val === 'before') === said; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+    if(said) lateSaidTimer = setTimeout(renderLateAsk, LATE_ANSWER_MS - (Date.now() - lateSaid.atMs) + 50);
+  }
+  $('#lateAsk').addEventListener('click', e =>{
+    const b = e.target.closest('button'), asked = lateAskFor();
+    if(b && asked){ lateSaid = { key: asked.key, before: b.dataset.val === 'before', atMs: Date.now() }; renderLateAsk(); }
+  });
+
+  // On the report, the owner ticks the late ones that were done before it.
+  let latePick = null; // { day, part, ticked, seen }
+  function lateHtml(day, part){
+    const list = loggedAfter(day, part), inIt = list.filter(countedIn), n = list.length;
+    if(!n) return '';
+    const many = (k, word) => `${k} transaction${k === 1 ? '' : 's'} ${word}`, profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    if(latePick && latePick.day === day && latePick.part === part && role === 'owner'){
+      // One logged while the list is open starts as it was logged.
+      list.forEach(t =>{ if(!latePick.seen.has(t.id)){ latePick.seen.add(t.id); if(countedIn(t)) latePick.ticked.add(t.id); } });
+      const on = list.filter(t => latePick.ticked.has(t.id));
+      return `<div class="count-box late-pick"><div class="late-title">Tick the ones done before ${PART_NAMES[part]}</div>
+        <button type="button" class="late-all" id="lateAllBtn">${on.length === n ? 'Untick all' : 'Tick all'}</button>
+        <div class="late-list">${list.slice().sort((a, b)=> a.date < b.date ? -1 : 1).map(t => `<label><input type="checkbox" data-id="${escapeHtml(t.id)}"${latePick.ticked.has(t.id) ? ' checked' : ''} /><span>${escapeHtml(typeLabel(t))} ${fmt(t.amount || 0)}<small>${escapeHtml(nameFor(t.loggedBy, t.loggedByName))} · ${stampText(Date.parse(t.date))}</small></span><strong>${signedFmt(t.netProfit)}</strong></label>`).join('')}</div>
+        <div class="hint">${on.length} ticked · ${profitOf(on)} profit</div>
+        <div class="row2"><button type="button" class="pdfbtn" id="lateCancelBtn">Cancel</button><button type="button" class="pdfbtn" id="lateSaveBtn">Save</button></div></div>`;
+    }
+    const words = [inIt.length ? `Includes ${many(inIt.length, `logged after this report (${profitOf(inIt)} profit)`)}.` : '',
+      n > inIt.length && role === 'owner' ? `${many(n - inIt.length, `logged after this report ${n - inIt.length === 1 ? "isn't" : "aren't"} counted in it`)}.` : ''].filter(Boolean).join(' ');
+    return words ? `<div class="hint late-note">${words}</div>${role === 'owner' ? '<button type="button" class="late-all" id="latePickBtn">Choose the ones done before it</button>' : ''}` : '';
+  }
+  function wireLate(root, day, part){
+    const on = (sel, fn) =>{ const b = root.querySelector(sel); if(b) b.addEventListener('click', fn); };
+    const redraw = ()=>{ const was = root.querySelector('.late-list'), top = was ? was.scrollTop : 0; renderCountResult(); const now = root.querySelector('.late-list'); if(now) now.scrollTop = top; };
+    on('#latePickBtn', ()=>{ latePick = { day, part, ticked: new Set(), seen: new Set() }; redraw(); });
+    on('#lateCancelBtn', ()=>{ latePick = null; redraw(); });
+    on('#lateAllBtn', ()=>{ const ids = loggedAfter(day, part).map(t => t.id); latePick.ticked = new Set(ids.every(id => latePick.ticked.has(id)) ? [] : ids); redraw(); });
+    root.querySelectorAll('.late-list input').forEach(i => i.addEventListener('change', ()=>{ latePick.ticked[i.checked ? 'add' : 'delete'](i.dataset.id); redraw(); }));
+    on('#lateSaveBtn', async ()=>{
+      const changed = loggedAfter(day, part).filter(t => countedIn(t) !== latePick.ticked.has(t.id)), ticked = latePick.ticked, atMs = Date.now();
+      latePick = null;
+      if(changed.length){
+        cashStatus('#countStatus', 'Saved ✓', 'deepgreen');
+        const save = t => ({ day, part, counted: ticked.has(t.id), by: currentUser.uid, atMs });
+        for(let i = 0; i < changed.length; i += 400){
+          const batch = fb.writeBatch(fb.db);
+          changed.slice(i, i + 400).forEach(t => batch.update(bdoc('transactions', t.id), { beforeReport: save(t) }));
+          batch.commit().catch(err => cashStatus('#countStatus', 'Not saved: ' + err.message, 'error'));
+        }
+      }
+      redraw();
+    });
+  }
   // The whole shop's profit for the day, whatever the Filter is set to.
   function dayProfit(day){
     const list = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day);
@@ -4351,6 +4468,7 @@
   const countVal = key => { const el = countInput(key); return el ? money2(parseFloat(el.value.replace(/,/g, '')) || 0) : 0; };
 
   function renderCount(){
+    renderLateAsk();
     if(!role) return;
     const today = dayKey(new Date());
     $('#countDay').max = today;
@@ -4465,6 +4583,12 @@
     $('#countSaveBtn').disabled = !!blocked;
     renderCountTotals();
     renderCountResult();
+    renderCountSummary();
+  }
+  // The heading and Past reports. Transactions logged later can change these too.
+  function renderCountSummary(){
+    if(!role || cashError || !countsReady || !pendingReady) return;
+    const today = dayKey(new Date());
     const days = Object.keys(counts).filter(d => partsIn(counts[d]).length).sort().reverse();
     $('#countHistoryWrap').style.display = days.length ? '' : 'none';
     $('#countHistory').innerHTML = days.map(d => `<div class="owed-item"><div class="owed-head"><span>${dayText(d)}</span></div>${partsIn(counts[d]).map(p =>{
@@ -4512,7 +4636,7 @@
   function verdictOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
     if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
-    return from ? handVerdict(money2(r.total - from.total - from.profit + loanBetween(from, day).amount)) : null;
+    return from ? handVerdict(money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount)) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -4522,7 +4646,7 @@
     const total = money2(balances(x) + pending);
     if(!base) return { base, pending, total, diff: null };
     const start = money2(balances(c[base]) + basePendingOf(x));
-    const profit = money2(x.profit - (x.baseProfit || x.openingProfit || 0));
+    const profit = money2(x.profit + lateProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - lateProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
     const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount);
     return { base, pending, total, start, profit, loan, expected, diff: money2(total - expected) };
@@ -4541,7 +4665,7 @@
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: x.from.profit, loan: loanBetween(x.from, day) };
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day) };
         html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + (was.profit || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + was.profit - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
@@ -4552,9 +4676,11 @@
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
-        const now = dayProfit(day);
-        if(part === 'closing' && !c.closingTo && reportOpen(x) && (now.n !== x.txCount || Math.abs(now.profit - x.profit) >= 0.01)) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
+        // An entry deleted or restored since, rather than one logged late (those are below).
+        const then = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day && Date.parse(t.date) <= profitTakenAt(x)).length;
+        if(part === 'closing' && !c.closingTo && reportOpen(x) && then < x.txCount) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
       }
+      if(!taken) html += lateHtml(day, part);
       // With nothing logged in between, each box can be compared with the one handed over.
       const old = taken && c[r.base].txCount === x.txCount ? c[r.base] : null;
       const moved = (id, amount) =>{ const o = old && old.terminals.find(t => t.id === id); return o ? small(money2(amount - o.amount)) : ''; };
@@ -4569,6 +4695,7 @@
     if(root._html === html && root.innerHTML) return;
     root._html = html;
     root.innerHTML = html;
+    wireLate(root, day, countPart);
     const edit = $('#countEditBtn');
     if(edit) edit.addEventListener('click', ()=>{ countEditing = true; renderCount(); });
     const editTo = $('#countEditToBtn');

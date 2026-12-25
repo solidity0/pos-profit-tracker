@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=d5a5ea8f" />
+<link rel="stylesheet" href="app.css?v=c1c44ed0" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -279,6 +279,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="total" id="machineTotal">₦0</div>
         <div class="breakdown" id="machineBreakdown">fee ₦0 · VAT ₦0 · stamp duty ₦0</div>
       </div>
+    </div>
+
+    <div class="field late-ask" id="lateAsk" role="group" aria-labelledby="lateAskLabel" style="display:none;">
+      <label id="lateAskLabel"></label>
+      <div class="late-ask-choice"><button type="button" data-val="before">Yes, before it</button><button type="button" data-val="after">No, after it</button></div>
     </div>
 
     <button class="addbtn" id="addBtn">Add Transaction</button>
@@ -835,6 +840,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=fb536e4a"></script>
+<script src="app.js?v=5907026d"></script>
 </body>
 </html>
