@@ -3331,10 +3331,12 @@
   // which receives no mail). Anything typed with an "@" is used as a normal email.
   const STAFF_LOGIN_DOMAIN = 'ledger-3c7f0.firebaseapp.com';
   const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
-  let ownerUsername = '';  // the business owner's own username (businesses/{id}.ownerUsername)
+  let ownerUsername = '';  // the business owner's own username, as they typed it (businesses/{id}.ownerUsername);
+                           // usernames/{name} is always in small letters, so two people can't differ only by capitals
   let bizMeta = {};        // the business document (name, owner details and when each was last changed)
   // Returns why a username can't be used by this owner, or '' if it's free (or already theirs).
-  async function ownerUsernameProblem(u){
+  async function ownerUsernameProblem(typed){
+    const u = typed.toLowerCase();
     if(!USERNAME_RE.test(u)) return 'Usernames are 3–30 letters, numbers, dots, dashes or underscores, starting with a letter or number.';
     const snap = await fb.getDoc(fb.doc(fb.db, 'usernames', u));
     if(snap.exists() && !(currentUser && snap.data().businessId === currentUser.uid && snap.data().email === currentUser.email)) return `The username "${u}" is already taken. Choose a different one.`;
@@ -3342,9 +3344,9 @@
   }
   // Gives the signed-in owner a username (or removes theirs when u is empty), releasing the old one.
   async function saveOwnerUsername(u){
-    const batch = fb.writeBatch(fb.db);
-    if(u) batch.set(fb.doc(fb.db, 'usernames', u), { email: currentUser.email, businessId: currentUser.uid });
-    if(ownerUsername && ownerUsername !== u) batch.delete(fb.doc(fb.db, 'usernames', ownerUsername));
+    const batch = fb.writeBatch(fb.db), name = u.toLowerCase(), old = ownerUsername.toLowerCase();
+    if(name) batch.set(fb.doc(fb.db, 'usernames', name), { email: currentUser.email, businessId: currentUser.uid });
+    if(old && old !== name) batch.delete(fb.doc(fb.db, 'usernames', old));
     batch.update(fb.doc(fb.db, 'businesses', currentUser.uid), { ownerUsername: u });
     await batch.commit();
     ownerUsername = u;
@@ -5443,7 +5445,10 @@
         decided = true; waitForApproval(snap.data().declined === true); return;
       }
       if(snap.exists()){
+        // (This phone's copy may still have the old username: when online, wait for the live one.)
+        if(loginUsername && loginUsername !== snap.data().ownerUsername && snap.metadata.fromCache && navigator.onLine) return;
         decided = true;
+        if(rejectUsernameCase(snap.data().ownerUsername || '')) return;
         bizId = user.uid;
         bizName = (snap.data().name || '').trim();
         ownerUsername = snap.data().ownerUsername || '';
@@ -5571,7 +5576,7 @@
     // waiting for approval, the owner can't change it until it's approved.
     if(username){
       bizDoc.ownerUsername = username;
-      batch.set(fb.doc(fb.db, 'usernames', username), { email: currentUser.email, businessId: uid });
+      batch.set(fb.doc(fb.db, 'usernames', username.toLowerCase()), { email: currentUser.email, businessId: uid });
     }
     batch.set(fb.doc(fb.db, 'businesses', uid), bizDoc);
     await batch.commit();
@@ -5714,6 +5719,7 @@
   // Nothing is pre-selected or remembered: the person picks one every time they sign in.
   let loginChoice = null;
   let loginIntent = null;      // set only for a sign-in typed on this screen
+  let loginUsername = '';      // the username typed, if it wasn't an email
   let loginMismatchMsg = '';
   function renderLoginChoice(){
     $('#authRole').querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.val === loginChoice); b.setAttribute('aria-pressed', String(b.dataset.val === loginChoice)); });
@@ -5742,6 +5748,16 @@
   $('#authPwToggle').addEventListener('click', ()=>{ setPwVisible($('#authPassword').type === 'password'); $('#authPassword').focus(); });
   $('#authForm').addEventListener('submit', ()=> setPwVisible(false), true);
   // Returns true when the account doesn't match the option picked; signs it back out.
+  // An owner's username has to be typed exactly as it was saved, capitals included.
+  function rejectUsernameCase(saved){
+    const typed = loginUsername;
+    loginUsername = '';
+    if(!typed || !saved || typed === saved || typed.toLowerCase() !== saved.toLowerCase()) return false;
+    loginIntent = null; signingIn = false;
+    loginMismatchMsg = 'Type your username exactly as you saved it, with the same capital and small letters. You can also sign in with your email.';
+    fb.signOut(fb.auth);
+    return true;
+  }
   function rejectLoginMismatch(actualRole){
     const intent = loginIntent;
     loginIntent = null;
@@ -5762,6 +5778,7 @@
       return;
     }
     loginIntent = loginChoice;
+    loginUsername = $('#authEmail').value.includes('@') ? '' : $('#authEmail').value.trim();
     loginMismatchMsg = '';
     const btn = $('#authSubmit');
     const st = $('#authStatus');
@@ -5815,7 +5832,7 @@
       if(byPhone || byEmail){ st.className = 'status error'; st.textContent = blockedSignupMsg(byPhone ? 'phone number' : 'email address', byPhone || byEmail); return; }
     }
     if(!$('#signupTerms').checked){ st.className = 'status error'; st.textContent = 'Tick the box to agree to the Terms of Use and Privacy Policy.'; return; }
-    const username = $('#signupUsername').value.trim().toLowerCase();
+    const username = $('#signupUsername').value.trim();
     if(username){
       const problem = await ownerUsernameProblem(username).catch(()=> '');
       if(problem){ st.className = 'status error'; st.textContent = problem; return; }
@@ -6211,7 +6228,7 @@
       const batch = fb.writeBatch(fb.db);
       batch.update(fb.doc(fb.db, 'businesses', user.uid), change);
       batch.set(fb.doc(fb.db, 'businesses', user.uid, 'staff', user.uid), { email }, { merge: true });
-      if(ownerUsername) batch.set(fb.doc(fb.db, 'usernames', ownerUsername), { email, businessId: user.uid });
+      if(ownerUsername) batch.set(fb.doc(fb.db, 'usernames', ownerUsername.toLowerCase()), { email, businessId: user.uid });
       await batch.commit();
       $('#emailWaiting').style.display = 'none';
       if(was) logActivity('profile', `Email: ${was} → ${email}`);
@@ -6261,7 +6278,7 @@
   $('#ownerUsernameBtn').addEventListener('click', async ()=>{
     if(!fb || role !== 'owner' || !currentUser) return;
     const st = $('#ownerUsernameStatus'); const btn = $('#ownerUsernameBtn');
-    const u = $('#ownerUsernameInput').value.trim().toLowerCase();
+    const u = $('#ownerUsernameInput').value.trim();
     $('#ownerUsernameInput').value = u;
     if(u === ownerUsername){ st.className = 'status'; st.textContent = u ? `"${u}" is already your username.` : ''; return; }
     if(offlineBlock(st)) return;

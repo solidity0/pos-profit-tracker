@@ -875,10 +875,11 @@
   .side-drawer #safetyContent{ max-height: none; overflow: visible; }
   /* Closed by the phone's own back swipe, which has already slid the page: no second slide. */
   html.side-now .side-drawer, html.side-now .side-backdrop, html.side-now #appWrap > *{ transition: none !important; }
-  /* Settings, Tips and Activity ease in, on the graphics chip only, so it stays smooth. */
+  /* What's in Settings, Tips and Activity eases in, on the graphics chip only, so it stays
+     smooth. The bar with the X stays still, so a quick tap on it never misses. */
   @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
-  #settingsCard.settings-full, :is(#safetyCard, #activityCard).tips-full{ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
-  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full, :is(#safetyCard, #activityCard).tips-full{ animation: none; } }
+  #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
+  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: none; } }
   .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }
