@@ -78,7 +78,7 @@
   $('#usesList').innerHTML = PROVIDERS.map(p => `<div class="switchrow uses-row term-c" style="${termStyle(p)}"><label for="use${p}">${termTile(p)}${TERMS[p].name}</label><input type="checkbox" id="use${p}" />
     <button type="button" class="uses-charges" data-p="${p}" hidden></button></div>`).join('');
   document.querySelectorAll('.uses-pick').forEach(el => el.insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<label class="term-c" style="${termStyle(p)}"><input type="checkbox" value="${p}" />${termTile(p)}<span>${TERMS[p].name}</span></label>`).join('')));
-  $('.mp-heading').parentElement.querySelector('#otherRates').outerHTML = PROVIDERS.slice(1).map(p =>{ const id = rateId(p); return `<div data-rates="${p}"><h3 class="term-c" style="${termStyle(p)}">${TERMS[p].name} rates</h3>
+  $('.mp-heading').parentElement.querySelector('#otherRates').outerHTML = PROVIDERS.slice(1).map(p =>{ const id = rateId(p); return `<div data-rates="${p}"><h3 data-term="${p}">${TERMS[p].name}</h3>
     <div class="hint">${TERMS[p].first ? "Ledger's starting figures. Check them against your own terminal and change any that differ." : `No published charges found for ${TERMS[p].name}, so these are Moniepoint's. Change them to what your terminal takes.`}</div>
     <div class="row2"><div class="field"><label>Withdrawal % (up to threshold)</label><input type="number" id="${id}_pct" step="0.01" /></div>
     <div class="field"><label>Flat fee above threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="${id}_flat" /></div></div>
@@ -1533,6 +1533,18 @@
       sec.insertBefore(inner, rows[0]);
       inner.append(...rows);
     });
+  });
+  // A company's charges open with its tile over its name, and its switches take its colour.
+  document.querySelectorAll('#setCatRates h3[data-term]').forEach(h =>{
+    const box = h.parentElement.querySelector('.settings-box'), hint = h.nextElementSibling, p = h.dataset.term;
+    const head = document.createElement('div');
+    head.className = 'term-head';
+    head.innerHTML = termTile(p);
+    head.append(h);
+    if(hint.matches('.hint')) head.append(hint);
+    box.prepend(head);
+    box.classList.add('term-c');
+    box.style.cssText = termStyle(p);
   });
   document.addEventListener('keydown', (e)=>{
     if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
@@ -4262,7 +4274,7 @@
     const b = e.target.closest('.uses-charges');
     if(!b) return;
     openSettingsPage('setCatRates');
-    const sec = b.dataset.p === 'Moniepoint' ? $('.mp-heading') : $(`[data-rates="${b.dataset.p}"]`);
+    const sec = $(`#setCatRates h3[data-term="${b.dataset.p}"]`).closest('.settings-section');
     $('#settingsContent').scrollTop += sec.getBoundingClientRect().top - $('#settingsContent').getBoundingClientRect().top - 8;
   });
   PROVIDERS.forEach(p => $('#use' + p).addEventListener('change', ()=>{

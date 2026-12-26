@@ -621,6 +621,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await op.locator('#useMoniepoint').click();
     check('...but not both of them', await op.isChecked('#useMoniepoint') && /the only one on/.test(await text(op, '#usesStatus')), await text(op, '#usesStatus'));
     check('...and Settings names only the one in use', /^Moniepoint/.test(await text(op, '#setValTerminals')) && !/OPay/.test(await text(op, '#setValTerminals')), await text(op, '#setValTerminals'));
+    check('each company\'s charges open with its tile and name, and its switch is in its colour', await op.evaluate(()=>{ const heads = [...document.querySelectorAll('#setCatRates .settings-box > .term-head:first-child')], a = document.getElementById('autosaveEnabled'), was = a.checked; a.checked = true; a.style.transition = 'none'; const col = getComputedStyle(a).backgroundColor; a.checked = was; a.style.transition = ''; return heads.length === 10 && heads.every(h => h.querySelector('.provider-avatar') && h.querySelector('h3').textContent) && col === 'rgb(59, 124, 255)'; }));
     check("...OPay's rates go too, Moniepoint's stay", await op.evaluate(()=> document.querySelector('[data-rates="Opay"]').style.display === 'none' && document.querySelector('.mp-heading').closest('.settings-section').style.display === ''));
   });
   check('with one terminal there is nothing to choose when logging, and it is Moniepoint', !(await shows(op, '#providerSeg')) && await op.getAttribute('#entryCard', 'data-provider') === 'Moniepoint');
