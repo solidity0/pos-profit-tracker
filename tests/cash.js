@@ -510,6 +510,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('staff see the same, but cannot move any', await until(async()=> /^Balanced/.test(await verdict(sp))) && !(await sp.$('#lateMoveBtn')) && !(await sp.isVisible('#setCatMoves')), await result(sp));
   await report('evening', { 'cash:0': 1800 });
   check('the Evening counts only the others', await until(async()=> /^Balanced/.test(await verdict(op)) && /Profit since Afternoon₦400/.test(await result(op)) && /Whole dayBalanced/.test(await result(op))), await result(op));
+  await op.click('#countPart button[data-val="afternoon"]');
+  check('once the rest count in the Evening, the Afternoon stops asking about them', await until(async()=> /Includes 2 logged later₦400Should have/.test(await result(op))) && !(await op.$('#lateMoveBtn')), await result(op));
+  await op.click('#countPart button[data-val="evening"]'); await until(async()=> /Profit since Afternoon/.test(await result(op)));
   await inSettings('setCatMoves', async()=>{ await tick('evening', 0); await move('afternoon'); await until(async()=> /1 moved/.test(await text(op, '#moveStatus'))); });
   check('moved back from a saved Evening, the profit goes with it', await until(async()=> /Afternoon[\s\S]*?Short by ₦200[\s\S]*?Evening[\s\S]*?Over by \+₦200/.test(await history())), await history());
   await inSettings('setCatMoves', async()=>{ await tick('afternoon', 2); await move('evening'); await until(async()=> /1 moved/.test(await text(op, '#moveStatus'))); });
@@ -519,6 +522,20 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await report('closing', { 'cash:0': 1800 });
   check('...and the Night has it once saved', await until(async()=> (await verdict(op)) === 'Short by ₦200' && /Profit since Evening₦200/.test(await result(op))), await result(op));
   check('Activity notes the changes', /2 transactions counted in Afternoon/.test(await op.evaluate(()=> document.getElementById('activityList').textContent)) || await (async()=>{ await op.click('#sideMenuBtn'); await op.click('#activityToggle'); const ok = await until(async()=> /2 transactions counted in Afternoon/.test(await text(op, '#activityList'))); return ok; })());
+  // ---------- swiping back ----------
+  if(await op.isVisible('#activityBackBtn')) await op.click('#activityBackBtn'); await wait(400);
+  if(!(await op.isVisible('#sideDrawer'))) await op.click('#sideMenuBtn'); await wait(500);
+  const box = ()=> op.evaluate(()=>{ const d = document.getElementById('sideDrawer'), r = d.getBoundingClientRect(); return [Math.round(r.left), getComputedStyle(d).visibility, getComputedStyle(d).transform]; });
+  const openBox = await box();
+  check('the open menu sits flush, so pages inside it fill the screen', openBox[0] === 0 && openBox[2] === 'none', openBox.join(' '));
+  await op.click('#settingsToggle'); await wait(400);
+  const page = await op.evaluate(()=>{ const r = document.getElementById('settingsCard').getBoundingClientRect(); return [r.left, r.top, Math.round(r.right - innerWidth)]; });
+  check('Settings fills the screen', page.every(n => Math.abs(n) < 1), page.join(' '));
+  const gone = await op.evaluate(()=> new Promise(done =>{ window.addEventListener('popstate', ()=> requestAnimationFrame(()=> done([document.getElementById('settingsCard').classList.contains('settings-full'), document.getElementById('sideDrawer').classList.contains('open')])), { once: true }); history.back(); }));
+  check('swiping back from Settings returns to the menu', !gone[0] && gone[1], gone.join(' '));
+  const shut = await op.evaluate(()=> new Promise(done =>{ window.addEventListener('popstate', ()=> requestAnimationFrame(()=> requestAnimationFrame(()=> done(getComputedStyle(document.getElementById('sideDrawer')).visibility))), { once: true }); history.back(); }));
+  check('...and again closes the menu at once, with no second slide', shut === 'hidden', shut);
+  await wait(300);
   // ---------- capital, and money the owner takes out ----------
   if(await op.isVisible('#activityBackBtn')) await op.click('#activityBackBtn'); await wait(400);
   if(await op.isVisible('#sideCloseBtn')) await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
@@ -530,6 +547,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
   });
   check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600Above capital₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
+  const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#capitalDesc b')), want]; });
+  check('what is above the capital is green, on the report and in Settings', green[0] === green[2] && green[1] === green[2], green.join(' / '));
   await op.click('.capital-line');
   check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
   await op.fill('#takeAmount', '700'); check('it warns before going below the capital', /takes you ₦100 below your capital/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
@@ -539,7 +558,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const inside = await op.evaluate(()=>{ const s = document.getElementById('setCatCapital').getBoundingClientRect(); return [...document.querySelectorAll('#setCatCapital input, #setCatCapital button')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }); });
   check('everything stays inside the card', inside);
   await twice(op, '#takeBtn');
-  check('taken out, it comes off what is above the capital', await until(async()=> /Above capital₦200From Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this month₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
+  check('taken out, it comes off what is above the capital', await until(async()=> /Above capital₦200From Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));

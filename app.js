@@ -1473,6 +1473,9 @@
   function closeSide(fromHistory){
     if(!sideOpen()) return;
     sideClosedAt = Date.now();
+    // A back swipe has already slid the page away, so the menu goes at once.
+    const root = document.documentElement;
+    if(fromHistory === true){ root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60); }
     sideDrawer.classList.remove('open');
     document.documentElement.classList.remove('side-open');
     sideDrawer.setAttribute('aria-hidden', 'true');
@@ -4359,8 +4362,10 @@
     const here = t => t.countIn && t.countIn.day === day && t.countIn.part === part;
     const into = movedTx().filter(t => here(t) && !hadIt(t, day, r)), late = day2.filter(t => !t.countIn && !hadIt(t, day, r) && Date.parse(t.date) < end);
     const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    // Already sorted by the owner, and the rest count in a later saved report: nothing left to ask.
+    const settled = into.length && next;
     return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span><strong>${profitOf(into)}</strong></div>` : '')
-      + (late.length && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
+      + (late.length && !settled && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
   }
   function openReportMoves(day){
     $('#moveDay').value = day; moveTicked.clear(); cashStatus('#moveStatus', '');
@@ -4388,6 +4393,9 @@
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))} ›</strong></button>`;
   };
   function openSettingsAt(cat){
+    // Straight to the section, without the menu sliding in first.
+    const root = document.documentElement;
+    root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
     openSide();
     if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
     if($(`#${cat}Body`).hidden) $(`#${cat} .perf-section-toggle`).click();
@@ -4402,14 +4410,15 @@
     $('#capitalSaveBtn').disabled = typed === (settings.capital || 0);
     $('#capitalSaveBtn').textContent = settings.capital && typed === settings.capital ? 'Saved' : 'Save';
     const now = shopNow(), above = now && settings.capital ? money2(now.total - settings.capital) : null;
-    $('#capitalDesc').textContent = settings.capital ? `${fmt(settings.capital)}${above === null ? '' : ` · ${fmt(Math.abs(above))} ${above < 0 ? 'below' : 'above'}`}` : 'What the shop should hold, and money you take out';
+    $('#capitalDesc').innerHTML = settings.capital ? `${fmt(settings.capital)}${above === null ? '' : ` · <b${above < 0 ? ' class="below"' : ''}>${fmt(Math.abs(above))} ${above < 0 ? 'below' : 'above'}</b>`}` : 'What the shop should hold, and money you take out';
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
       box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Counts ${fmt(now.pending)} pending.` : ''}</small>`;
     }
-    const today = localStamp(Date.now());
+    const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
+    weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
     $('#takeWhen').max = today;
     if(!takeWhenSet) $('#takeWhen').value = today;
     // What taking it would leave, before it's taken.
@@ -4417,9 +4426,9 @@
     note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
     note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
       : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} above your capital.`;
-    const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs), month = dayKey(new Date()).slice(0, 7);
-    const sum = list.filter(t => dayKey(new Date(t.atMs)).slice(0, 7) === month).reduce((a, t)=> a + t.amount, 0);
-    const html = !list.length ? '' : `<div class="count-line"><span>Taken out this month</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
+    const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs);
+    const sum = list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0);
+    const html = !list.length ? '' : `<div class="count-line"><span>Taken out this week</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
       `<div class="took-item"><span>${escapeHtml(t.note || 'Money taken out')}<small>${stampText(t.atMs)}</small></span><strong>−${fmt(t.amount)}</strong><button type="button" data-id="${escapeHtml(t.id)}">Remove</button></div>`).join('');
     const root = $('#takeList');
     if(root._html !== html){
