@@ -5385,7 +5385,7 @@
     recentTx = []; olderTx = []; olderState = 'idle'; olderGen++; transactions = [];
     teamNames = {}; teamMembers = {}; pendingUploads = 0;
     hideSettingsPanels();
-    closeEmailForm(); $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = '';
+    closeEmailForm(); $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = ''; $('#ownerUsernameStatus').textContent = '';
     if(!user){
       role = null; settingsUnlocked = false; placeSideCards();
       delete document.body.dataset.role;

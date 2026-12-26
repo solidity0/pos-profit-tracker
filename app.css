@@ -614,6 +614,7 @@
   button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
   /* Settings: changing the owner's email. */
+  .settings .edit-limit{ text-align: center; }
   .email-change{ margin-top: 12px; padding: 14px 12px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); }
   .email-change .field:first-child{ margin-top: 0; }
   .email-change-actions{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
