@@ -89,9 +89,6 @@
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
-  .side-head:has(> .top-right){ flex-wrap: wrap; }
-  .side-head > .top-right{ margin-left: auto; }
-  .side-head:has(> .top-right) .side-title{ order: 1; flex: 0 0 100%; text-align: center; }
   .top-context{ display:flex; align-items:center; justify-content:space-between; gap: 12px; margin: 4px 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
   .top-meta{ display:flex; flex-direction:column; align-items:flex-end; gap: 4px; flex-shrink:0; text-align:right; }
@@ -477,6 +474,7 @@
   .settings .settings-section > h3.term-c{ color: var(--ts); }
   .h3-note{ font-weight: 500; }
   .settings-section > .hint{ margin: 0 4px 12px; }
+  .same-title + .hint{ text-align: center; text-wrap: balance; }
   .settings-section > .capital-now{ margin: 0 0 12px; }
   .settings-box{ padding: 0 14px; border: 1px solid var(--line-soft); border-radius: 16px; background: var(--surface); overflow: hidden; }
   .settings-box > .row2, .settings-box > .row2.loan-dates{ display: block; }
@@ -536,7 +534,7 @@
   /* Full-screen Educational & Safety Tips (like Settings). */
   :is(#safetyCard, #activityCard).tips-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; height:auto !important; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex !important; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-  :is(#safetyCard, #activityCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 10px; flex:none; }
+  :is(#safetyCard, #activityCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
   :is(#safetyCard, #activityCard).tips-full :is(#safetyToggle, #activityToggle){ display:none; }
   :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width:720px; padding-bottom: 8px; }
   /* Profit trend (Performance Overview): one bar per hour / day / month of net profit. */
@@ -586,7 +584,7 @@
   /* Full-screen settings. */
   #settingsCard.settings-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-  #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 10px; flex:none; }
+  #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
   #settingsCard.settings-full #settingsToggle{ display:none; }
   #settingsCard.settings-full .settings-gate{ flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:720px; margin:0 auto; }
   #settingsCard.settings-full #settingsContent{ flex:1; min-height:0; max-height:none; overflow-y:auto; overscroll-behavior: contain; margin-top: 0; padding-bottom: 8px; }
@@ -601,9 +599,14 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  /* Inside Control Center, Settings, Activity and Tips: beside the X, with the title on a line of its own. */
-  #sideDrawer .calc-topbar:has(> .top-right){ grid-template-columns: 44px 1fr 44px !important; row-gap: 6px !important; }
-  .calc-topbar > .top-right{ grid-column: 2; justify-self: end; }
+  /* Inside Control Center, Settings, Activity and Tips: Back (or the logo) on the left, these
+     in the middle and the X on the right, all one height, with the title centred under them. */
+  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right){ display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 10px 8px; }
+  #sideDrawer :is(.calc-topbar, .side-head) > .top-right{ grid-column: 2; justify-self: center; }
+  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.top-right > button, .calc-back, .side-close){ height: 40px; border-radius: 12px; }
+  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.theme-toggle, .text-size-toggle, .calc-back, .side-close, .side-logo){ width: 40px; min-width: 40px; padding: 0; }
+  #sideDrawer .side-head:has(> .top-right) .side-logo{ height: 40px; border-radius: 12px; }
+  .side-head:has(> .top-right) .side-title{ grid-row: 2; grid-column: 1 / -1; text-align: center; }
   .calc-topbar:has(> .top-right) > .calc-topbar-title{ grid-row: 2; grid-column: 1 / -1; }
   .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
   .calc-back svg{ width:20px; height:20px; }
