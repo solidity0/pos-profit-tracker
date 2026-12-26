@@ -308,6 +308,7 @@ function sideAware(p){
   check('Logged-by filter: owner = 3 imported', await until(async()=> (await op.textContent('#txCount')).startsWith('3 transactions')), await op.textContent('#txCount'));
   await op.click('#loggedByFilter button:has-text("Everyone")');
   // Who has the app open right now "breathes" in the owner's filter.
+  check('the person picked is black in day mode, white in dark mode, like All', await until(()=> op.evaluate(()=>{ const [a, b] = ['#loggedByFilter', '#providerFilter'].map(f => getComputedStyle(document.querySelector(f + ' [data-val="All"]')).backgroundColor); return a === b && ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'].includes(a); })), await op.$eval('#loggedByFilter [data-val="All"]', e => getComputedStyle(e).backgroundColor));
   const liveNames = () => op.$$eval('#loggedByFilter button.live', els => els.map(e => e.textContent.trim()));
   check('names of people with the app open are "breathing" (owner and Test Staff; not Everyone)', await until(async()=> { const n = await liveNames(); return n.includes('Test Staff') && n.includes('Uweribe') && !n.includes('Everyone'); }, 15000), JSON.stringify(await liveNames()));
   await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/presence/${emu.TEST_ACCOUNTS[1].uid}?updateMask.fieldPaths=online`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ online:{ booleanValue:false } } }) });
@@ -1188,8 +1189,15 @@ function sideAware(p){
   check('...and never sees the app', !(await xp.isVisible('#appWrap')));
 
   // ---------- sign out ----------
+  const toolsIn = () => sp.evaluate(()=>{ const b = document.getElementById('signOutBtn'), r = b.getBoundingClientRect(); return (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b ? '' : 'covered ') + b.closest('.side-head, .tips-topbar, .top-bar').className; });
+  await sp.evaluate(()=> document.getElementById('sideMenuBtn').click()); await wait(500);
+  check('Aa, day/dark and Sign out are on the menu too', (await toolsIn()) === 'side-head', await toolsIn());
+  await sp.click('#safetyToggle'); await wait(500);
+  check('...and on Tips', /^calc-topbar tips-topbar/.test(await toolsIn()), await toolsIn());
   await sp.click('#signOutBtn'); check('sign out asks to confirm', (await sp.textContent('#signOutBtn')) === 'Confirm'); await wait(600); await sp.click('#signOutBtn');
   check('staff signs out back to the sign-in form', await until(()=> sp.isVisible('#authForm')));
+  check('...with nothing left open over it', await sp.evaluate(()=>{ const r = document.getElementById('authEmail').getBoundingClientRect(); return !document.querySelector('.tips-full, .settings-full, .side-drawer.open') && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id === 'authEmail'; }));
+  check('the calculator has its own bar, without those buttons', !(await sp.$('#calcCard .top-right')) && !!(await sp.$('.top-bar .top-right')));
   check('after signing out, no option is selected for the next person', !(await sp.$('#authRole button.active')));
   // ---------- settings never carry over between businesses on the same phone ----------
   await op.click('#signOutBtn'); await wait(600); await op.click('#signOutBtn');
