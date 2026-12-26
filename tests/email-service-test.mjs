@@ -83,11 +83,13 @@ const parts = mover.idToken.split('.'), old = JSON.parse(Buffer.from(parts[1], '
 res = await post('/change-email', { idToken: [parts[0], Buffer.from(JSON.stringify(old)).toString('base64url'), parts[2]].join('.'), email:'moved@test.com' });
 check('...and a password typed an hour ago', res.status === 401 && (await res.json()).error === 'sign_in_again', String(res.status));
 check('none of those sent anything', svc.state.sent.length === sentThen);
+const connectsThen = svc.state.connects.length;
 res = await post('/change-email', { idToken: mover.idToken, email:' Moved@test.com ' });
 const [linkMail, noticeMail] = svc.state.sent.slice(sentThen);
 check('the link goes to the new email and a notice to the old one', res.status === 200 && svc.state.sent.length === sentThen + 2 && linkMail.to[0].email === 'moved@test.com' && noticeMail.to[0].email === 'mover@test.com', String(res.status));
 check('neither names the provider, and the notice holds no code', !/firebase|ledger-3c7f0/i.test(linkMail.htmlContent + linkMail.textContent + noticeMail.htmlContent + noticeMail.textContent) && !/oobCode/.test(noticeMail.htmlContent + noticeMail.textContent));
 const signInAs = (email) => auth('accounts:signInWithPassword', { email, password:'secret123', returnSecureToken:true });
+check('both went over one connection, with one sign-in', svc.state.connects.length === connectsThen + 1, String(svc.state.connects.length - connectsThen));
 check('nothing changes until the link is opened', !!(await signInAs('mover@test.com')).idToken && !(await signInAs('moved@test.com')).idToken);
 await auth('accounts:update', { oobCode: codeIn(linkMail.htmlContent) });
 const moved = await signInAs('moved@test.com');
@@ -135,11 +137,25 @@ check('the log says which step failed, with no address or password', /smtp sign-
 svc.state.smtp = 'ok';
 res = await post('/reset', { email:'reset-me@test.com' });
 check('and it works again afterwards', res.status === 200 && svc.state.sent.at(-1).to[0].email === 'reset-me@test.com');
-const { sendMail, buildMessage } = await import('../email-service/smtp.js');
+// The app sends plain text, which a browser needn't ask permission for first.
+res = await post('/reset', { email:'reset-me@test.com' }, { 'Content-Type':'text/plain' });
+check('a request sent as plain text works the same', res.status === 200);
+// With the mail server far away, the trips to it are what the person waits for.
+svc.state.delay = 200;
+const slowStart = Date.now();
+res = await post('/reset', { email:'reset-me@test.com' });
+const slowMs = Date.now() - slowStart;
+check('an email takes no more than five trips to the mail server', res.status === 200 && slowMs < 1350, `${slowMs}ms at 200ms a trip`);
+svc.state.delay = 0;
+const { openMail, buildMessage } = await import('../email-service/smtp.js');
 let refused = '';
-const connectsBefore = svc.state.connects.length;
-for(const bad of ['a@test.com>\r\nRCPT TO:<b@test.com', 'a@test.com,b@test.com', '<a@test.com>']) await sendMail(svc.env.SMTP_CONNECT, { host:'x', port:1, user:'u', password:'p', from:'sender@test.com', to: bad, subject:'x', html:'x', text:'x' }).catch(e => { refused += e.message + ';'; });
-check('an address that could add another recipient is refused before connecting', refused === 'smtp address;'.repeat(3) && svc.state.connects.length === connectsBefore, refused);
+const commandsBefore = svc.state.commands.length;
+for(const bad of ['a@test.com>\r\nRCPT TO:<b@test.com', 'a@test.com,b@test.com', '<a@test.com>']){
+  const box = openMail(svc.env.SMTP_CONNECT, { host:'x', port:1, user:'u', password:'p' });
+  await box.send({ from:'sender@test.com', to: bad, subject:'x', html:'x', text:'x' }).catch(e => { refused += e.message + ';'; });
+  box.close();
+}
+check('an address that could add another recipient is refused', refused === 'smtp address;'.repeat(3) && !svc.state.commands.slice(commandsBefore).some(c => /^(MAIL|RCPT|DATA)/.test(c)), refused);
 check('a subject cannot add a header', !/^Bcc:/m.test(buildMessage({ fromName:'Ledger', from:'s@test.com', to:'a@test.com', subject:'Hi\r\nBcc: b@test.com', html:'x', text:'x' })));
 await svc.close();
 

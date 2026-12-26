@@ -18,7 +18,8 @@ function limiter(limit){
 function mailServer(state){
   return net.createServer(sock =>{
     let buf = '', inData = false, mail = {};
-    const say = t => sock.write(t + '\r\n');
+    // state.delay stands in for the distance to the server.
+    const say = t => state.delay ? setTimeout(()=> sock.write(t + '\r\n'), state.delay) : sock.write(t + '\r\n');
     sock.on('error', ()=>{});
     if(state.smtp === 'silent') return;
     // In two pieces, as a network can deliver it.
@@ -54,7 +55,7 @@ function parseMail(raw){
 
 export async function startEmailService({ port = 0, ipLimit = null, addressLimit = null } = {}){
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const state = { sent: [], tokenRequests: [], commands: [], connects: [], smtp: 'ok', publicKey };
+  const state = { sent: [], tokenRequests: [], commands: [], connects: [], smtp: 'ok', delay: 0, publicKey };
   let base = '';
   const env = {
     APP_URL: `${APP_ORIGIN}/index.html?emulator=1`, APP_ORIGIN, PROJECT_ID: 'ledger-3c7f0', WEB_API_KEY: 'test',
