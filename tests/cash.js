@@ -609,6 +609,30 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   await inSettings('setCatCapital', async()=>{ await twice(op, '#addList button'); check('added money entered by mistake can be removed too, and the capital goes back', await until(async()=> !(await text(op, '#addList')) && (await text(op, '#capitalDesc')) === '₦95,000'), await text(op, '#capitalDesc')); });
   check('...and so does the report', await until(async()=> /\+₦600 more than handed over/.test(await result(sp)) && !/Added by the owner/.test(await result(sp))), await result(sp));
+  // ---------- a shop with one terminal ----------
+  await op.click('#providerSeg [data-val="Opay"]'); await op.fill('#amount', '5000'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
+  await until(async()=> /OPay/.test(await text(op, '#logList')));
+  const shows = (p, s) => p.isVisible(s), termBoxes = p => p.$$eval('#countFields input[data-key^="t:"]', e => e.map(x => x.dataset.key).join());
+  await card(sp, 'count'); await sp.click('#countPart button[data-val="closing"]');
+  await inSettings('setCatTerminals', async()=>{
+    await op.locator('#useOpay').click();
+    check('OPay can be switched off in Settings', await until(async()=> /^OPay is off/.test(await text(op, '#usesStatus'))), await text(op, '#usesStatus'));
+    await op.locator('#setCatTerminals').screenshot({ path: path.join(OUT, 'one-terminal.png') });
+    await op.locator('#useMoniepoint').click();
+    check('...but not both of them', await op.isChecked('#useMoniepoint') && /the only one on/.test(await text(op, '#usesStatus')), await text(op, '#usesStatus'));
+    check('...and Settings names only the one in use', /^Moniepoint/.test(await text(op, '#setValTerminals')) && !/OPay/.test(await text(op, '#setValTerminals')), await text(op, '#setValTerminals'));
+    check("...OPay's rates go too, Moniepoint's stay", await op.evaluate(()=> document.querySelector('.op-heading').closest('.settings-section').style.display === 'none' && document.querySelector('.mp-heading').closest('.settings-section').style.display === ''));
+  });
+  check('with one terminal there is nothing to choose when logging, and it is Moniepoint', !(await shows(op, '#providerSeg')) && await op.getAttribute('#entryCard', 'data-provider') === 'Moniepoint');
+  check('...nor in the filter', await op.evaluate(()=> document.querySelector('#providerFilter').closest('.filter-group').style.display === 'none'));
+  check('...and staff see the same, without signing in again', await until(async()=> !(await shows(sp, '#providerSeg'))));
+  check('an OPay transaction logged before is still there', /OPay/.test(await text(op, '#logList')) && (await text(op, '#sumBaseFeeLabel')) === 'Moniepoint/OPay fee', await text(op, '#sumBaseFeeLabel'));
+  await op.evaluate(d =>{ const i = document.querySelector('#countDay'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, ymd(-20)); await wait(400);
+  check('a new report has no box for OPay', /t:Moniepoint/.test(await termBoxes(op)) && !/t:Opay/.test(await termBoxes(op)), await termBoxes(op));
+  await op.evaluate(d =>{ const i = document.querySelector('#countDay'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, ymd(0)); await wait(400);
+  check('the switch is in Activity', await until(async()=> /OPay switched off/.test(await op.evaluate(()=> document.querySelector('#activityList').textContent))));
+  await inSettings('setCatTerminals', async()=>{ await op.locator('#useOpay').click(); check('OPay can be switched back on', await until(async()=> /^OPay is on/.test(await text(op, '#usesStatus')))); });
+  check('...and is back for everyone', await shows(op, '#providerSeg') && await until(()=> shows(sp, '#providerSeg')));
   // ---------- opening again ----------
   await op.evaluate(()=> scrollTo(0, 40)); await wait(300);
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(1200);

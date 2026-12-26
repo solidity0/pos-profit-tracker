@@ -65,6 +65,7 @@
     },
     customerFees: { 100:50, 500:50, 1000:100, 2000:100, 5000:150, 10000:200, 15000:250, 20000:300 },
     customerFeeAboveRate: 100,
+    providers: ['Moniepoint', 'Opay'], // which of the two this shop uses: the other is hidden everywhere
     terminals: [], // terminals besides Moniepoint and OPay, for Daily Reports only: [{ id, name }]
     loanRepayments: [], // Deductions, what leaves the account every day: [{ from: day, to: last day or null, amount, name, part: the report it comes off }], oldest first
     capital: 0, // what the shop should always hold, for the owner's own view: 0 = not set
@@ -857,6 +858,25 @@
   let legacyTransactions = [];
   let importDone = false;
 
+  const PROVIDERS = ['Moniepoint', 'Opay'];
+  const inUse = p => settings.providers.includes(p);
+  // "Moniepoint/OPay", or just the one in use. One that's switched off is still named beside its old transactions.
+  const usedNames = (list, between) => PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay).join(between);
+  // A terminal the shop doesn't use goes from logging, the filter, Daily Reports and the fees, for everyone.
+  function applyTerminalsInUse(){
+    const one = settings.providers.length === 1;
+    PROVIDERS.forEach(p => document.querySelectorAll(`#providerSeg [data-val="${p}"], #providerFilter [data-val="${p}"]`).forEach(b =>{ b.style.display = inUse(p) ? '' : 'none'; }));
+    $('#providerSeg').style.display = one ? 'none' : '';
+    $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
+    if(!inUse(state.provider)) $(`#providerSeg [data-val="${settings.providers[0]}"]`).click();
+    if(one && state.providerFilter !== 'All') $('#providerFilter [data-val="All"]').click();
+    $('.mp-heading').closest('.settings-section').style.display = inUse('Moniepoint') ? '' : 'none';
+    $('.op-heading').closest('.settings-section').style.display = inUse('Opay') ? '' : 'none';
+    $('#mpFeeTableToggle').parentElement.style.display = inUse('Moniepoint') ? '' : 'none';
+    $('#usedNames').textContent = usedNames([], '/');
+    $('#useMoniepoint').checked = inUse('Moniepoint'); $('#useOpay').checked = inUse('Opay');
+  }
+
   function applyParsedSettings(parsed){
     const defaultRates = settings.rates; // capture fresh defaults before they get overwritten below
     const defaultCustomerFees = settings.customerFees;
@@ -875,6 +895,8 @@
     if(parsed.stampEnabled === false){
       settings.stampFlat = 0;
     }
+    settings.providers = PROVIDERS.filter(p => (parsed.providers || PROVIDERS).includes(p));
+    if(!settings.providers.length) settings.providers = PROVIDERS.slice();
     delete settings.vatEnabled;
     delete settings.stampEnabled;
     settingsNoted = JSON.stringify(settings);
@@ -899,6 +921,7 @@
     $('#autosaveEnabled').checked = !!settings.autosaveEnabled;
     setFmt('#autosaveFlat', settings.autosaveFlat);
     $('#stampOnWithdrawal').checked = !!settings.stampOnWithdrawal;
+    applyTerminalsInUse();
     renderServiceFeeInputs();
     renderComboFeeInputs();
     renderServiceFeeReference();
@@ -938,6 +961,7 @@
       .forEach(([k, label, show]) => add(`${providerDisplay(p)} ${label}`, was.rates[p][k], now.rates[p][k], show)));
     feeTiers.forEach(t => add(`Service fee for ${fmt(t)}`, was.customerFees[t] || 0, now.customerFees[t] || 0, money));
     comboRanges.forEach(r => add(`Withdraw+Transfer fee ${r.label}`, was.customerFeesCombo[r.id] || '', now.customerFeesCombo[r.id] || '', plain));
+    PROVIDERS.forEach(p =>{ const on = (now.providers || PROVIDERS).includes(p); if(on !== (was.providers || PROVIDERS).includes(p)) out.push(`${providerDisplay(p)} switched ${on ? 'on' : 'off'}`); });
     const old = was.terminals || [], cur = now.terminals || [];
     cur.forEach(t =>{ const o = old.find(x => x.id === t.id); if(!o) out.push(`Terminal ${t.name} added`); else if(o.name !== t.name) out.push(`Terminal ${o.name} renamed ${t.name}`); });
     old.forEach(t =>{ if(!cur.some(x => x.id === t.id)) out.push(`Terminal ${t.name} removed`); });
@@ -1445,7 +1469,7 @@
     renderMenuValues();
     const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
-      Terminals: (settings.terminals || []).filter(t => t.name).map(t => t.name).join(', ') || 'None added',
+      Terminals: settings.providers.map(providerDisplay).concat((settings.terminals || []).filter(t => t.name).map(t => t.name)).join(', '),
       Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: 'Download',
       Admin: 'All businesses' };
     Object.keys(values).forEach(k =>{ $('#setVal' + k).textContent = values[k]; });
@@ -2593,6 +2617,7 @@
 
     const LOCK_HTML = `${eyeOffSvg}<span class="lock-dots">••••</span>`;
     $('#sumCustomerFee').textContent = fmt(sumCustomer);
+    $('#sumBaseFeeLabel').textContent = usedNames(filtered, '/') + ' fee';
     $('#sumBaseFee').textContent = '−' + fmt(sumBase);
     // Fee, VAT and stamp duty totals are shown to everyone; only auto-save is owner-only.
     $('#sumVat').textContent = '−' + fmt(sumVat);
@@ -3037,7 +3062,7 @@
 
     const periodLabels = { today: 'Today', week: 'This Week', month: 'This Month', all: 'All Time', custom: customRangeLabel() };
     const periodLabel = periodLabels[state.period] || 'Today';
-    const providerLabel = state.providerFilter === 'All' ? 'Moniepoint + OPay' : providerDisplay(state.providerFilter);
+    const providerLabel = state.providerFilter === 'All' ? usedNames(filtered, ' + ') : providerDisplay(state.providerFilter);
     const now = new Date();
 
     const { jsPDF } = window.jspdf;
@@ -3064,7 +3089,7 @@
     const summaryRows = [
       ['VAT', '-' + fmtPdf(sumVat)],
       ['Stamp duty', '-' + fmtPdf(sumStamp)],
-      ['Moniepoint/OPay fee', '-' + fmtPdf(sumBase)]
+      [usedNames(filtered, '/') + ' fee', '-' + fmtPdf(sumBase)]
     ];
     if(sumAutosave > 0) summaryRows.push(['Auto-save (Moniepoint)', '-' + fmtPdf(sumAutosave)]);
     summaryRows.push(['Customer fees collected', fmtPdf(sumCustomer)]);
@@ -3664,7 +3689,9 @@
     settingsUnsub = fb.onSnapshot(bdoc('settings', 'shop'), (snap)=>{
       if(snap.metadata.hasPendingWrites || settingsSaving > 0) return; // our own edit echoing back
       if(!snap.exists()){
-        // First run: publish the owner's current rates so the salesperson's phone uses them.
+        // First run: publish the owner's current rates so the salesperson's phone uses them,
+        // with the terminal they chose when signing up.
+        if(role === 'owner' && Array.isArray(bizMeta.providers)){ applyParsedSettings({ providers: bizMeta.providers }); populateSettingsUI(); }
         if(role === 'owner' && !snap.metadata.fromCache) saveSettings();
         return;
       }
@@ -4190,6 +4217,27 @@
     }).join('');
   }
 
+  // --- Moniepoint and OPay (Settings): the one a shop doesn't use can be switched off.
+  // What the last report had in a terminal: switched off with money in it, the next one comes up short.
+  function lastHeld(id){
+    const today = dayKey(new Date()), c = counts[today], part = partsIn(c).pop();
+    const last = part ? c[part] : (lastReportBefore(today) || {}).report;
+    return ((last && last.terminals.find(t => t.id === id)) || {}).amount || 0;
+  }
+  [['#useMoniepoint', 'Moniepoint'], ['#useOpay', 'Opay']].forEach(([sel, p]) => $(sel).addEventListener('change', ()=>{
+    const on = $(sel).checked, name = providerDisplay(p);
+    if(!on && settings.providers.length === 1){
+      $(sel).checked = true;
+      return cashStatus('#usesStatus', `${name} is the only one on. Switch the other one on first.`, 'error');
+    }
+    settings.providers = PROVIDERS.filter(x => x === p ? on : inUse(x));
+    saveSettings();
+    applyTerminalsInUse(); renderCount(); refreshAuto(); render(); renderSettingsValues();
+    const held = on ? 0 : lastHeld(p);
+    if(held) cashStatus('#usesStatus', `${name} is off. Your last report had ${fmt(held)} in it, so move that money out or the next report will be short by it.`, 'error');
+    else cashStatus('#usesStatus', `${name} is ${on ? 'on' : 'off'} ✓`, 'deepgreen');
+  }));
+
   // --- Other terminals (Settings)
   // Names typed but not saved with ✓ yet, by terminal id (a new one starts blank).
   let terminalDrafts = {};
@@ -4364,7 +4412,7 @@
     }));
   }
   function countTerminals(saved){
-    const list = [{ id: 'Moniepoint', name: 'Moniepoint' }, { id: 'Opay', name: 'OPay' }]
+    const list = PROVIDERS.filter(inUse).map(p => ({ id: p, name: providerDisplay(p) }))
       .concat((settings.terminals || []).filter(t => t.name));
     ((saved && saved.terminals) || []).forEach(t =>{ if(!list.some(x => x.id === t.id)) list.push({ id: t.id, name: t.name }); });
     // Every Moniepoint together first, then every OPay, then the rest in the order they were added.
@@ -5655,6 +5703,9 @@
     if(note){ $('#authStatus').className = 'status error'; $('#authStatus').textContent = note; }
   }
 
+  // "Which terminal do you use?" on the sign-up forms: null until one is picked.
+  const pickedProviders = form => { const on = $(`${form} .uses-pick input:checked`); return on && on.value.split(' '); };
+  const PICK_MSG = 'Choose the terminal you use: Moniepoint, OPay or both.';
   function showSetup(isLegacy){
     if(!isLegacy && currentUser && !currentUser.emailVerified){ showVerify(); return; }
     showGate('setup');
@@ -5663,18 +5714,21 @@
       if(pending){
         if(!$('#setupBizName').value) $('#setupBizName').value = pending.name || '';
         if(!$('#setupOwnerName').value) $('#setupOwnerName').value = pending.ownerName || '';
+        const was = !pickedProviders('#setupForm') && pending.providers && $(`#setupForm .uses-pick input[value="${pending.providers.join(' ')}"]`);
+        if(was) was.checked = true;
       }
     }
     $('#setupIntro').innerHTML = isLegacy
       ? '<strong>Name your business</strong><br>The ledger now supports separate businesses. Name yours, and everything you have now — transactions, settings and your team — moves into it. The old copy is kept as a backup.'
       : '<strong>Finish setting up your business</strong><br>Your account was created but your business wasn\'t. Name it to continue.';
     $('#setupForm').dataset.legacy = isLegacy ? '1' : '';
+    $('#setupForm .uses-pick').style.display = isLegacy ? 'none' : ''; // their settings move with them
     $('#setupSubmit').textContent = isLegacy ? 'Create my business and move my ledger' : 'Create my business';
     $('#setupOwnerName').value = $('#setupOwnerName').value || '';
   }
 
   // Creates businesses/{uid} last, so the app opens only once everything is in place.
-  async function createBusiness(name, ownerName, statusEl, isLegacy, username, phone){
+  async function createBusiness(name, ownerName, statusEl, isLegacy, username, phone, providers){
     // termsAcceptedAt must be the server time of this write (the rules check it).
     const uid = currentUser.uid;
     bizId = uid;
@@ -5699,6 +5753,8 @@
       approved: uid === PLATFORM_ADMIN_UID
     };
     if(phone) bizDoc.ownerPhone = normalizePhone(phone);
+    // Becomes a setting once Ledger opens (nothing can be saved to Settings before approval).
+    if(providers) bizDoc.providers = providers;
     // The username picked at sign-up goes in the same batch: once the business exists and is
     // waiting for approval, the owner can't change it until it's approved.
     if(username){
@@ -5952,6 +6008,8 @@
     const password = $('#signupPassword').value;
     const st = $('#authStatus');
     if(!name || !ownerName || !email || !phone || !password){ st.className = 'status error'; st.textContent = 'Enter the business name, your name, your email, your phone number and a password.'; return; }
+    const providers = pickedProviders('#signupForm');
+    if(!providers){ st.className = 'status error'; st.textContent = PICK_MSG; return; }
     // A real number helps the Ledger team check new sign-ups before approving them.
     if(!/^\+?[0-9][0-9 ()-]{8,}$/.test(phone) || !validPhone(normalizePhone(phone))){ st.className = 'status error'; st.textContent = 'Enter a valid phone number, e.g. 0803 123 4567.'; return; }
     {
@@ -5974,7 +6032,7 @@
     try{
       const cred = await fb.createUserWithEmailAndPassword(fb.auth, email, password);
       currentUser = cred.user;
-      savePending({ name, ownerName, username, phone: normalizePhone(phone) });
+      savePending({ name, ownerName, username, phone: normalizePhone(phone), providers });
       await sendVerifyEmail(cred.user);
       $('#signupPassword').value = '';
       st.textContent = '';
@@ -6006,7 +6064,7 @@
         // and they can pick another in Settings once approved.
         let username = '';
         if(pending.username){ try{ if(!(await ownerUsernameProblem(pending.username))) username = pending.username; }catch(e){} }
-        await createBusiness(pending.name, pending.ownerName, st, false, username, pending.phone || '');
+        await createBusiness(pending.name, pending.ownerName, st, false, username, pending.phone || '', pending.providers);
         clearPending();
         st.textContent = '';
         if(!role) findBusiness(currentUser);
@@ -6043,12 +6101,14 @@
     const isAdminLogin = currentUser.uid === PLATFORM_ADMIN_UID;
     if(!name || !ownerName || (!isAdminLogin && !$('#setupPhone').value.trim())){ st.className = 'status error'; st.textContent = isAdminLogin ? 'Enter your business name and your name.' : 'Enter your business name, your name and your phone number.'; return; }
     if(!isAdminLogin && !validPhone(phone)){ st.className = 'status error'; st.textContent = 'Enter a valid phone number, e.g. 0803 123 4567.'; return; }
+    const legacySetup = $('#setupForm').dataset.legacy === '1', providers = legacySetup ? null : pickedProviders('#setupForm');
+    if(!legacySetup && !providers){ st.className = 'status error'; st.textContent = PICK_MSG; return; }
     if(!$('#setupTerms').checked){ st.className = 'status error'; st.textContent = 'Tick the box to agree to the Terms of Use and Privacy Policy.'; return; }
     const btn = $('#setupSubmit');
     btn.disabled = true;
     pendingSignup = { name, ownerName };
     try{
-      await createBusiness(name, ownerName, st, $('#setupForm').dataset.legacy === '1', '', phone);
+      await createBusiness(name, ownerName, st, legacySetup, '', phone, providers);
       clearPending();
       st.textContent = '';
     }catch(err){

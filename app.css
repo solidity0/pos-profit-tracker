@@ -498,6 +498,12 @@
   .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--deepgreen); }
   .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); }
   .settings-box .switchrow input[type="checkbox"]:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  /* Moniepoint and OPay, on or off. */
+  .settings-box .uses-row:first-child{ border-top: none; }
+  .settings-box .uses-row label{ display: flex; align-items: center; flex: 1; min-height: 54px; cursor: pointer; }
+  .uses-row .provider-avatar, .uses-pick .provider-avatar{ width: 26px; height: 26px; }
+  .uses-row .provider-avatar.letter, .uses-pick .provider-avatar.letter{ background: var(--mp); }
+  .settings-box .uses-row ~ .status{ margin: 0 -14px; padding: 12px 14px; border-top: 1px solid var(--line-soft); }
   .pdfbtn[hidden]{ display: none; }
   /* Nothing in it but a button: no box around it. */
   .settings-box:has(> .pdfbtn:first-child), .settings-box:has(> #terminalsEditor:empty){ padding: 0; border: none; border-radius: 0; background: none; }
@@ -1057,6 +1063,17 @@
   .auth-calc-btn:active{ transform: scale(0.99); }
   .auth-gate > .legal-footer a{ color: var(--mp-soft); }
   .auth-card .status:empty{ min-height: 0; margin: 0; }
+  /* Which terminal a new business uses: Moniepoint, OPay or both. */
+  .uses-pick{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 4px 0 14px; padding: 0; border: none; }
+  .uses-pick legend{ width: 100%; margin-bottom: 8px; padding: 0; font-size: 13.5px; font-weight: 600; color: var(--text); text-align: center; }
+  .uses-pick label{ position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 13px 4px 11px; border: 1.5px solid var(--line-soft); border-radius: 14px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+  .auth-card .uses-pick input{ position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: none; opacity: 0; cursor: pointer; }
+  .uses-pick label:has(input:checked){ border-color: var(--mp); box-shadow: 0 0 0 3px var(--mp-tint); }
+  .uses-pick label:has(input:focus-visible){ outline: 2px solid var(--mp); outline-offset: 2px; }
+  .uses-icons{ display: flex; }
+  .uses-pick .provider-avatar{ margin: 0; }
+  .uses-icons .provider-avatar + .provider-avatar{ margin-left: -6px; }
+  .uses-pick p{ grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted-strong); text-align: center; }
   .terms-check{ display:flex; align-items:flex-start; gap:9px; text-align:left; font-size: 12px; color: var(--muted-strong); line-height:1.5; margin: 2px 0 12px; cursor:pointer; }
   .terms-check span{ flex:1; min-width:0; }
   .auth-card .terms-check input{ width:18px; height:18px; padding:0; margin: 2px 0 0; flex-shrink:0; accent-color: var(--theme); -webkit-appearance: checkbox; appearance: checkbox; }
