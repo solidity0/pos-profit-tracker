@@ -480,7 +480,7 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  .calc-back{ display:inline-flex; align-items:center; gap:4px; height:40px; padding: 0 14px 0 8px; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
+  .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
   .calc-back svg{ width:20px; height:20px; }
   .calc-topbar-title{ font-family:'Space Grotesk',sans-serif; font-size:13px; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; color: var(--muted); }
   /* Four fixed sections, top to bottom: history, running answer, display, keypad. Their
@@ -611,6 +611,7 @@
   button.count-line.later{ cursor: pointer; }
   button.count-line.later span, button.count-line.later strong{ color: var(--theme-soft); }
   button.count-line.capital-line{ padding-top: 2px; }
+  button.count-line.capital-line span, button.count-line.capital-line strong{ color: var(--profit); }
   button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
   /* Settings: changing the owner's email. */
@@ -621,6 +622,8 @@
   .email-change-actions .pdfbtn{ margin-top: 0; }
   .email-waiting{ margin-top: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1.5px dashed var(--line); font-size: 12.5px; line-height: 1.55; text-align: center; color: var(--text); overflow-wrap: anywhere; }
   /* Settings: how the shop stands against its capital, and what was taken out. */
+  #capitalDesc b{ font-weight: 600; color: var(--profit); }
+  #capitalDesc b.below{ color: var(--loss); }
   .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
   .capital-now span{ display: block; font-size: 11.5px; font-weight: 600; color: var(--muted-strong); }
   .capital-now strong{ display: block; margin: 3px 0 5px; font: 700 26px 'Space Grotesk', sans-serif; color: var(--profit); }
@@ -856,7 +859,9 @@
   }
   /* On a phone the menu fills the screen (no strip of dimmed page beside it). */
   @media (max-width: 1023px){
-    .side-drawer{ width: calc(100vw / var(--app-zoom, 1)); left: calc(-100vw / var(--app-zoom, 1) - 24px); border-right: none; box-shadow: none; }
+    .side-drawer{ width: calc(100vw / var(--app-zoom, 1)); left: 0; transform: translate3d(-100%, 0, 0); transition: transform .28s cubic-bezier(.22,.8,.3,1), visibility .28s; border-right: none; box-shadow: none; }
+    /* Back to none once open: the full-screen pages inside it are placed against the screen. */
+    .side-drawer.open{ transform: none; }
     .side-backdrop{ display: none; }
     /* Nothing of the page shows behind it (an iPhone back swipe can redraw the strip under
        Safari's toolbar from the page): hidden once the menu has slid in, back at once on close. */
@@ -868,6 +873,13 @@
   .side-drawer #settingsCard:not(.settings-full) #settingsContent{ max-height: none; overflow: visible; }
   .side-drawer #safetyCard:has(#safetyContent[style*="block"]){ height: auto; }
   .side-drawer #safetyContent{ max-height: none; overflow: visible; }
+  /* Closed by the phone's own back swipe, which has already slid the page: no second slide. */
+  html.side-now .side-drawer, html.side-now .side-backdrop, html.side-now #appWrap > *{ transition: none !important; }
+  /* What's in Settings, Tips and Activity eases in, on the graphics chip only, so it stays
+     smooth. The bar with the X stays still, so a quick tap on it never misses. */
+  @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
+  #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
+  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: none; } }
   .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }

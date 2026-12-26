@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=48c3040b" />
+<link rel="stylesheet" href="app.css?v=d70ca1c7" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -460,7 +460,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="card" id="safetyCard">
     <div class="calc-topbar tips-topbar">
-      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Close tips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <span class="calc-topbar-title">Educational &amp; Safety Tips</span>
       <span></span>
     </div>
@@ -486,7 +486,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <span>Calculator</span>
     </button>
     <div class="calc-topbar">
-      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Back to the home page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Close calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <span class="calc-topbar-title">Calculator</span>
       <span></span>
     </div>
@@ -528,7 +528,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="card owner-only" id="settingsCard">
     <div class="calc-topbar settings-topbar">
-      <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Back to the home page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+      <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <span class="calc-topbar-title">Settings</span>
       <span></span>
     </div>
@@ -562,7 +562,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="field"><label>Your username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
         <button class="pdfbtn" id="ownerUsernameBtn" type="button" style="margin-top:0;">Save username</button>
         <div class="status" id="ownerUsernameStatus"></div>
-        <div class="hint" style="text-align:center;">Sign in with this or your email. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
+        <div class="hint" style="text-align:center;">Sign in with this or your email. Type it exactly as you save it here, capital and small letters included. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
        </div>
       </section>
 
@@ -846,7 +846,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <!-- Activity (owner): who's on now, last sign-ins, and everything done in Ledger. -->
       <div class="card owner-only" id="activityCard">
         <div class="calc-topbar tips-topbar">
-          <button class="calc-back" id="activityBackBtn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+          <button class="calc-back" id="activityBackBtn" type="button" aria-label="Close activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
           <span class="calc-topbar-title">Activity</span>
           <span></span>
         </div>
@@ -884,6 +884,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=fff2654c"></script>
+<script src="app.js?v=afe88cf8"></script>
 </body>
 </html>

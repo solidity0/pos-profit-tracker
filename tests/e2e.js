@@ -217,7 +217,7 @@ function sideAware(p){
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
   check("the owner's menu: Filter, then Activity, then Tips and Settings", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,safetyCard,settingsCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
   await op.click('#activityToggle');
-  check('...it opens full screen with a Back button', await until(()=> op.evaluate(()=> document.getElementById('activityCard').classList.contains('tips-full'))) && await op.isVisible('#activityBackBtn'));
+  check('...it opens full screen with an X button', await until(()=> op.evaluate(()=> document.getElementById('activityCard').classList.contains('tips-full'))) && await op.isVisible('#activityBackBtn'));
   check('...listing the team: Test Staff online now, with a last sign-in time', await until(async()=> /Test Staff[\s\S]*Online now[\s\S]*Last sign-in: /.test(await op.textContent('#activityTeam')), 10000), (await op.textContent('#activityTeam')).replace(/\s+/g, ' '));
   check('...and recent activity: their sign-in, the delete (with what it was) and the restore', await until(async()=> { const t = await op.textContent('#activityList'); return /Test Staff signed in/.test(t) && /Test Staff deleted a transaction/.test(t) && /logged by Test Staff/.test(t) && /restored a transaction/.test(t); }, 10000), (await op.textContent('#activityList')).replace(/\s+/g, ' ').slice(0, 300));
   // The Recent activity date filter, including a period older than the 7 days loaded for Team.
@@ -646,7 +646,7 @@ function sideAware(p){
   {
     await op.click('#calcToggle');
     const full = await op.evaluate(()=>{ const r = document.getElementById('calcCard').getBoundingClientRect(); return r.top === 0 && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight; });
-    check('calculator opens full screen with a Back button', full && await op.isVisible('#calcBackBtn'));
+    check('calculator opens full screen with an X button', full && await op.isVisible('#calcBackBtn'));
     // Where the keypad starts on the actual screen (found by probing, so the text-size zoom can't skew it).
     const keypadTop = () => op.evaluate(()=>{ const g = document.querySelector('#calcCard .calc-grid'); const x = innerWidth / 2; for(let y = 0; y < innerHeight; y += 2){ const e = document.elementFromPoint(x, y); if(e && g.contains(e)) return y; } return -1; });
     const topNormal = await keypadTop();
@@ -718,7 +718,7 @@ function sideAware(p){
     // Settings on a computer open full screen straight away (no separate full-screen button).
     const settingsFull = () => pc.evaluate(()=> document.getElementById('settingsCard').classList.contains('settings-full'));
     await pc.click('#settingsToggle');
-    check('on a computer settings open full screen, with Back and no full-screen button', await until(settingsFull) && await pc.isVisible('#settingsBackBtn') && !(await pc.isVisible('#settingsExpandBtn')));
+    check('on a computer settings open full screen, with an X and no full-screen button', await until(settingsFull) && await pc.isVisible('#settingsBackBtn') && !(await pc.isVisible('#settingsExpandBtn')));
     await pc.click('#setCatRates .perf-section-toggle');
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
     check('a Settings category closes from its heading', await until(async()=> !(await pc.isVisible('#billFee'))));
@@ -731,7 +731,7 @@ function sideAware(p){
     // Educational & Safety Tips open full screen too.
     const tipsFull = () => pc.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full'));
     await pc.click('#safetyToggle');
-    check('Educational & Safety Tips open full screen with a Back button', await until(tipsFull) && await pc.isVisible('#tipsBackBtn') && await pc.isVisible('#safetyTipsList'));
+    check('Educational & Safety Tips open full screen with an X button', await until(tipsFull) && await pc.isVisible('#tipsBackBtn') && await pc.isVisible('#safetyTipsList'));
     await pc.keyboard.press('Escape');
     check('...Esc closes them and leaves the menu open', await until(async()=> !(await tipsFull())) && await pc.isVisible('#sideDrawer'));
     await pc.click('#safetyToggle'); await until(tipsFull); await pc.click('#tipsBackBtn');
@@ -751,7 +751,7 @@ function sideAware(p){
     await openByPointing();
     await pointAndClick('#safetyToggle'); await until(tipsFull); await pointAndClick('#tipsBackBtn');
     await until(async()=> !(await tipsFull())); await pc.waitForTimeout(1000);
-    check('opened by pointing, Back from Tips returns to the menu (not the home page)', await pc.isVisible('#sideDrawer') && await pc.isVisible('#safetyToggle'));
+    check('opened by pointing, Back from Tips returns to the menu (not the home page)', await pc.isVisible('#sideDrawer') && await pc.isVisible('#safetyToggle'), await pc.evaluate(()=> JSON.stringify([history.state, document.getElementById('sideDrawer').className, document.getElementById('safetyCard').className])));
     await pointAndClick('#settingsToggle'); await until(settingsFull); await pointAndClick('#settingsBackBtn');
     await until(async()=> !(await settingsFull())); await pc.waitForTimeout(1000);
     check('...and so does Back from Settings', await pc.isVisible('#sideDrawer') && await pc.isVisible('#settingsToggle'));
@@ -790,7 +790,7 @@ function sideAware(p){
   {
     await op.click('#settingsToggle');
     const full = await op.evaluate(()=>{ const r = document.getElementById('settingsCard').getBoundingClientRect(); return r.top === 0 && Math.round(r.height) === innerHeight; });
-    check('settings open full screen with a Back button', full && await op.isVisible('#settingsBackBtn') && await op.isVisible('#settingsContent'));
+    check('settings open full screen with an X button', full && (await op.textContent('#settingsBackBtn')).trim() === '' && (await op.getAttribute('#settingsBackBtn', 'aria-label')) === 'Close settings' && await op.isVisible('#settingsBackBtn') && await op.isVisible('#settingsContent'));
     await op.click('#settingsBackBtn');
     check('Back closes settings', !(await op.isVisible('#settingsContent')) && await op.isVisible('#settingsToggle'));
     await op.click('#settingsToggle'); await op.goBack();
@@ -935,11 +935,19 @@ function sideAware(p){
   await op.fill('#ownerUsernameInput', 'no good!'); await op.click('#ownerUsernameBtn');
   check('a badly formed owner username is refused', await until(async()=> /3–30 letters/.test(await op.textContent('#ownerUsernameStatus'))), await op.textContent('#ownerUsernameStatus'));
   await op.fill('#ownerUsernameInput', 'Uweribe'); await op.click('#ownerUsernameBtn');
-  check('owner saves a username', await until(async()=> /Saved ✓/.test(await op.textContent('#ownerUsernameStatus'))) && (await op.$eval('#ownerUsernameInput', e=>e.value)) === 'uweribe', await op.textContent('#ownerUsernameStatus'));
+  check('owner saves a username', await until(async()=> /Saved ✓/.test(await op.textContent('#ownerUsernameStatus'))) && (await op.$eval('#ownerUsernameInput', e=>e.value)) === 'Uweribe', await op.textContent('#ownerUsernameStatus'));
+  await op.fill('#ownerUsernameInput', 'uweribe'); await op.click('#ownerUsernameBtn'); check('only the capitals can be changed too', await until(async()=> /Saved ✓ You can now sign in with "uweribe"/.test(await op.textContent('#ownerUsernameStatus'))), await op.textContent('#ownerUsernameStatus'));
+  await op.fill('#ownerUsernameInput', 'Uweribe'); await op.click('#ownerUsernameBtn'); check('...and back, and it is kept', await until(async()=> /sign in with "Uweribe"/.test(await op.textContent('#ownerUsernameStatus'))) && (await fetch(emu.DB + '/v1/projects/ledger-3c7f0/databases/(default)/documents/usernames/uweribe', { headers:{ Authorization:'Bearer owner' } })).status === 200, await op.textContent('#ownerUsernameStatus'));
   await leaveSettings(op);
   {
     const OU = await ctx(b, 'owner-username'); const up = OU.p;
-    await signIn(up, 'uweribe', 'secret123', 'owner');
+    for(const wrong of ['uweribe', 'UWERIBE']){
+      await signIn(up, wrong, 'secret123', 'owner');
+      check(`"${wrong}" does not open an account saved as "Uweribe"`, await until(async()=> /exactly as you saved it/.test(await up.textContent('#authStatus')), 15000) && !(await up.isVisible('#appWrap')), await up.textContent('#authStatus'));
+      await up.reload(); await until(()=> up.isVisible('#authForm'), 15000);
+      check('...and leaves nobody signed in', await up.isVisible('#authForm') && !(await up.isVisible('#appWrap')));
+    }
+    await signIn(up, 'Uweribe', 'secret123', 'owner');
     check('owner signs in with their username', await until(async()=> /^Triumph Ventures · /.test(await up.textContent('#whoLabel')), 20000), await up.textContent('#whoLabel'));
     await OU.c.close();
   }
@@ -989,7 +997,7 @@ function sideAware(p){
   check('...and the list shows Ada as Active', await until(async()=> /Ada Stores[\s\S]*Status\s*Active/.test(await op.textContent('#adminList'))), (await op.textContent('#adminList')).replace(/\s+/g,' ').slice(0,200));
   await op.click('#settingsBackBtn');
   check('new owner gets their own business', await until(async()=> (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel'));
-  check('the username chosen at sign-up is saved', await until(async()=> (await ap.$eval('#ownerUsernameInput', e=>e.value)) === 'adastores'), await ap.$eval('#ownerUsernameInput', e=>e.value));
+  check('the username chosen at sign-up is saved', await until(async()=> (await ap.$eval('#ownerUsernameInput', e=>e.value)) === 'AdaStores'), await ap.$eval('#ownerUsernameInput', e=>e.value));
   check('a new business starts with auto-save at ₦0', await until(async()=> (await ap.$eval('#autosaveFlat', e=>e.value)) === '0'), await ap.$eval('#autosaveFlat', e=>e.value));
   await ap.click('#summaryToggle'); await ap.click('#periodTabs button[data-val="all"]');
   check("new business starts empty (can't see Triumph's data)", await until(async()=> (await ap.textContent('#txCount')).startsWith('0 transactions')), await ap.textContent('#txCount'));
@@ -1147,7 +1155,7 @@ function sideAware(p){
   // ---------- settings never carry over between businesses on the same phone ----------
   await op.click('#signOutBtn'); await wait(600); await op.click('#signOutBtn');
   await op.waitForSelector('#authForm', { state:'visible' });
-  await op.click('#authRole button[data-val="owner"]'); await op.fill('#authEmail', 'adastores'); await op.fill('#authPassword', 'secret123'); await op.click('#authSubmit');
+  await op.click('#authRole button[data-val="owner"]'); await op.fill('#authEmail', 'AdaStores'); await op.fill('#authPassword', 'secret123'); await op.click('#authSubmit');
   check('a second owner signs in on the same phone', await until(async()=> (await op.textContent('#whoLabel')) === 'Ada Stores Ltd · Ada · OWNER', 15000), await op.textContent('#whoLabel'));
   check("...and starts with their own rates, not the previous business's", await until(async()=> (await op.$eval('#mp_transfer', e=>e.value)) === '20' && (await op.$eval('#autosaveFlat', e=>e.value)) === '0'), `${await op.$eval('#mp_transfer', e=>e.value)} / ${await op.$eval('#autosaveFlat', e=>e.value)}`);
   // ---------- links in the app's emails open on Ledger's own page ----------
@@ -1222,7 +1230,7 @@ function sideAware(p){
     await oldPhone.p.reload(); await wait(3000);
     check('a phone still on the old sign-in cannot put the old email back', (await docs(`businesses/${adaUid}`)).fields.ownerEmail.stringValue === 'ada.new@test.com');
     await oldPhone.c.close();
-    const byName = await ctx(b, 'byname'); await signIn(byName.p, 'adastores', 'secret123', 'owner');
+    const byName = await ctx(b, 'byname'); await signIn(byName.p, 'AdaStores', 'secret123', 'owner');
     check('her username signs in again', await until(()=> byName.p.isVisible('#appWrap'), 15000), await byName.p.textContent('#authStatus'));
     await byName.c.close();
   }

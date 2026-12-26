@@ -1473,6 +1473,9 @@
   function closeSide(fromHistory){
     if(!sideOpen()) return;
     sideClosedAt = Date.now();
+    // A back swipe has already slid the page away, so the menu goes at once.
+    const root = document.documentElement;
+    if(fromHistory === true){ root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60); }
     sideDrawer.classList.remove('open');
     document.documentElement.classList.remove('side-open');
     sideDrawer.setAttribute('aria-hidden', 'true');
@@ -3328,10 +3331,12 @@
   // which receives no mail). Anything typed with an "@" is used as a normal email.
   const STAFF_LOGIN_DOMAIN = 'ledger-3c7f0.firebaseapp.com';
   const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
-  let ownerUsername = '';  // the business owner's own username (businesses/{id}.ownerUsername)
+  let ownerUsername = '';  // the business owner's own username, as they typed it (businesses/{id}.ownerUsername);
+                           // usernames/{name} is always in small letters, so two people can't differ only by capitals
   let bizMeta = {};        // the business document (name, owner details and when each was last changed)
   // Returns why a username can't be used by this owner, or '' if it's free (or already theirs).
-  async function ownerUsernameProblem(u){
+  async function ownerUsernameProblem(typed){
+    const u = typed.toLowerCase();
     if(!USERNAME_RE.test(u)) return 'Usernames are 3–30 letters, numbers, dots, dashes or underscores, starting with a letter or number.';
     const snap = await fb.getDoc(fb.doc(fb.db, 'usernames', u));
     if(snap.exists() && !(currentUser && snap.data().businessId === currentUser.uid && snap.data().email === currentUser.email)) return `The username "${u}" is already taken. Choose a different one.`;
@@ -3339,9 +3344,9 @@
   }
   // Gives the signed-in owner a username (or removes theirs when u is empty), releasing the old one.
   async function saveOwnerUsername(u){
-    const batch = fb.writeBatch(fb.db);
-    if(u) batch.set(fb.doc(fb.db, 'usernames', u), { email: currentUser.email, businessId: currentUser.uid });
-    if(ownerUsername && ownerUsername !== u) batch.delete(fb.doc(fb.db, 'usernames', ownerUsername));
+    const batch = fb.writeBatch(fb.db), name = u.toLowerCase(), old = ownerUsername.toLowerCase();
+    if(name) batch.set(fb.doc(fb.db, 'usernames', name), { email: currentUser.email, businessId: currentUser.uid });
+    if(old && old !== name) batch.delete(fb.doc(fb.db, 'usernames', old));
     batch.update(fb.doc(fb.db, 'businesses', currentUser.uid), { ownerUsername: u });
     await batch.commit();
     ownerUsername = u;
@@ -4359,8 +4364,10 @@
     const here = t => t.countIn && t.countIn.day === day && t.countIn.part === part;
     const into = movedTx().filter(t => here(t) && !hadIt(t, day, r)), late = day2.filter(t => !t.countIn && !hadIt(t, day, r) && Date.parse(t.date) < end);
     const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    // Already sorted by the owner, and the rest count in a later saved report: nothing left to ask.
+    const settled = into.length && next;
     return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span><strong>${profitOf(into)}</strong></div>` : '')
-      + (late.length && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
+      + (late.length && !settled && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
   }
   function openReportMoves(day){
     $('#moveDay').value = day; moveTicked.clear(); cashStatus('#moveStatus', '');
@@ -4388,6 +4395,9 @@
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))} ›</strong></button>`;
   };
   function openSettingsAt(cat){
+    // Straight to the section, without the menu sliding in first.
+    const root = document.documentElement;
+    root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
     openSide();
     if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
     if($(`#${cat}Body`).hidden) $(`#${cat} .perf-section-toggle`).click();
@@ -4402,14 +4412,15 @@
     $('#capitalSaveBtn').disabled = typed === (settings.capital || 0);
     $('#capitalSaveBtn').textContent = settings.capital && typed === settings.capital ? 'Saved' : 'Save';
     const now = shopNow(), above = now && settings.capital ? money2(now.total - settings.capital) : null;
-    $('#capitalDesc').textContent = settings.capital ? `${fmt(settings.capital)}${above === null ? '' : ` · ${fmt(Math.abs(above))} ${above < 0 ? 'below' : 'above'}`}` : 'What the shop should hold, and money you take out';
+    $('#capitalDesc').innerHTML = settings.capital ? `${fmt(settings.capital)}${above === null ? '' : ` · <b${above < 0 ? ' class="below"' : ''}>${fmt(Math.abs(above))} ${above < 0 ? 'below' : 'above'}</b>`}` : 'What the shop should hold, and money you take out';
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
       box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Counts ${fmt(now.pending)} pending.` : ''}</small>`;
     }
-    const today = localStamp(Date.now());
+    const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
+    weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
     $('#takeWhen').max = today;
     if(!takeWhenSet) $('#takeWhen').value = today;
     // What taking it would leave, before it's taken.
@@ -4417,9 +4428,9 @@
     note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
     note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
       : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} above your capital.`;
-    const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs), month = dayKey(new Date()).slice(0, 7);
-    const sum = list.filter(t => dayKey(new Date(t.atMs)).slice(0, 7) === month).reduce((a, t)=> a + t.amount, 0);
-    const html = !list.length ? '' : `<div class="count-line"><span>Taken out this month</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
+    const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs);
+    const sum = list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0);
+    const html = !list.length ? '' : `<div class="count-line"><span>Taken out this week</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
       `<div class="took-item"><span>${escapeHtml(t.note || 'Money taken out')}<small>${stampText(t.atMs)}</small></span><strong>−${fmt(t.amount)}</strong><button type="button" data-id="${escapeHtml(t.id)}">Remove</button></div>`).join('');
     const root = $('#takeList');
     if(root._html !== html){
@@ -5434,7 +5445,10 @@
         decided = true; waitForApproval(snap.data().declined === true); return;
       }
       if(snap.exists()){
+        // (This phone's copy may still have the old username: when online, wait for the live one.)
+        if(loginUsername && loginUsername !== snap.data().ownerUsername && snap.metadata.fromCache && navigator.onLine) return;
         decided = true;
+        if(rejectUsernameCase(snap.data().ownerUsername || '')) return;
         bizId = user.uid;
         bizName = (snap.data().name || '').trim();
         ownerUsername = snap.data().ownerUsername || '';
@@ -5562,7 +5576,7 @@
     // waiting for approval, the owner can't change it until it's approved.
     if(username){
       bizDoc.ownerUsername = username;
-      batch.set(fb.doc(fb.db, 'usernames', username), { email: currentUser.email, businessId: uid });
+      batch.set(fb.doc(fb.db, 'usernames', username.toLowerCase()), { email: currentUser.email, businessId: uid });
     }
     batch.set(fb.doc(fb.db, 'businesses', uid), bizDoc);
     await batch.commit();
@@ -5705,6 +5719,7 @@
   // Nothing is pre-selected or remembered: the person picks one every time they sign in.
   let loginChoice = null;
   let loginIntent = null;      // set only for a sign-in typed on this screen
+  let loginUsername = '';      // the username typed, if it wasn't an email
   let loginMismatchMsg = '';
   function renderLoginChoice(){
     $('#authRole').querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.val === loginChoice); b.setAttribute('aria-pressed', String(b.dataset.val === loginChoice)); });
@@ -5733,6 +5748,16 @@
   $('#authPwToggle').addEventListener('click', ()=>{ setPwVisible($('#authPassword').type === 'password'); $('#authPassword').focus(); });
   $('#authForm').addEventListener('submit', ()=> setPwVisible(false), true);
   // Returns true when the account doesn't match the option picked; signs it back out.
+  // An owner's username has to be typed exactly as it was saved, capitals included.
+  function rejectUsernameCase(saved){
+    const typed = loginUsername;
+    loginUsername = '';
+    if(!typed || !saved || typed === saved || typed.toLowerCase() !== saved.toLowerCase()) return false;
+    loginIntent = null; signingIn = false;
+    loginMismatchMsg = 'Type your username exactly as you saved it, with the same capital and small letters. You can also sign in with your email.';
+    fb.signOut(fb.auth);
+    return true;
+  }
   function rejectLoginMismatch(actualRole){
     const intent = loginIntent;
     loginIntent = null;
@@ -5753,6 +5778,7 @@
       return;
     }
     loginIntent = loginChoice;
+    loginUsername = $('#authEmail').value.includes('@') ? '' : $('#authEmail').value.trim();
     loginMismatchMsg = '';
     const btn = $('#authSubmit');
     const st = $('#authStatus');
@@ -5806,7 +5832,7 @@
       if(byPhone || byEmail){ st.className = 'status error'; st.textContent = blockedSignupMsg(byPhone ? 'phone number' : 'email address', byPhone || byEmail); return; }
     }
     if(!$('#signupTerms').checked){ st.className = 'status error'; st.textContent = 'Tick the box to agree to the Terms of Use and Privacy Policy.'; return; }
-    const username = $('#signupUsername').value.trim().toLowerCase();
+    const username = $('#signupUsername').value.trim();
     if(username){
       const problem = await ownerUsernameProblem(username).catch(()=> '');
       if(problem){ st.className = 'status error'; st.textContent = problem; return; }
@@ -6202,7 +6228,7 @@
       const batch = fb.writeBatch(fb.db);
       batch.update(fb.doc(fb.db, 'businesses', user.uid), change);
       batch.set(fb.doc(fb.db, 'businesses', user.uid, 'staff', user.uid), { email }, { merge: true });
-      if(ownerUsername) batch.set(fb.doc(fb.db, 'usernames', ownerUsername), { email, businessId: user.uid });
+      if(ownerUsername) batch.set(fb.doc(fb.db, 'usernames', ownerUsername.toLowerCase()), { email, businessId: user.uid });
       await batch.commit();
       $('#emailWaiting').style.display = 'none';
       if(was) logActivity('profile', `Email: ${was} → ${email}`);
@@ -6252,7 +6278,7 @@
   $('#ownerUsernameBtn').addEventListener('click', async ()=>{
     if(!fb || role !== 'owner' || !currentUser) return;
     const st = $('#ownerUsernameStatus'); const btn = $('#ownerUsernameBtn');
-    const u = $('#ownerUsernameInput').value.trim().toLowerCase();
+    const u = $('#ownerUsernameInput').value.trim();
     $('#ownerUsernameInput').value = u;
     if(u === ownerUsername){ st.className = 'status'; st.textContent = u ? `"${u}" is already your username.` : ''; return; }
     if(offlineBlock(st)) return;
