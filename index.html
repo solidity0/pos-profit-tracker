@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=bbd267e3" />
+<link rel="stylesheet" href="app.css?v=71eccbb3" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -57,6 +57,9 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <input type="tel" id="signupPhone" placeholder="Phone number" autocomplete="tel" inputmode="tel" required />
       <input type="text" id="signupUsername" placeholder="Username (optional, for quicker sign-in)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       <input type="password" id="signupPassword" placeholder="Password (6+ characters)" autocomplete="new-password" required />
+      <fieldset class="uses-pick">
+        <legend>Which terminals do you use?<small>Tap every one you use. You can change this later in Settings.</small></legend>
+      </fieldset>
       <label class="terms-check"><input type="checkbox" id="signupTerms" /><span>I have read and agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> and the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <button class="addbtn" id="signupSubmit" type="submit">Create business account</button>
       <button class="calc-history-clear" id="showSignin" type="button" style="margin-top:12px; font-size:12px;">Already have an account? Sign in</button>
@@ -66,6 +69,9 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <input type="text" id="setupBizName" placeholder="Business name" autocomplete="organization" required />
       <input type="text" id="setupOwnerName" placeholder="Your name" autocomplete="name" required />
       <input type="tel" id="setupPhone" placeholder="Phone number" autocomplete="tel" inputmode="tel" />
+      <fieldset class="uses-pick">
+        <legend>Which terminals do you use?<small>Tap every one you use. You can change this later in Settings.</small></legend>
+      </fieldset>
       <label class="terms-check"><input type="checkbox" id="setupTerms" /><span>I have read and agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> and the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <button class="addbtn" id="setupSubmit" type="submit">Create my business</button>
       <button class="calc-history-clear" id="setupSignOut" type="button" style="margin-top:12px; font-size:12px;">Sign out</button>
@@ -119,13 +125,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="dashboard-row">
   <div class="card" id="entryCard" data-provider="Moniepoint">
-    <h2><span class="provider-avatar letter" id="providerAvatar">M</span>Log a Transaction</h2>
+    <h2><span id="entryAvatar"></span>Log a Transaction</h2>
     <div class="entry-body" id="entryBody">
 
-    <div class="segmented" id="providerSeg">
-      <button data-val="Moniepoint" class="active"><span class="provider-avatar letter">M</span><span>Moniepoint</span></button>
-      <button data-val="Opay"><span class="provider-avatar ring"><svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="21" cy="20" r="13" fill="none" stroke="#17C4A0" stroke-width="7"/><rect x="0" y="16.5" width="10" height="7" fill="#241463"/></svg></span><span>OPay</span></button>
-    </div>
+    <div class="segmented" id="providerSeg"></div>
 
     <div class="segmented" id="typeSeg">
       <button data-val="Withdrawal" class="active"><svg class="ic-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg><span>Withdrawal</span></button>
@@ -282,7 +285,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     </div>
 
     <button class="addbtn" id="addBtn">Add Transaction</button>
-    <div class="hint owner-only">Net profit = the fee you charged the customer − everything Moniepoint/OPay deducted (fee + VAT + stamp duty + auto-save). Check "override fee" for a free same-bank transfer: the base fee and VAT drop to ₦0, while stamp duty and auto-save are still worked out automatically for each part.</div>
+    <div class="hint owner-only">Net profit = the fee you charged the customer − everything <span id="usedNames">Moniepoint/OPay</span> deducted (fee + VAT + stamp duty + auto-save). Check "override fee" for a free same-bank transfer: the base fee and VAT drop to ₦0, while stamp duty and auto-save are still worked out automatically for each part.</div>
     <div class="status" id="status"></div>
     </div>
   </div>
@@ -358,7 +361,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <div class="perf-section-body" id="perfTotalsBody" hidden>
       <div class="rline neg"><span>VAT</span><span class="amt" id="sumVat">−₦0</span></div>
       <div class="rline neg"><span>Stamp duty</span><span class="amt" id="sumStamp">−₦0</span></div>
-      <div class="rline neg"><span>Moniepoint/OPay fee</span><span class="amt" id="sumBaseFee">−₦0</span></div>
+      <div class="rline neg"><span id="sumBaseFeeLabel">Moniepoint/OPay fee</span><span class="amt" id="sumBaseFee">−₦0</span></div>
       <div class="rline neg" id="sumAutosaveRow" style="display:none;"><span>Auto-save (Moniepoint)</span><span class="amt" id="sumAutosave">−₦0</span></div>
       <div class="rline"><span>Customer fees collected</span><span class="amt" id="sumCustomerFee">₦0</span></div>
       <div class="dashed"></div>
@@ -594,10 +597,14 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatTerminals">
-       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Other terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
-        <h3 class="same-title">Other terminals</h3>
-        <div class="hint">Moniepoint and OPay are always in Daily Reports. Add any other terminal you use, or tap a name to change it. Nothing is saved until you tap ✓. If you have two of the same terminal, add the same name again and it's numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
+        <h3>Terminals you use</h3>
+        <div class="hint">Switch on every terminal your shop uses. The ones that are off are hidden for you and your staff: when logging a transaction, in Daily Reports, in the filter and in the fees. Transactions already logged stay.</div>
+        <div id="usesList"></div>
+        <div class="status" id="usesStatus" role="status"></div>
+        <h3>Other terminals</h3>
+        <div class="hint">Add one that isn't in the list above, or a second one of the same terminal, or tap a name to change it. Nothing is saved until you tap ✓. The same name again is numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
         <div id="terminalsEditor"></div>
         <div class="status" id="terminalsStatus" role="status"></div>
         <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
@@ -711,16 +718,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="switchrow"><label>Track auto-save automatically</label><input type="checkbox" id="autosaveEnabled" checked /></div>
         <div class="hint">Currently set to exactly 0.5%. Use "override fee" on the entry form if a specific transaction doesn't match what Moniepoint actually shows. The table below updates live with the rates and auto-save amount you set above.</div>
 
-        <h3 class="op-heading">OPay rates</h3>
-        <div class="row2">
-          <div class="field"><label>Withdrawal % (up to threshold)</label><input type="number" id="op_pct" step="0.01" /></div>
-          <div class="field"><label>Flat fee above threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="op_flat" /></div>
-        </div>
-        <div class="row2">
-          <div class="field"><label>Threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="op_threshold" /></div>
-          <div class="field"><label>Transfer flat fee (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="op_transfer" /></div>
-        </div>
-        <div class="field"><label>VAT rate (%)</label><input type="number" id="op_vatRate" step="0.1" /></div>
+        <div id="otherRates"></div>
 
         <h3>VAT on machine fee</h3>
         <div class="hint">Confirmed as Transfer-only: your statement shows ₦1.50 VAT on every ₦20 transfer fee (exactly 7.5%), but no VAT line at all on Withdrawal/Purchase credits — their "Our fee" figure is the full deduction, VAT-free. The rate is set for each provider above. Set a provider's VAT rate to 0 to turn it off.</div>
@@ -857,8 +855,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <div class="filter-group"><div class="filter-label" id="providerLabel">Terminal</div>
       <div class="provider-filter" id="providerFilter" role="group" aria-labelledby="providerLabel">
         <button data-val="All" class="active">All</button>
-        <button data-val="Moniepoint">Moniepoint</button>
-        <button data-val="Opay">OPay</button>
       </div>
       </div>
       <div class="filter-group"><div class="filter-label" id="loggedByLabel">Logged by</div>
@@ -906,6 +902,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=3cb80114"></script>
+<script src="app.js?v=daa94dc4"></script>
 </body>
 </html>

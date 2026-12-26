@@ -994,6 +994,8 @@ function sideAware(p){
   check('sign-in screen offers "Create a business account"', await ap.isVisible('#showSignup'));
   await ap.click('#showSignup');
   await ap.fill('#signupBizName', 'Ada Stores'); await ap.fill('#signupOwnerName', 'Ada'); await ap.fill('#signupEmail', 'owner@test.com'); await ap.fill('#signupPhone', '0803 123 4567'); await ap.fill('#signupPassword', 'secret123'); await ap.check('#signupTerms'); await ap.click('#signupSubmit');
+  check('sign-up asks which terminals they use', await until(async()=> /Choose the terminals you use/.test(await ap.textContent('#authStatus'))) && (await ap.$$eval('#signupForm .uses-pick label', e => e.map(x => x.lastElementChild.textContent).join())) === 'Moniepoint,OPay,PalmPay,Nomba,FirstMonie,Baxi,Kolomoni,Paga,Kuda,Quickteller', await ap.textContent('#authStatus'));
+  await ap.check('#signupForm .uses-pick input[value="Moniepoint"]'); await ap.click('#signupSubmit');
   check('signing up with an email that already has an account is refused', await until(async()=> /already has an account/.test(await ap.textContent('#authStatus'))), await ap.textContent('#authStatus'));
   check('sign-up form links the Terms of Use and Privacy Policy', !!(await ap.$('#signupForm a[href="terms.html"]')) && !!(await ap.$('#signupForm a[href="privacy.html"]')));
   await ap.fill('#signupEmail', 'ada@test.com'); await ap.fill('#signupPhone', '12345'); await ap.click('#signupSubmit');
@@ -1035,6 +1037,7 @@ function sideAware(p){
   check('new owner gets their own business', await until(async()=> (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel'));
   check('the username chosen at sign-up is saved', await until(async()=> (await ap.$eval('#ownerUsernameInput', e=>e.value)) === 'AdaStores'), await ap.$eval('#ownerUsernameInput', e=>e.value));
   check('a new business starts with auto-save at ₦0', await until(async()=> (await ap.$eval('#autosaveFlat', e=>e.value)) === '0'), await ap.$eval('#autosaveFlat', e=>e.value));
+  check('the terminal chosen at sign-up is the only one in their Ledger', await until(async()=> !(await ap.isVisible('#providerSeg')) && await ap.$eval('#useMoniepoint', e=>e.checked) && !(await ap.$eval('#useOpay', e=>e.checked))) && (await ap.$$('#countFields input[data-key="t:Opay"]')).length === 0 && (await ap.$$('#countFields input[data-key="t:Moniepoint"]')).length === 1);
   await ap.click('#summaryToggle'); await ap.click('#periodTabs button[data-val="all"]');
   check("new business starts empty (can't see Triumph's data)", await until(async()=> (await ap.textContent('#txCount')).startsWith('0 transactions')), await ap.textContent('#txCount'));
   const triumphBefore = await logCount(op);
@@ -1070,7 +1073,7 @@ function sideAware(p){
     const N = await ctx(b, 'signup-' + email); const np = N.p;
     await np.goto(PAGE); await np.waitForSelector('#authForm', { state:'visible' }); await np.click('#showSignup');
     await np.fill('#signupBizName', 'Again Ltd'); await np.fill('#signupOwnerName', 'Again'); await np.fill('#signupEmail', email); await np.fill('#signupPhone', phone);
-    await np.fill('#signupPassword', 'secret123'); await np.check('#signupTerms'); await np.click('#signupSubmit');
+    await np.fill('#signupPassword', 'secret123'); await np.check('#signupForm .uses-pick input[value="PalmPay"]'); await np.check('#signupTerms'); await np.click('#signupSubmit');
     await until(async()=> /can't be used|confirm|verify/i.test((await np.textContent('#authStatus')) + (await np.isVisible('#verifyForm') ? 'verify' : '')));
     const msg = await np.textContent('#authStatus'); const verify = await np.isVisible('#verifyForm');
     await N.c.close(); return { msg, verify };
@@ -1215,7 +1218,7 @@ function sideAware(p){
   const verifyOwner = await ctx(b, 'verifyowner'); const vp = verifyOwner.p;
   const sentBefore = emailService.state.sent.length;
   await vp.goto(PAGE); await vp.waitForSelector('#authForm', { state:'visible' });
-  await vp.click('#showSignup'); await vp.fill('#signupBizName', 'Mail Shop'); await vp.fill('#signupOwnerName', 'Mail Owner'); await vp.fill('#signupEmail', 'mailowner@test.com'); await vp.fill('#signupPhone', '08012345678'); await vp.fill('#signupPassword', 'secret123'); await vp.check('#signupTerms'); await vp.click('#signupSubmit');
+  await vp.click('#showSignup'); await vp.fill('#signupBizName', 'Mail Shop'); await vp.fill('#signupOwnerName', 'Mail Owner'); await vp.fill('#signupEmail', 'mailowner@test.com'); await vp.fill('#signupPhone', '08012345678'); await vp.fill('#signupPassword', 'secret123'); await vp.check('#signupForm .uses-pick input[value="Opay"]'); await vp.check('#signupTerms'); await vp.click('#signupSubmit');
   await vp.waitForSelector('#verifyForm', { state:'visible' });
   const verifyMail = emailService.state.sent.at(-1);
   check('a new owner\'s confirmation email comes from the service', emailService.state.sent.length === sentBefore + 1 && verifyMail.to[0].email === 'mailowner@test.com' && verifyMail.subject === 'Confirm your email for Ledger', verifyMail && verifyMail.subject);
@@ -1329,6 +1332,8 @@ function sideAware(p){
   await setSetting('#mp_pct', '0.5'); await setSetting('#mp_flat', '100'); await setSetting('#mp_threshold', '20000'); await setSetting('#mp_transfer', '20'); await setSetting('#mp_vatRate', '7.5');
   await setSetting('#stampFlat', '50'); await setSetting('#stampThreshold', '10000'); await setSetting('#billFee', '0'); await setSetting('#bettingFee', '0');
   await setSetting('#autosaveEnabled', true); await setSetting('#autosaveFlat', '50'); await setSetting('#stampOnWithdrawal', false);
+  // This shop picked only Moniepoint when signing up.
+  await op.evaluate(()=>{ const e = document.querySelector('#useOpay'); if(!e.checked) e.click(); });
   await op.click('#providerSeg button[data-val="Moniepoint"]');
   const legInput = n => `#transferAmountsGrid .field:nth-child(${n}) .transfer-amount-input`;
   const legSame = n => `#transferAmountsGrid .field:nth-child(${n}) .samebank-check`;
