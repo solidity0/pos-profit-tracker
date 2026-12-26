@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=5090a21c" />
+<link rel="stylesheet" href="app.css?v=9f31c27c" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -634,14 +634,17 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="status" id="capitalStatus" role="status"></div>
         <button class="pdfbtn main-btn" id="capitalSaveBtn" type="button">Save</button>
         <div id="addList"></div>
-        <h3>Take money out</h3>
+        <h3>Take out profit</h3>
+        <p class="closed-note" id="takeClosed"></p>
+        <div id="takeForm">
         <div class="field"><label for="takeAmount">Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="takeAmount" placeholder="0" /></div>
         <div class="hint centered" id="takeLeaves" aria-live="polite"></div>
         <div class="field"><label for="takeNote">What it's for (optional)</label><input type="text" id="takeNote" maxlength="60" autocomplete="off" placeholder="e.g. Rent" /></div>
         <div class="field"><label for="takeWhen">When</label><input type="datetime-local" id="takeWhen" /></div>
         <div class="hint centered">The next report expects this much less, so the shop doesn't look short. Your team sees the amount, not what it's for.</div>
-        <div class="status" id="takeStatus" role="status"></div>
         <button class="pdfbtn main-btn" id="takeBtn" type="button">Take out</button>
+        </div>
+        <div class="status" id="takeStatus" role="status"></div>
         <div id="takeList"></div>
        </div>
       </section>
@@ -906,6 +909,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=0eb33299"></script>
+<script src="app.js?v=ad953962"></script>
 </body>
 </html>
