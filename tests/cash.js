@@ -625,6 +625,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await until(async()=> /OPay/.test(await text(op, '#logList')));
   const shows = (p, s) => p.isVisible(s), termBoxes = p => p.$$eval('#countFields input[data-key^="t:"]', e => e.map(x => x.dataset.key).join());
   await card(sp, 'count'); await sp.click('#countPart button[data-val="closing"]');
+  for(const id of ['setCatBusiness', 'setCatCapital', 'setCatLoan', 'setCatTeam', 'setCatFees']) await inSettings(id, async()=>{
+    const bad = await op.evaluate(id =>{ const body = document.querySelector(`#${id} .settings-cat-body`), b = body.getBoundingClientRect(), mid = b.left + b.width / 2, all = q => [...body.querySelectorAll(q)].filter(e => e.offsetParent);
+      const off = id === 'setCatFees' ? [] : all('h3, .field > label, .field > input, .team-meta, .pdfbtn').filter(e =>{ const r = e.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - mid) > 1.5; });
+      return off.concat(all('.field > input').filter(e => e.scrollWidth > e.clientWidth + 1)).map(e => e.id || e.className || e.textContent); }, id);
+    check(`${id}: ${id === 'setCatFees' ? '' : 'headings, names and boxes share one centre line, and '}nothing is cut off`, !bad.length, JSON.stringify(bad));
+  });
   await inSettings('setCatTerminals', async()=>{
     await op.locator('#useOpay').click();
     check('OPay can be switched off in Settings', await until(async()=> /^OPay is off/.test(await text(op, '#usesStatus'))), await text(op, '#usesStatus'));

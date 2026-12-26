@@ -468,8 +468,8 @@
   /* Settings sections, each in its own bordered box. */
   /* Inside a page: titles and notes sit on the page, and rows go in a box, name on the left
      and what's set on the right, like the list they came from. */
-  .settings-section{ margin-top: 22px; }
-  .settings .settings-section > h3{ margin: 0 4px 8px; text-align: center; font-family:'Inter',sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .settings-section{ margin-top: 26px; }
+  .settings .settings-section > h3{ margin: 0 4px 10px; text-align: center; font-family:'Inter',sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
   .h3-note{ font-weight: 500; }
   .settings-section > .hint{ margin: 0 4px 12px; text-align: center; text-wrap: balance; }
   .settings-section > .capital-now{ margin: 0 0 12px; }
@@ -485,20 +485,26 @@
   /* Anything that can be changed sits in a frame of its own; what can't stays plain. */
   .settings .settings-box .field > input:not([type="checkbox"]):not(:disabled){ min-height: 40px; height: 40px; padding: 0 11px; border: 1.5px solid var(--line-soft); border-radius: 11px; background-color: var(--surface-2); color: var(--text); transition: border-color .16s; }
   .settings .settings-box .field > input:not([type="checkbox"]):not(:disabled):focus{ border-color: var(--tc, var(--text)); background-color: var(--surface); outline: none; }
-  /* In forms the names share a column, so every frame starts on the same line,
-     with what's in it centred. */
-  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field:not(:has(.provider-filter)) label{ flex: 0 0 104px; max-width: none; text-wrap: balance; }
-  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input:not([type="checkbox"]), .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input::placeholder, .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input::-webkit-date-and-time-value{ text-align: center; }
-  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input:disabled{ padding: 0 12px; }
+  /* In forms everything is on one centre line: the heading, each name over its own
+     full-width box, what's in the box, the note under it and the button. */
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field{ flex-direction: column; align-items: stretch; justify-content: center; gap: 7px; padding: 12px 14px 14px; }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field label{ flex: none; max-width: none; margin: 0; text-align: center; text-wrap: balance; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field:has(.provider-filter) label{ margin-bottom: 9px; }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input:not([type="checkbox"]){ flex: none; width: 100%; min-height: 44px; text-align: center; }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input:not([type="checkbox"]):not(:disabled){ height: 44px; }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input:disabled{ min-height: 24px; height: 24px; padding: 0; text-overflow: ellipsis; }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input::-webkit-date-and-time-value{ text-align: center; }
   .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field > input::-webkit-datetime-edit-fields-wrapper{ justify-content: center; }
-  @media (max-width: 480px){ .settings #setCatCapital .settings-box .field > input[type="datetime-local"]{ padding: 0 7px; font-size: 13px; letter-spacing: -0.02em; } }
-  /* (No room for the calendar sign: tapping anywhere in the box opens the calendar.) */
-  @media (max-width: 380px){ #setCatCapital .field > input[type="datetime-local"]::-webkit-calendar-picker-indicator{ display: none; } }
-  @media (max-width: 350px){ .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field:not(:has(.provider-filter)) label{ flex-basis: 80px; font-size: 13.5px; } .settings #setCatCapital .settings-box .field > input[type="datetime-local"]{ font-size: 11.5px; } }
+  .settings :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field + .hint{ margin-top: -5px; }
+  .settings #setCatTeam .team-meta{ margin-top: -4px; text-align: center; }
+  .settings #setCatTeam .team-actions{ justify-content: center; }
+  .settings #setCatMoves .move-list:not(:empty){ margin-bottom: 14px; }
   /* Figures that save by themselves: a pencil, then a green tick once a new one is in,
      until it's tapped again or the page is left. */
   .settings :is(#setCatRates, #setCatFees) .settings-box .field > input:not([type="checkbox"]):not(:disabled){ flex: none; width: 108px; margin-left: auto; padding: 0 10px 0 26px; font-size: 16px; text-align: center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238A8F9C' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 8px center; background-size: 14px; font-weight: 600; }
   .settings :is(#setCatRates, #setCatFees) .settings-box .field > input.just-saved:not([type="checkbox"]):not(:disabled){ border-color: var(--deepgreen); background-position: 6px center; background-size: 18px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2316A34A'/%3E%3Cpath d='M7 12.500l3.400 3.400L17 9' fill='none' stroke='%23fff' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  /* (A fee can be a range, e.g. 1,500 – 3,000.) */
+  .settings #setCatFees .settings-box .field > input.combofee-input:not([type="checkbox"]):not(:disabled){ width: 156px; }
   :is(#setCatRates, #setCatFees) .settings-box .field label{ text-wrap: balance; }
   .settings-box .field input:disabled{ opacity: 1; color: var(--muted-strong); -webkit-text-fill-color: var(--muted-strong); }
   .settings-box .field input::-webkit-date-and-time-value{ text-align: right; }
