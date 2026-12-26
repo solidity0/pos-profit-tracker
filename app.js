@@ -897,6 +897,29 @@
     const names = PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay);
     return names.length > 2 ? many : names.join(between);
   };
+  // In Settings: a box for the ones in use, and one for the rest. One that's switched moves to
+  // the other box, with what was said under it, and those around it slide to make room.
+  function groupTerminals(){
+    const lists = [$('#usesList'), $('#restList')], rowOf = p => $('#use' + p).closest('.uses-row');
+    const want = [PROVIDERS.filter(inUse), PROVIDERS.filter(p => !inUse(p))].map(g => g.map(rowOf));
+    const rest = lists[1].closest('.settings-section') || lists[1];
+    rest.style.display = want[1].length ? '' : 'none';
+    if(lists.every((l, i) => [...l.querySelectorAll('.uses-row')].every((r, k) => r === want[i][k]) && l.querySelectorAll('.uses-row').length === want[i].length)) return;
+    const rows = want.flat(), at = el => el.getBoundingClientRect().top, was = new Map(rows.map(r => [r, { list: r.parentNode, y: at(r) - at(r.parentNode) }])), restWas = at(rest);
+    const note = $('#usesStatus'), noted = note.closest('#usesList, #restList') ? note.previousElementSibling : null;
+    const focused = rows.find(r => r.contains(document.activeElement)) ? document.activeElement : null;
+    lists.forEach((l, i) => l.append(...want[i]));
+    if(noted) noted.after(note);
+    if(focused) focused.focus({ preventScroll: true });
+    if(!lists[0].offsetHeight || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const how = { duration: 260, easing: 'cubic-bezier(.22,.8,.3,1)' }, slide = (el, by) =>{ if(by) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], how); };
+    slide(rest, restWas - at(rest));
+    rows.forEach(r =>{
+      const w = was.get(r);
+      if(w.list === r.parentNode) slide(r, w.y - (at(r) - at(r.parentNode)));
+      else r.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], how);
+    });
+  }
   // A terminal the shop doesn't use goes from logging, the filter, Daily Reports and the fees, for everyone.
   function applyTerminalsInUse(){
     const n = settings.providers.length, one = n === 1;
@@ -908,6 +931,7 @@
       b.innerHTML = `<span>Withdrawal ${r.pct || 0}%, ${fmt(r.flat || 0)} above ${fmt(r.threshold || 0)}<br>Transfer ${fmt(r.transfer || 0)}</span><strong>Edit ›</strong>`;
       const sec = $(`[data-rates="${p}"]`); if(sec) sec.style.display = inUse(p) ? '' : 'none';
     });
+    groupTerminals();
     $('#providerSeg').style.display = one ? 'none' : '';
     $('#providerSeg').style.gridTemplateColumns = `repeat(${n === 2 || n === 4 ? 2 : 3}, minmax(0, 1fr))`;
     $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
@@ -1382,6 +1406,13 @@
   }
   PROVIDERS.forEach(p => ['pct', 'flat', 'threshold', 'transfer', 'vatRate'].forEach(k => wireRateField(`#${rateId(p)}_${k}`, p, k)));
 
+  // Charges and fees save as soon as they're changed: the pencil becomes a tick, until the
+  // figure is tapped again or the page is left (showSettingsList).
+  ['#setCatRates', '#setCatFees'].forEach(sel =>{
+    $(sel).addEventListener('change', e =>{ if(e.target.matches('.field > input')) e.target.classList.add('just-saved'); });
+    ['focusin', 'input'].forEach(ev => $(sel).addEventListener(ev, e => e.target.classList.remove('just-saved')));
+  });
+
   $('#stampFlat').addEventListener('change', async ()=>{ settings.stampFlat = numVal('#stampFlat'); await saveSettings(); refreshAuto(); render(); });
   $('#stampThreshold').addEventListener('change', async ()=>{ settings.stampThreshold = numVal('#stampThreshold'); await saveSettings(); refreshAuto(); render(); });
   $('#billFee').addEventListener('change', async ()=>{ settings.billFee = numVal('#billFee'); await saveSettings(); refreshAuto(); render(); });
@@ -1439,6 +1470,7 @@
   // button return to the list where it was left, and the X closes Settings from anywhere.
   let settingsPage = null, settingsListTop = 0;
   function showSettingsList(){
+    document.querySelectorAll('.just-saved').forEach(i => i.classList.remove('just-saved'));
     document.querySelectorAll('.settings-cat').forEach(sec =>{ sec.classList.remove('open'); sec.querySelector('.settings-cat-body').hidden = true; });
     document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
     $('#settingsContent').classList.remove('in-page');
@@ -4291,7 +4323,11 @@
     if(held) cashStatus('#usesStatus', `${name} is off. Your last report had ${fmt(held)} in it, so move that money out or the next report will be short by it.`, 'error');
     else if(on && (settings.terminals || []).some(t => t.name && t.name.toLowerCase().replace(/\s+/g, '') === name.toLowerCase()))
       cashStatus('#usesStatus', `${name} is on. It's also under Other terminals: remove it there if it's the same one, or it's counted twice.`, 'error');
-    else cashStatus('#usesStatus', on ? `${name} is on ✓ Check what it takes, and tap Edit if yours differs.` : `${name} is off ✓`, 'deepgreen');
+    else cashStatus('#usesStatus', on ? `${name} is on ✓ Check its charges, and tap Edit if yours differ.` : `${name} is off ✓`, 'deepgreen');
+    // It may have moved off the screen: the page follows it.
+    const page = $('#settingsContent').getBoundingClientRect(), top = $(sel).closest('.uses-row').getBoundingClientRect().top, end = $('#usesStatus').getBoundingClientRect().bottom;
+    const by = top < page.top ? top - page.top - 8 : end > page.bottom ? end - page.bottom + 8 : 0;
+    if(by) $('#settingsContent').scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }));
 
   // --- Other terminals (Settings)
