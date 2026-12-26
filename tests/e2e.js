@@ -231,13 +231,14 @@ function sideAware(p){
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
   await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
   check("the owner's menu is titled Control Center", (await op.textContent('#sideDrawer .side-title')) === 'Control Center');
-  check('...with Activity, Tips and Settings as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));
+  check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
+  check('...with Activity, Settings and Tips as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+ · .+ · .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
   await op.click('#filterSummary');
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
-  check("the owner's menu: Filter, then Activity, then Tips and Settings", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,safetyCard,settingsCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
+  check("the owner's menu: Filter, then Activity, Settings and Tips", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,settingsCard,safetyCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
   await op.click('#activityToggle');
   check('...it opens full screen with an X button', await until(()=> op.evaluate(()=> document.getElementById('activityCard').classList.contains('tips-full'))) && await op.isVisible('#activityBackBtn'));
   check('...listing the team: Test Staff online now, with a last sign-in time', await until(async()=> /Test Staff[\s\S]*Online now[\s\S]*Last sign-in: /.test(await op.textContent('#activityTeam')), 10000), (await op.textContent('#activityTeam')).replace(/\s+/g, ' '));

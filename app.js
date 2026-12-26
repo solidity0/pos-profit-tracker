@@ -1518,7 +1518,7 @@
   function placeSideCards(){
     const on = !!role, owner = role === 'owner';
     document.body.classList.toggle('has-side-menu', on);
-    [['safetyCard', on], ['settingsCard', owner]].forEach(([id, inMenu])=>{
+    [['settingsCard', owner], ['safetyCard', on]].forEach(([id, inMenu])=>{
       const el = document.getElementById(id);
       if(inMenu) $('#sideCards').appendChild(el);
       else if(el.parentNode !== sideHomes[id].parentNode) sideHomes[id].parentNode.insertBefore(el, sideHomes[id].nextSibling);
@@ -1527,7 +1527,7 @@
     $('#sideDrawer .side-title').textContent = title;
     $('#sideDrawer').setAttribute('aria-label', title);
     $('#sideMenuBtn').title = title;
-    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Educational & Safety Tips, Settings' : 'Filter & Tips: Filter, Educational & Safety Tips');
+    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
     if(!on) closeSide(true);
   }
   // The phone's back button closes it: a history step is added when it's opened by a tap or

@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=46093855" />
+<link rel="stylesheet" href="app.css?v=15e06d67" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -825,7 +825,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <!-- Filter (everyone): period, provider and person for the log and Performance Overview. -->
       <div class="card" id="filterCard">
         <div class="filter-card-head"><svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filter</span></div>
-      <div class="tabs" id="periodTabs" style="grid-template-columns: repeat(5, 1fr);">
+      <div class="filter-group"><div class="filter-label" id="periodLabel">Period</div>
+      <div class="tabs" id="periodTabs" role="group" aria-labelledby="periodLabel" style="grid-template-columns: repeat(5, 1fr);">
         <button data-val="today" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span>Today</span></button>
         <button data-val="week"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><line x1="3" y1="9.5" x2="21" y2="9.5"/><line x1="8" y1="2.5" x2="8" y2="6.5"/><line x1="16" y1="2.5" x2="16" y2="6.5"/></svg><span>This Week</span></button>
         <button data-val="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><line x1="3" y1="9.5" x2="21" y2="9.5"/><line x1="8" y1="2.5" x2="8" y2="6.5"/><line x1="16" y1="2.5" x2="16" y2="6.5"/><circle cx="8" cy="14" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="16" cy="14" r="1"/></svg><span>This Month</span></button>
@@ -846,12 +847,17 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <button class="addbtn" id="applyDateFilterBtn" type="button">Apply Filter</button>
         <div class="status" id="customDateStatus" style="text-align:center; margin: 8px 0 14px;"></div>
       </div>
-      <div class="provider-filter" id="providerFilter">
+      </div>
+      <div class="filter-group"><div class="filter-label" id="providerLabel">Terminal</div>
+      <div class="provider-filter" id="providerFilter" role="group" aria-labelledby="providerLabel">
         <button data-val="All" class="active">All</button>
         <button data-val="Moniepoint">Moniepoint</button>
         <button data-val="Opay">OPay</button>
       </div>
-      <div class="provider-filter" id="loggedByFilter" style="display:none;"></div>
+      </div>
+      <div class="filter-group"><div class="filter-label" id="loggedByLabel">Logged by</div>
+      <div class="provider-filter" id="loggedByFilter" role="group" aria-labelledby="loggedByLabel" style="display:none;"></div>
+      </div>
       </div>
       <!-- Activity (owner): who's on now, last sign-ins, and everything done in Ledger. -->
       <div class="card owner-only" id="activityCard">
@@ -894,6 +900,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=7ea5d5dd"></script>
+<script src="app.js?v=79ab9c0a"></script>
 </body>
 </html>

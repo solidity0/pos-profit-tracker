@@ -334,18 +334,22 @@
   .perf-section-body{ padding: 0 14px 14px; }
   .perf-section-body[hidden]{ display:none !important; }
   .perf-section-body > :last-child{ margin-bottom: 0; }
-  #filterCard .tabs{ margin-bottom: 14px; }
-  #filterCard .provider-filter{ margin-bottom: 12px; }
-  #filterCard .provider-filter:last-child{ margin-bottom: 0; }
-  #filterCard:has(#loggedByFilter[style*="none"]) #providerFilter{ margin-bottom: 0; }
+  /* The Filter is in three groups: Period, Terminal and Logged by. */
+  #filterCard .tabs, #filterCard .provider-filter{ margin-bottom: 0; }
+  .filter-group{ margin: 0 -14px; padding: 12px 14px 14px; border-top: 1px solid var(--line-soft); }
+  .filter-group:last-child{ padding-bottom: 0; }
+  .filter-group:has(> #loggedByFilter[style*="none"]){ display: none; }
+  .filter-label{ margin-bottom: 10px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
+  #filterCard #customDateWrap{ margin-top: 12px; }
+  #filterCard #customDateStatus{ margin-bottom: 0 !important; }
   /* The Filter card in the side menu: always open, with a plain heading. */
   .filter-card-head{ display:flex; align-items:center; justify-content:center; gap:8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 700; margin: 0 0 12px; }
   #sideCards > #filterCard{ margin: 0 0 20px; padding: 16px 14px; border-width: 1px; border-radius: 16px; box-shadow: none; }
-  /* Activity, Tips and Settings are one list, like the list in Settings. */
+  /* Activity, Settings and Tips are one list, like the list in Settings. */
   #sideCards > :is(#activityCard, #safetyCard):not(.tips-full), #sideCards > #settingsCard:not(.settings-full){ margin: 0; padding: 0; border: 1px solid var(--line-soft); border-bottom: none; border-radius: 0; background: var(--surface); box-shadow: none; }
   #sideCards > #activityCard:not(.tips-full){ border-radius: 16px 16px 0 0; }
-  #sideCards > #settingsCard:not(.settings-full){ border-bottom: 1px solid var(--line-soft); border-radius: 0 0 16px 16px; }
-  body[data-role="staff"] #sideCards > #safetyCard:not(.tips-full){ border-bottom: 1px solid var(--line-soft); border-radius: 16px; }
+  #sideCards > #safetyCard:not(.tips-full){ border-bottom: 1px solid var(--line-soft); border-radius: 0 0 16px 16px; }
+  body[data-role="staff"] #sideCards > #safetyCard:not(.tips-full){ border-radius: 16px; }
   #sideCards .menu-row{ display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 58px; margin: 0; padding: 10px 14px !important; border-radius: inherit; text-align: left; font-family:'Inter',sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); -webkit-tap-highlight-color: transparent; }
   #sideCards .menu-row .calc-title-icon{ flex: none; width: 21px; height: 21px; margin: 0; color: var(--muted-strong); }
   #sideCards .menu-row .settings-row-value.live{ color: var(--profit); }
