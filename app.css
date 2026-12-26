@@ -77,12 +77,17 @@
 
   /* Header: brand and controls on one row; who is signed in, the date and the upload
      status on a second, quieter row. */
-  header.top{ margin-bottom: 18px; }
-  .top-bar{ display:flex; align-items:center; justify-content:space-between; gap: 12px; }
+  /* The first row stays at the top while the page scrolls behind it, fading out just under it.
+     (The header has no box of its own, or the row would scroll away with it.) */
+  header.top{ display: contents; }
+  .top-bar{ display:flex; align-items:center; justify-content:space-between; gap: 12px; position: sticky; top: 0; z-index: 800; background: var(--bg);
+    margin: -12px -18px 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 10px; }
+  .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
+  html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
   header.top h1{ font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.03em; color: var(--text); }
   .top-right{ display:flex; align-items:center; gap: 8px; flex-shrink:0; }
-  .top-context{ display:flex; align-items:center; justify-content:space-between; gap: 12px; margin-top: 14px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
+  .top-context{ display:flex; align-items:center; justify-content:space-between; gap: 12px; margin: 4px 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
   .top-meta{ display:flex; flex-direction:column; align-items:flex-end; gap: 4px; flex-shrink:0; text-align:right; }
   header.top .today{ font-size: 12px; color: var(--muted-strong); font-weight:600; white-space:nowrap; }
@@ -175,6 +180,7 @@
      Scoped entirely to min-width: 1024px so the phone/mobile layout above is untouched. */
   @media (min-width: 1024px){
     .wrap{ max-width: 100%; width: 100%; padding: 28px 32px 8px; }
+    .top-bar{ margin-left: -32px !important; margin-right: -32px !important; padding-left: 32px !important; padding-right: 32px !important; }
     /* Equal columns at least 320px wide. When the window is too narrow for all of them
        (e.g. a 1366-1536px laptop) the rest wrap onto another row in the same columns,
        instead of running off the side of the screen. */
@@ -396,13 +402,38 @@
   /* Full-screen calculator: a top bar with Back, then the history, display and a keypad
      that fills the rest of the screen. */
   .calc-topbar{ display:none; }
-  /* Settings categories (open and close like Performance Overview's sections), each with
-     a one-line description of what's inside. */
-  .settings-cat .perf-section-toggle{ text-align:left; }
-  .settings-cat .perf-section-title{ display:flex; flex-direction:column; gap: 3px; }
-  .settings-cat-desc{ font-family:'Inter',sans-serif; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); line-height: 1.35; }
+  /* Settings: a list of rows in groups, each showing what's set now; a row opens its own
+     page, and the arrow (or the phone's back swipe) returns to the list. */
+  .settings-group{ margin-bottom: 20px; }
+  #settingsContent .settings-group-title{ display: block; margin: 0 4px 8px; text-align: left; font-family:'Inter',sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .settings-rows{ border: 1px solid var(--line-soft); border-radius: 16px; background: var(--surface); overflow: hidden; }
+  .settings-cat{ margin: 0; border: none; border-radius: 0; background: none; }
+  .settings-cat + .settings-cat{ border-top: 1px solid var(--line-soft); }
+  .settings-row{ min-height: 54px; justify-content: flex-start; gap: 12px; padding: 10px 14px; text-align: left; color: var(--text); font-family:'Inter',sans-serif; }
+  .settings-row svg{ flex: none; width: 21px; height: 21px; color: var(--muted-strong); }
+  .settings-row svg:last-child{ width: 15px; height: 15px; color: var(--muted); stroke-width: 2.4; }
+  .settings-row-title{ flex: none; white-space: nowrap; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+  .settings-row-value{ flex: 1 1 0; min-width: 0; text-align: right; font-size: 12.5px; font-weight: 500; line-height: 1.3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; border-radius: 14px; }
+  @media (hover: hover){ .settings-row:hover{ background: var(--surface-2); } }
+  .settings-row:active{ background: var(--surface-2); }
+  /* The one figure an owner looks for first. */
+  .settings-capital{ display: block; width: 100%; margin: 0 0 20px; padding: 16px 12px; border: none; border-radius: 16px; text-align: center; cursor: pointer; color: var(--profit); background: color-mix(in srgb, var(--profit) 13%, var(--bg)); font-family:'Inter',sans-serif; -webkit-tap-highlight-color: transparent; }
+  .settings-capital.below{ color: var(--loss); background: color-mix(in srgb, var(--loss) 11%, var(--bg)); }
+  .settings-capital span, .settings-capital small{ display: block; font-size: 12.5px; font-weight: 500; }
+  .settings-capital strong{ display: block; margin: 3px 0; font: 700 28px 'Space Grotesk', sans-serif; }
+  /* One page at a time. */
+  #settingsContent.in-page > .settings-capital, #settingsContent.in-page .settings-group:not(.has-open), #settingsContent.in-page .settings-group-title,
+  #settingsContent.in-page .settings-cat:not(.open), #settingsContent.in-page .settings-row{ display: none !important; }
+  #settingsContent.in-page .settings-group{ margin: 0; }
+  #settingsContent.in-page .settings-rows{ border: none; border-radius: 0; background: none; overflow: visible; }
+  #settingsContent.in-page .settings-cat{ border: none; overflow: visible; }
+  .settings-cat-body{ padding: 0; animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   .settings-cat-body > .settings-section:first-child{ margin-top: 0; }
-  #settingsContent > .settings-cat:first-child{ margin-top: 0; }
+  .settings-section > h3.same-title{ display: none; }
+  .settings-section:has(> h3.same-title){ padding-top: 14px; }
+  .calc-topbar .calc-back.settings-page-back{ grid-column: 1; justify-self: start; }
+  .calc-back.settings-page-back[hidden]{ display: none; }
   /* Settings sections, each in its own bordered box. */
   .settings-section{ border: 1px solid var(--line-soft); border-radius: 16px; padding: 4px 14px 14px; margin-top: 14px; background: var(--surface); }
   .settings-section > h3:first-child{ margin-top: 12px; }
@@ -622,8 +653,6 @@
   .email-change-actions .pdfbtn{ margin-top: 0; }
   .email-waiting{ margin-top: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1.5px dashed var(--line); font-size: 12.5px; line-height: 1.55; text-align: center; color: var(--text); overflow-wrap: anywhere; }
   /* Settings: how the shop stands against its capital, and what was taken out. */
-  #capitalDesc b{ font-weight: 600; color: var(--profit); }
-  #capitalDesc b.below{ color: var(--loss); }
   .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
   .capital-now span{ display: block; font-size: 11.5px; font-weight: 600; color: var(--muted-strong); }
   .capital-now strong{ display: block; margin: 3px 0 5px; font: 700 26px 'Space Grotesk', sans-serif; color: var(--profit); }
@@ -845,6 +874,8 @@
   /* A computer with a mouse closes the menu by moving away, Esc or clicking the page: no ×. */
   @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none; } }
   html.side-open, html.side-open body{ overflow: hidden; }
+  /* (Clipped, not a scroller of its own, or the bar on top would come loose while the menu is open.) */
+  html.side-open body{ overflow: clip; }
   /* iPhone Safari: its floating toolbar sits over the bottom of the page, and "the screen"
      (inset: 0) stops above it, leaving the page behind showing in a band at the bottom. So the
      full-screen menu, Settings and Tips are made as tall as the whole screen (100lvh) and get
@@ -865,8 +896,8 @@
     .side-backdrop{ display: none; }
     /* Nothing of the page shows behind it (an iPhone back swipe can redraw the strip under
        Safari's toolbar from the page): hidden once the menu has slid in, back at once on close. */
-    #appWrap > .top, #appWrap > .dashboard-row, #appWrap > .legal-footer{ transition: visibility 0s; }
-    html.side-open #appWrap > .top, html.side-open #appWrap > .dashboard-row, html.side-open #appWrap > .legal-footer{ visibility: hidden; transition: visibility 0s .25s; }
+    #appWrap > .top > *, #appWrap > .dashboard-row, #appWrap > .legal-footer{ transition: visibility 0s; }
+    html.side-open #appWrap > .top > *, html.side-open #appWrap > .dashboard-row, html.side-open #appWrap > .legal-footer{ visibility: hidden; transition: visibility 0s .25s; }
   }
   /* Inside the menu the open cards just grow; the menu itself scrolls. */
   .side-drawer #settingsCard.settings-open-inline:not(.settings-full){ height: auto; }
@@ -874,12 +905,12 @@
   .side-drawer #safetyCard:has(#safetyContent[style*="block"]){ height: auto; }
   .side-drawer #safetyContent{ max-height: none; overflow: visible; }
   /* Closed by the phone's own back swipe, which has already slid the page: no second slide. */
-  html.side-now .side-drawer, html.side-now .side-backdrop, html.side-now #appWrap > *{ transition: none !important; }
+  html.side-now .side-drawer, html.side-now .side-backdrop, html.side-now #appWrap > *, html.side-now #appWrap > .top > *{ transition: none !important; }
   /* What's in Settings, Tips and Activity eases in, on the graphics chip only, so it stays
      smooth. The bar with the X stays still, so a quick tap on it never misses. */
   @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
   #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
-  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: none; } }
+  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent), .settings-cat-body{ animation: none; } }
   .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }
