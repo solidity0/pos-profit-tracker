@@ -74,7 +74,7 @@
   const rateId = p => ({ Moniepoint: 'mp', Opay: 'op' })[p] || p.toLowerCase();
   // Everywhere there's one of something for each terminal.
   $('#providerSeg').innerHTML = PROVIDERS.map((p, i) => `<button data-val="${p}" class="term-c${i ? '' : ' active'}" style="${termStyle(p)}">${termTile(p)}<span>${TERMS[p].name}</span></button>`).join('');
-  $('#providerFilter').insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<button data-val="${p}" class="term-c" style="${termStyle(p)}">${TERMS[p].name}</button>`).join(''));
+  $('#providerFilter').insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<button data-val="${p}" class="term-c" style="${termStyle(p)}">${termTile(p)}<span>${TERMS[p].name}</span></button>`).join(''));
   $('#usesList').innerHTML = PROVIDERS.map(p => `<div class="switchrow uses-row term-c" style="${termStyle(p)}"><label for="use${p}">${termTile(p)}${TERMS[p].name}</label><input type="checkbox" id="use${p}" />
     <button type="button" class="uses-charges" data-p="${p}" hidden></button></div>`).join('');
   document.querySelectorAll('.uses-pick').forEach(el => el.insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<label class="term-c" style="${termStyle(p)}"><input type="checkbox" value="${p}" />${termTile(p)}<span>${TERMS[p].name}</span></label>`).join('')));
@@ -911,6 +911,8 @@
     $('#providerSeg').style.display = one ? 'none' : '';
     $('#providerSeg').style.gridTemplateColumns = `repeat(${n === 2 || n === 4 ? 2 : 3}, minmax(0, 1fr))`;
     $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
+    // "All" and the terminals: three or four across, with a shorter last row stretched to fill it.
+    $('#providerFilter').style.setProperty('--across', [3, 5, 6, 9].includes(n + 1) ? 3 : 4);
     if(!inUse(state.provider)) $(`#providerSeg [data-val="${settings.providers[0]}"]`).click();
     if(state.providerFilter !== 'All' && (one || !inUse(state.providerFilter))) $('#providerFilter [data-val="All"]').click();
     $('.mp-heading').closest('.settings-section').style.display = inUse('Moniepoint') ? '' : 'none';
