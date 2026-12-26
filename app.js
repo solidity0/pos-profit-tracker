@@ -4629,6 +4629,14 @@
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   let capitalDraft = false, takeWhenSet = false, addWhenSet = false;
+  // Why an amount can't be taken out, if it can't. One from before the last report is already
+  // in what that report counted, so today's profit doesn't limit it.
+  function takeTooMuch(want, now){
+    if(!want || !now || !settings.capital) return '';
+    if(takeWhenSet && new Date($('#takeWhen').value).getTime() <= now.at) return '';
+    const profit = money2(now.total - settings.capital);
+    return want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.` : want > profit ? `Only ${fmt(Math.max(0, profit))} is profit. The rest is your capital.` : '';
+  }
   function renderCapital(){
     if(role !== 'owner') return;
     if(!capitalDraft) $('#capitalAmount').value = settings.capital ? settings.capital.toLocaleString('en-US') : '';
@@ -4661,11 +4669,16 @@
     $('#addWhen').max = today;
     if(!takeWhenSet) $('#takeWhen').value = today;
     if(!addWhenSet) $('#addWhen').value = today;
+    // Only profit can be taken out: with none, there's a line saying why in place of the form.
+    const open = above > 0;
+    $('#takeForm').hidden = !open; $('#takeClosed').hidden = open;
+    $('#takeClosed').textContent = open ? '' : !settings.capital ? 'Set your capital first. What the shop holds above it is your profit, and you can take it out here.'
+      : !now ? 'This opens once a daily report shows the shop is in profit.' : 'No profit to take out right now. This opens once the shop holds more than your capital.';
     // What taking it would leave, before it's taken.
-    const want = money2(numVal('#takeAmount') || 0), left = above === null ? null : money2(above - want), note = $('#takeLeaves');
-    note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
-    note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
-      : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} in profit.`;
+    const want = money2(numVal('#takeAmount') || 0), wrong = takeTooMuch(want, now), note = $('#takeLeaves');
+    note.className = 'hint centered' + (wrong ? ' warn' : '');
+    note.textContent = wrong || (want && open ? `Leaves ${fmt(Math.max(0, money2(above - want)))} in profit.` : '');
+    $('#takeBtn').disabled = !!wrong;
     // What was put in or taken out, newest first, each with its own Remove.
     const showList = (sel, all, title, name, sign, remove) =>{
       const list = (all || []).slice().sort((a, b)=> b.atMs - a.atMs), root = $(sel);
@@ -4707,6 +4720,7 @@
   $('#takeBtn').addEventListener('click', ()=>{
     const amount = money2(numVal('#takeAmount') || 0), when = takeWhenSet ? new Date($('#takeWhen').value).getTime() : Date.now(), note = $('#takeNote').value.trim();
     if(!amount) return cashStatus('#takeStatus', 'Enter the amount you took out.', 'error');
+    if(takeTooMuch(amount, shopNow())) return renderCapital();
     if(!when || when > Date.now() + 60000) return cashStatus('#takeStatus', "Choose when you took it out. It can't be later than now.", 'error');
     armTapTwice($('#takeBtn'), 'Take out', `Tap again to take out ${fmt(amount)}`, ()=>{
       settings.takeOuts = (settings.takeOuts || []).concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), amount, note, atMs: when }).sort((a, b)=> a.atMs - b.atMs);
@@ -5030,6 +5044,13 @@
         // With all the day's reports in, how the whole day came out too.
         const diffs = PARTS.slice(0, PARTS.indexOf(part) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(d => d.base);
         const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, d)=> a + d.diff, 0))) : null;
+        // What was really made between the two totals: the profit logged, and what it was over (or
+        // short) by. Money put in, taken out or deducted isn't profit or loss. Not shown to staff,
+        // who aren't told how much a report is over by.
+        if(role === 'owner'){
+          const made = list => money2(list.reduce((a, d)=> a + d.profit + d.diff, 0)), n = made([r]), all = made(diffs);
+          html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day ${signedFmt(all)}` : ''}</small></div>`;
+        }
         html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))

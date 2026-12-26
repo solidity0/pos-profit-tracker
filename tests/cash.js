@@ -250,6 +250,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- the owner corrects it ----------
   await op.click('#countPart button[data-val="closing"]');
   check('the owner sees the same result', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦1,000'));
+  check('...with what was really made, which staff are not told', !!(await op.$('.count-made')) && !(await sp.$('.count-made')) && !!(await sp.$('.count-verdict')));
   await op.click('#countEditBtn'); check('a report has two groups only: money added or taken out is in Settings', (await op.$$eval('.count-group-head span', e => e.map(x => x.textContent).join())) === 'Terminals,Cash at hand' && !(await op.$('#countFields input[data-key="takenOut"]')));
   await op.click('#countPart button[data-val="closing"]');
   await emu.adminPatch(`businesses/${OWNER}/counts/${ymd(0)}`, 'closing.takenOut', n(1000)); // as an older report has it
@@ -399,6 +400,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await until(async()=> /4 transactions/.test(await text(op, '#logCount')));
   await report('evening', { 'cash:0': 877, 't:Opay': 888 });
   check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,365Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  check('under it, what was made between the two totals, and so far today', (await text(op, '.count-made')) === 'Total profit made ₦200Afternoon to Evening · Whole day ₦100', await text(op, '.count-made'));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'profit-made.png') });
   await report('closing', { 'cash:0': 877, 't:Opay': 888 });
   check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,565Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,365Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
@@ -580,7 +583,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=> scrollTo(0, 0)); await wait(200); await op.screenshot({ path: path.join(OUT, 'bar-phone-top.png') });
   await op.click('.capital-line');
   check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
-  await op.fill('#takeAmount', '700'); check('it warns before going below the capital', /takes you ₦100 below your capital/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
+  await op.fill('#takeAmount', '700'); check('only the profit can be taken out, not the capital', /Only ₦600 is profit/.test(await text(op, '#takeLeaves')) && await op.isDisabled('#takeBtn'), await text(op, '#takeLeaves'));
   await op.fill('#takeAmount', '5000'); check('...or past what the shop has', /more than the ₦1,800 the shop has/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
   await op.fill('#takeAmount', '400'); await op.fill('#takeNote', 'Rent'); check('...and says what would be left', /Leaves ₦200 in profit/.test(await text(op, '#takeLeaves')));
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital.png') });
@@ -588,6 +591,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('everything stays inside the card', inside);
   await twice(op, '#takeBtn');
   check('taken out, it comes off what is above the capital', await until(async()=> /In profitTotal so far₦200Last counted Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
+  // With no profit there is nothing to take out.
+  await op.fill('#capitalAmount', '200000'); await op.click('#addMoneyOn'); await op.click('#capitalSaveBtn');
+  check('with no profit, taking out is closed and says why, and what was taken out stays listed', await until(async()=> !(await op.isVisible('#takeBtn')) && !(await op.isVisible('#takeAmount')) && /No profit to take out right now/.test(await text(op, '#takeClosed')) && await op.isVisible('#takeList .took-item')), await text(op, '#takeClosed'));
+  await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-closed.png') });
+  await op.fill('#capitalAmount', '95000'); await op.click('#capitalSaveBtn');
+  check('...and it opens again once there is', await until(async()=> await op.isVisible('#takeBtn') && !(await op.isVisible('#takeClosed')) && (await text(op, '#capitalDesc')) === '₦95,000'));
   // Raising the capital: money put in, or only a correction.
   check('it only asks about added money when the capital is raised', !(await op.isVisible('#addMoney')));
   await op.fill('#capitalAmount', '95500'); await op.click('#addMoneyOn'); check('...and says which it is', /I added this ₦500 to the shop/.test(await text(op, '#addMoney')) && /Only the figure changes/.test(await text(op, '#addMoneyHint')) && !(await op.isVisible('#addWhen')), await text(op, '#addMoney'));
