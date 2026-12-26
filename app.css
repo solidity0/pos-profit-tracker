@@ -728,10 +728,12 @@
   #takeLeaves:empty{ display: none; }
   #takeLeaves{ font-weight: 600; color: var(--profit); }
   #takeLeaves.warn{ color: var(--loss); }
-  #takeWhen{ min-width: 0; max-width: 100%; }
-  [data-theme="day"] #takeWhen{ color-scheme: light; }
-  #takeList:not(:empty){ margin-top: 18px; }
-  #takeList .count-line{ font-weight: 600; }
+  #takeWhen, #addWhen{ min-width: 0; max-width: 100%; }
+  [data-theme="day"] :is(#takeWhen, #addWhen){ color-scheme: light; }
+  #addMoney[hidden], #addWhenField[hidden]{ display: none !important; }
+  #addWhenField[hidden] + .hint{ margin-top: 0; }
+  :is(#takeList, #addList):not(:empty){ margin-top: 18px; }
+  :is(#takeList, #addList) .count-line{ font-weight: 600; }
   .took-item{ display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--text); }
   .took-item span{ flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .took-item small{ display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }

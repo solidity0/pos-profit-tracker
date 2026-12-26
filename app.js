@@ -69,6 +69,7 @@
     loanRepayments: [], // Deductions, what leaves the account every day: [{ from: day, to: last day or null, amount, name, part: the report it comes off }], oldest first
     capital: 0, // what the shop should always hold, for the owner's own view: 0 = not set
     takeOuts: [], // money the owner took out: [{ id, amount, note, atMs }], oldest first
+    addIns: [], // money the owner put in when raising the capital: [{ id, amount, atMs }], oldest first
     customerFeesCombo: { r1:'100', r2:'200', r3:'300', r4:'500', r5:'700 – 1,000', r6:'1,500 – 3,000' },
     safetyTips: [
       'Never share your PIN, OTP, or login password with anyone — not even someone claiming to be from Moniepoint/OPay support.',
@@ -949,6 +950,9 @@
     const outWas = was.takeOuts || [], outNow = now.takeOuts || [], outText = t => `${fmt(t.amount)}${t.note ? ' · ' + t.note : ''}`;
     outNow.forEach(t =>{ if(!outWas.some(x => x.id === t.id)) out.push(`Money taken out: ${outText(t)}`); });
     outWas.forEach(t =>{ if(!outNow.some(x => x.id === t.id)) out.push(`Money taken out, removed: ${outText(t)}`); });
+    const inWas = was.addIns || [], inNow = now.addIns || [];
+    inNow.forEach(t =>{ if(!inWas.some(x => x.id === t.id)) out.push(`Money added: ${fmt(t.amount)}`); });
+    inWas.forEach(t =>{ if(!inNow.some(x => x.id === t.id)) out.push(`Money added, removed: ${fmt(t.amount)}`); });
     if(JSON.stringify(was.safetyTips) !== JSON.stringify(now.safetyTips)) out.push('Safety tips changed');
     return out;
   }
@@ -3656,7 +3660,7 @@
   }
 
   function startSettingsListener(){
-    settingsListenerRun++; settingsSaving = 0; settingsNoted = null; terminalDrafts = {}; loanDraft = false; capitalDraft = takeWhenSet = false;
+    settingsListenerRun++; settingsSaving = 0; settingsNoted = null; terminalDrafts = {}; loanDraft = false; capitalDraft = takeWhenSet = addWhenSet = false; $('#addMoneyOn').checked = true;
     settingsUnsub = fb.onSnapshot(bdoc('settings', 'shop'), (snap)=>{
       if(snap.metadata.hasPendingWrites || settingsSaving > 0) return; // our own edit echoing back
       if(!snap.exists()){
@@ -4453,23 +4457,25 @@
     renderMoves();
   }
 
-  // --- Capital: what the shop should hold, and what the owner takes out of it
-  // Taken out between two moments: the report after it expects that much less.
-  const tookBetween = (afterMs, untilMs) => money2((settings.takeOuts || []).filter(t => t.atMs > afterMs && t.atMs <= untilMs).reduce((a, t)=> a + t.amount, 0));
-  const handedTook = (from, day) =>{ const was = (counts[from.day] || {})[from.part], now = (counts[day] || {}).opening; return was && now ? tookBetween(profitTakenAt(was), profitTakenAt(now)) : 0; };
+  // --- Capital: what the shop should hold, and what the owner puts in and takes out
+  // Taken out (or put in) between two moments: the report after it expects that much less (or more).
+  const movedBetween = (list, afterMs, untilMs) => money2((list || []).filter(t => t.atMs > afterMs && t.atMs <= untilMs).reduce((a, t)=> a + t.amount, 0));
+  const tookBetween = (afterMs, untilMs) => movedBetween(settings.takeOuts, afterMs, untilMs), putInBetween = (afterMs, untilMs) => movedBetween(settings.addIns, afterMs, untilMs);
+  const handedMoved = (between, from, day) =>{ const was = (counts[from.day] || {})[from.part], now = (counts[day] || {}).opening; return was && now ? between(profitTakenAt(was), profitTakenAt(now)) : 0; };
   const aboveText = n => n < 0 ? 'Below capital' : 'In profit';
-  // Where the shop stands now: the latest report, less anything taken out since.
+  // Where the shop stands now: the latest report, less anything taken out since and plus anything put in.
   function shopNow(){
     if(!countsReady || !pendingReady) return null;
     const day = Object.keys(counts).filter(d => partsIn(counts[d]).length).sort().pop();
     if(!day) return null;
-    const part = partsIn(counts[day]).pop(), r = countCompare(day, part), x = counts[day][part], took = tookBetween(profitTakenAt(x), Infinity);
-    return { day, part, at: x.firstAtMs || x.atMs, total: money2(r.total - took), inHand: money2(r.total - r.pending - took), pending: r.pending, took };
+    const part = partsIn(counts[day]).pop(), r = countCompare(day, part), x = counts[day][part], took = tookBetween(profitTakenAt(x), Infinity), putIn = putInBetween(profitTakenAt(x), Infinity);
+    return { day, part, at: x.firstAtMs || x.atMs, total: money2(r.total - took + putIn), inHand: money2(r.total - r.pending - took + putIn), pending: r.pending, took, putIn };
   }
   // On a report, for the owner: how it stood against the capital. Tapping it is the way to take money out.
-  const capitalLine = total =>{
+  // Money added later had not raised the capital yet.
+  const capitalLine = (total, x) =>{
     if(role !== 'owner' || !settings.capital) return '';
-    const above = money2(total - settings.capital);
+    const above = money2(total + putInBetween(profitTakenAt(x), Infinity) - settings.capital);
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))} ›</strong></button>`;
   };
   function openSettingsAt(cat){
@@ -4481,13 +4487,19 @@
     if(settingsPage !== cat) $(`#${cat} .settings-row`).click();
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  let capitalDraft = false, takeWhenSet = false;
+  let capitalDraft = false, takeWhenSet = false, addWhenSet = false;
   function renderCapital(){
     if(role !== 'owner') return;
     if(!capitalDraft) $('#capitalAmount').value = settings.capital ? settings.capital.toLocaleString('en-US') : '';
     const typed = money2(numVal('#capitalAmount') || 0);
     $('#capitalSaveBtn').disabled = typed === (settings.capital || 0);
     $('#capitalSaveBtn').textContent = settings.capital && typed === settings.capital ? 'Saved' : 'Save';
+    // Raised: was the difference put into the shop, or is the figure only being corrected?
+    const raised = settings.capital && typed > settings.capital ? money2(typed - settings.capital) : 0, addOn = $('#addMoneyOn').checked;
+    $('#addMoney').hidden = !raised;
+    $('#addMoneyLabel').textContent = `I added this ${fmt(raised)} to the shop`;
+    $('#addWhenField').hidden = !addOn;
+    $('#addMoneyHint').textContent = addOn ? "The next report expects it, so the shop doesn't look over. Your team sees the amount." : 'Only the figure changes. Reports stay as they are.';
     const now = shopNow(), above = now && settings.capital ? money2(now.total - settings.capital) : null;
     $('#capitalDesc').textContent = settings.capital ? fmt(settings.capital) : 'Not set';
     const top = $('#settingsCapital');
@@ -4500,41 +4512,56 @@
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
-      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
+      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}${now.putIn ? `, plus ${fmt(now.putIn)} added since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
     }
     const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
     weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
     $('#takeWhen').max = today;
+    $('#addWhen').max = today;
     if(!takeWhenSet) $('#takeWhen').value = today;
+    if(!addWhenSet) $('#addWhen').value = today;
     // What taking it would leave, before it's taken.
     const want = money2(numVal('#takeAmount') || 0), left = above === null ? null : money2(above - want), note = $('#takeLeaves');
     note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
     note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
       : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} in profit.`;
-    const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs);
-    const sum = list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0);
-    const html = !list.length ? '' : `<div class="count-line"><span>Taken out this week</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
-      `<div class="took-item"><span>${escapeHtml(t.note || 'Money taken out')}<small>${stampText(t.atMs)}</small></span><strong>−${fmt(t.amount)}</strong><button type="button" data-id="${escapeHtml(t.id)}">Remove</button></div>`).join('');
-    const root = $('#takeList');
-    if(root._html !== html){
+    // What was put in or taken out, newest first, each with its own Remove.
+    const showList = (sel, all, title, name, sign, remove) =>{
+      const list = (all || []).slice().sort((a, b)=> b.atMs - a.atMs), root = $(sel);
+      const sum = money2(list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0));
+      const html = !list.length ? '' : `<div class="count-line"><span>${title}</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
+        `<div class="took-item"><span>${escapeHtml(t.note || name)}<small>${stampText(t.atMs)}</small></span><strong>${sign}${fmt(t.amount)}</strong><button type="button" data-id="${escapeHtml(t.id)}">Remove</button></div>`).join('');
+      if(root._html === html) return;
       root._html = html; root.innerHTML = html;
-      root.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=> armTapTwice(b, 'Remove', 'Tap again', ()=>{
-        settings.takeOuts = (settings.takeOuts || []).filter(t => t.id !== b.dataset.id);
-        saveSettings(); renderCapital(); renderCount();
-        cashStatus('#takeStatus', 'Removed ✓', 'deepgreen');
-      })));
-    }
+      root.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=> armTapTwice(b, 'Remove', 'Tap again', ()=>{ remove(b.dataset.id); saveSettings(); renderCapital(); renderCount(); })));
+    };
+    showList('#takeList', settings.takeOuts, 'Taken out this week', 'Money taken out', '−', id =>{
+      settings.takeOuts = (settings.takeOuts || []).filter(t => t.id !== id);
+      cashStatus('#takeStatus', 'Removed ✓', 'deepgreen');
+    });
+    // Adding it raised the capital, so removing it lowers the capital again.
+    showList('#addList', settings.addIns, 'Added this week', 'Money added', '+', id =>{
+      const gone = (settings.addIns || []).find(t => t.id === id);
+      if(!gone) return;
+      settings.addIns = settings.addIns.filter(t => t.id !== id);
+      settings.capital = Math.max(0, money2(settings.capital - gone.amount)); capitalDraft = false;
+      cashStatus('#capitalStatus', `Removed ✓ Your capital is now ${fmt(settings.capital)}.`, 'deepgreen');
+    });
   }
-  [['#capitalAmount', ()=>{ capitalDraft = true; }], ['#takeAmount', null], ['#takeWhen', ()=>{ takeWhenSet = true; }]].forEach(([sel, was]) =>{
-    if(sel !== '#takeWhen') attachCommaFormatting($(sel));
+  [['#capitalAmount', ()=>{ capitalDraft = true; cashStatus('#capitalStatus', ''); }], ['#takeAmount', null], ['#takeWhen', ()=>{ takeWhenSet = true; }], ['#addWhen', ()=>{ addWhenSet = true; }], ['#addMoneyOn', null]].forEach(([sel, was]) =>{
+    if(/Amount$/.test(sel)) attachCommaFormatting($(sel));
     $(sel).addEventListener('input', ()=>{ if(was) was(); renderCapital(); });
   });
   $('#setCatCapital .perf-section-toggle').addEventListener('click', renderCapital);
   $('#capitalSaveBtn').addEventListener('click', ()=>{
-    settings.capital = money2(numVal('#capitalAmount') || 0);
-    capitalDraft = false;
+    const typed = money2(numVal('#capitalAmount') || 0), amount = settings.capital && typed > settings.capital && $('#addMoneyOn').checked ? money2(typed - settings.capital) : 0;
+    const when = addWhenSet ? new Date($('#addWhen').value).getTime() : Date.now();
+    if(amount && (!when || when > Date.now() + 60000)) return cashStatus('#capitalStatus', "Choose when you added it. It can't be later than now.", 'error');
+    if(amount) settings.addIns = (settings.addIns || []).concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), amount, atMs: when }).sort((a, b)=> a.atMs - b.atMs);
+    settings.capital = typed;
+    capitalDraft = addWhenSet = false; $('#addMoneyOn').checked = true;
     saveSettings(); renderCapital(); renderCount();
-    cashStatus('#capitalStatus', settings.capital ? 'Capital saved ✓' : 'Capital cleared ✓', 'deepgreen');
+    cashStatus('#capitalStatus', amount ? `Capital saved ✓ The report after it expects the ${fmt(amount)} you added.` : settings.capital ? 'Capital saved ✓' : 'Capital cleared ✓', 'deepgreen');
   });
   $('#takeBtn').addEventListener('click', ()=>{
     const amount = money2(numVal('#takeAmount') || 0), when = takeWhenSet ? new Date($('#takeWhen').value).getTime() : Date.now(), note = $('#takeNote').value.trim();
@@ -4823,7 +4850,7 @@
   function verdictOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
     if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
-    return from ? handVerdict(money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount + handedTook(from, day))) : null;
+    return from ? handVerdict(money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount + handedMoved(tookBetween, from, day) - handedMoved(putInBetween, from, day))) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -4835,9 +4862,9 @@
     const start = money2(balances(c[base]) + basePendingOf(x));
     const profit = money2(x.profit + movedProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - movedProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
-    const took = tookBetween(profitTakenAt(c[base]), profitTakenAt(x));
-    const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took);
-    return { base, pending, total, start, profit, loan, took, expected, diff: money2(total - expected) };
+    const took = tookBetween(profitTakenAt(c[base]), profitTakenAt(x)), putIn = putInBetween(profitTakenAt(c[base]), profitTakenAt(x));
+    const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
+    return { base, pending, total, start, profit, loan, took, putIn, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
     const root = $('#countResult');
@@ -4849,19 +4876,20 @@
     const small = d => d ? `<small>${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</small>` : '';
     const loanLine = l => l && l.amount ? line(l.name, '−' + fmt(l.amount), 'minus') : '';
     const tookLine = n => n ? line('Taken out by the owner', '−' + fmt(n), 'minus') : '';
+    const putInLine = n => n ? line('Added by the owner', '+' + fmt(n)) : '';
     const reportHtml = part =>{
       const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit, took: r.took } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedTook(x.from, day) };
-        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + (was.profit || was.took || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + was.profit - was.took - (was.loan ? was.loan.amount : 0)))) : '')
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
+        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + putInLine(was.putIn) + (was.profit || was.took || was.putIn || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + was.profit - was.took + was.putIn - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
         // With all the day's reports in, how the whole day came out too.
         const diffs = PARTS.slice(0, PARTS.indexOf(part) + 1).filter(p => c[p]).map(p => countCompare(day, p)).filter(d => d.base);
         const whole = diffs.length > 1 ? countVerdict(money2(diffs.reduce((a, d)=> a + d.diff, 0))) : null;
-        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took)
+        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
@@ -4874,7 +4902,7 @@
       const moved = (id, amount) =>{ const o = old && old.terminals.find(t => t.id === id); return o ? small(money2(amount - o.amount)) : ''; };
       return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
-        + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total') + capitalLine(r.total)
+        + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total') + capitalLine(r.total, x)
         + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
         + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
           : `<div class="hint count-lock">${lockedText()}</div>`);
