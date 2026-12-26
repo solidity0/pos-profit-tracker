@@ -94,12 +94,16 @@ function ledgerLink(env, mode, code){
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
+// The logo, an L with two rising bars, drawn with borders and boxes: pictures can be blocked, above all in Spam.
+const bar = (height) => `<td valign="bottom" style="padding:0 0 0 2px;"><div style="width:6px;height:${height}px;border-radius:1px;background:#7CF0B8;font-size:0;line-height:0;">&nbsp;</div></td>`;
+const LOGO = `<div style="width:17px;height:20px;margin:0 0 0 10px;border-left:10px solid #ffffff;border-bottom:10px solid #ffffff;border-radius:2px 2px 2px 4px;font-size:0;line-height:0;"><table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 0 1px;border-collapse:collapse;"><tr>${bar(7)}${bar(17)}</tr></table></div>`;
+
 // No email addresses in the text of a link email: mail filters read those as phishing.
 function emailHtml(heading, intro, link, buttonText, outro){
   return `<!doctype html><html><body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr>
-<td width="40" height="40" align="center" bgcolor="#2563EB" style="border-radius:11px;color:#ffffff;font-size:21px;font-weight:bold;">L</td>
-<td style="padding-left:11px;font-size:20px;font-weight:bold;">Ledger</td></tr></table>
+<td width="48" height="48" bgcolor="#2563EB" style="border-radius:13px;">${LOGO}</td>
+<td style="padding-left:12px;font-size:20px;font-weight:bold;">Ledger</td></tr></table>
 <h2 style="margin:0 0 16px;">${esc(heading)}</h2>
 <p style="margin:0 0 16px;line-height:1.5;">${esc(intro)}</p>
 <p style="margin:0 0 20px;"><a href="${esc(link)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#2563EB;color:#ffffff;font-weight:bold;text-decoration:none;">${esc(buttonText)}</a></p>
