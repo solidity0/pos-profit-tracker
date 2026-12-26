@@ -897,19 +897,28 @@
     const names = PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay);
     return names.length > 2 ? many : names.join(between);
   };
-  // In Settings the ones in use come first. A row that changes place slides there, with what was
-  // said under it.
-  function sortTerminalsInUse(){
-    const list = $('#usesList'), rows = [...list.querySelectorAll('.uses-row')], rowOf = p => $('#use' + p).closest('.uses-row');
-    const order = PROVIDERS.filter(inUse).concat(PROVIDERS.filter(p => !inUse(p))).map(rowOf);
-    if(rows.every((r, i) => r === order[i])) return;
-    const note = $('#usesStatus'), noted = list.contains(note) ? note.previousElementSibling : null;
-    const from = new Map(rows.map(r => [r, r.offsetTop])), focused = list.contains(document.activeElement) ? document.activeElement : null;
-    list.append(...order);
+  // In Settings: a box for the ones in use, and one for the rest. One that's switched moves to
+  // the other box, with what was said under it, and those around it slide to make room.
+  function groupTerminals(){
+    const lists = [$('#usesList'), $('#restList')], rowOf = p => $('#use' + p).closest('.uses-row');
+    const want = [PROVIDERS.filter(inUse), PROVIDERS.filter(p => !inUse(p))].map(g => g.map(rowOf));
+    const rest = lists[1].closest('.settings-section') || lists[1];
+    rest.style.display = want[1].length ? '' : 'none';
+    if(lists.every((l, i) => [...l.querySelectorAll('.uses-row')].every((r, k) => r === want[i][k]) && l.querySelectorAll('.uses-row').length === want[i].length)) return;
+    const rows = want.flat(), at = el => el.getBoundingClientRect().top, was = new Map(rows.map(r => [r, { list: r.parentNode, y: at(r) - at(r.parentNode) }])), restWas = at(rest);
+    const note = $('#usesStatus'), noted = note.closest('#usesList, #restList') ? note.previousElementSibling : null;
+    const focused = rows.find(r => r.contains(document.activeElement)) ? document.activeElement : null;
+    lists.forEach((l, i) => l.append(...want[i]));
     if(noted) noted.after(note);
     if(focused) focused.focus({ preventScroll: true });
-    if(!list.offsetHeight || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    order.forEach(r =>{ const by = from.get(r) - r.offsetTop; if(by) r.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.22,.8,.3,1)' }); });
+    if(!lists[0].offsetHeight || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const how = { duration: 260, easing: 'cubic-bezier(.22,.8,.3,1)' }, slide = (el, by) =>{ if(by) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], how); };
+    slide(rest, restWas - at(rest));
+    rows.forEach(r =>{
+      const w = was.get(r);
+      if(w.list === r.parentNode) slide(r, w.y - (at(r) - at(r.parentNode)));
+      else r.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], how);
+    });
   }
   // A terminal the shop doesn't use goes from logging, the filter, Daily Reports and the fees, for everyone.
   function applyTerminalsInUse(){
@@ -922,7 +931,7 @@
       b.innerHTML = `<span>Withdrawal ${r.pct || 0}%, ${fmt(r.flat || 0)} above ${fmt(r.threshold || 0)}<br>Transfer ${fmt(r.transfer || 0)}</span><strong>Edit ›</strong>`;
       const sec = $(`[data-rates="${p}"]`); if(sec) sec.style.display = inUse(p) ? '' : 'none';
     });
-    sortTerminalsInUse();
+    groupTerminals();
     $('#providerSeg').style.display = one ? 'none' : '';
     $('#providerSeg').style.gridTemplateColumns = `repeat(${n === 2 || n === 4 ? 2 : 3}, minmax(0, 1fr))`;
     $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
@@ -1396,6 +1405,13 @@
     });
   }
   PROVIDERS.forEach(p => ['pct', 'flat', 'threshold', 'transfer', 'vatRate'].forEach(k => wireRateField(`#${rateId(p)}_${k}`, p, k)));
+
+  // Charges and fees save as soon as they're changed: a tick shows it for a moment.
+  ['#setCatRates', '#setCatFees'].forEach(sel => $(sel).addEventListener('change', e =>{
+    const i = e.target; if(!i.matches('.field > input')) return;
+    i.classList.add('just-saved'); clearTimeout(i._savedTimer);
+    i._savedTimer = setTimeout(()=> i.classList.remove('just-saved'), 1800);
+  }));
 
   $('#stampFlat').addEventListener('change', async ()=>{ settings.stampFlat = numVal('#stampFlat'); await saveSettings(); refreshAuto(); render(); });
   $('#stampThreshold').addEventListener('change', async ()=>{ settings.stampThreshold = numVal('#stampThreshold'); await saveSettings(); refreshAuto(); render(); });
@@ -4306,7 +4322,7 @@
     if(held) cashStatus('#usesStatus', `${name} is off. Your last report had ${fmt(held)} in it, so move that money out or the next report will be short by it.`, 'error');
     else if(on && (settings.terminals || []).some(t => t.name && t.name.toLowerCase().replace(/\s+/g, '') === name.toLowerCase()))
       cashStatus('#usesStatus', `${name} is on. It's also under Other terminals: remove it there if it's the same one, or it's counted twice.`, 'error');
-    else cashStatus('#usesStatus', on ? `${name} is on ✓ Check what it takes, and tap Edit if yours differs.` : `${name} is off ✓`, 'deepgreen');
+    else cashStatus('#usesStatus', on ? `${name} is on ✓ Check its charges, and tap Edit if yours differ.` : `${name} is off ✓`, 'deepgreen');
     // It may have moved off the screen: the page follows it.
     const page = $('#settingsContent').getBoundingClientRect(), top = $(sel).closest('.uses-row').getBoundingClientRect().top, end = $('#usesStatus').getBoundingClientRect().bottom;
     const by = top < page.top ? top - page.top - 8 : end > page.bottom ? end - page.bottom + 8 : 0;

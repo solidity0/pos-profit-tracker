@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=62548c8c" />
+<link rel="stylesheet" href="app.css?v=210ca8aa" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -600,10 +600,13 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <section class="perf-section settings-cat" id="setCatTerminals">
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
-        <h3>Terminals you use</h3>
-        <div class="hint">Switch on every terminal your shop uses. The ones that are off are hidden for you and your staff: when logging a transaction, in Daily Reports, in the filter and in the fees. Transactions already logged stay.</div>
+        <h3>In use</h3>
+        <div class="hint">The terminals you and your staff see. Tap Edit to change what one charges.</div>
         <div id="usesList"></div>
         <div class="status" id="usesStatus" role="status"></div>
+        <h3>Not in use</h3>
+        <div class="hint">Hidden from logging, Daily Reports, the filter and the fees. Switch one on to use it. Transactions already logged stay.</div>
+        <div id="restList"></div>
         <h3>Other terminals</h3>
         <div class="hint">Add one that isn't in the list above, or a second one of the same terminal, or tap a name to change it. Nothing is saved until you tap ✓. The same name again is numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
         <div id="terminalsEditor"></div>
@@ -903,6 +906,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=70eda88a"></script>
+<script src="app.js?v=79560fdf"></script>
 </body>
 </html>
