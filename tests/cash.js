@@ -630,10 +630,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(d =>{ const i = document.querySelector('#countDay'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, ymd(-20)); await wait(400);
   check('a new report has no box for OPay', /t:Moniepoint/.test(await termBoxes(op)) && !/t:Opay/.test(await termBoxes(op)), await termBoxes(op));
   await op.evaluate(d =>{ const i = document.querySelector('#countDay'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, ymd(0)); await wait(400);
+  // The last report gets ₦5,000 in Moniepoint, for the warning below.
+  await sp.click('#countPart button[data-val="closing"]'); await sp.click('#countEditToBtn'); await sp.fill('#countFields input[data-key="t:Moniepoint"]', '5000'); await twice(sp, '#countSaveBtn');
+  await until(async()=> /₦5,000/.test(await op.evaluate(()=> document.querySelector('#countResult').textContent)));
   check('the switch is in Activity', await until(async()=> /OPay switched off/.test(await op.evaluate(()=> document.querySelector('#activityList').textContent))));
   await inSettings('setCatTerminals', async()=>{ await op.locator('#useOpay').click(); check('OPay can be switched back on', await until(async()=> /^OPay is on/.test(await text(op, '#usesStatus'))));
     await op.locator('#useMoniepoint').click();
-    check('one with money in it says so when it is switched off', await until(async()=> /^Moniepoint is off\. Your last report had ₦[\d,.]+ in it/.test(await text(op, '#usesStatus'))), await text(op, '#usesStatus'));
+    check('one with money in it says so when it is switched off', await until(async()=> /^Moniepoint is off\. Your last report had ₦5,000 in it/.test(await text(op, '#usesStatus'))), await text(op, '#usesStatus'));
     await op.locator('#useMoniepoint').click(); await until(async()=> /^Moniepoint is on/.test(await text(op, '#usesStatus')));
     check('its switch is in its own colour', await until(()=> op.$eval('#useOpay', e => getComputedStyle(e).backgroundColor === 'rgb(23, 196, 160)')));
     await op.locator('#usePalmPay').click();
