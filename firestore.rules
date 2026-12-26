@@ -20,7 +20,8 @@
 // which puts their business back in the admin's waiting list.
 //
 // Owners can change their business name and their own name once every 30 days, and their
-// phone number once every 90 days; their email stays as signed up. The admin is exempt.
+// phone number once every 90 days; the admin is exempt. Their email can change once in 365 days
+// (the admin's 3 times), and only to the confirmed email they are signed in with.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -49,6 +50,29 @@ service cloud.firestore {
             && request.resource.data.get(at, null) == resource.data.get(at, null))
         || (request.resource.data.get(at, null) == request.time
             && (resource.data.get(at, null) == null || request.time > resource.data.get(at, null) + duration.value(days, 'd')));
+    }
+    // The owner's email follows the one they sign in with, never anything else. The last three
+    // change times are kept, newest first, so the limits can't be dodged; going back to the
+    // email before the last change (undoing it) isn't counted.
+    function emailEditOk() {
+      let now = request.resource.data;
+      let was = resource.data;
+      let sameTimes = now.get('emailChangedAt', null) == was.get('emailChangedAt', null)
+        && now.get('emailChangedAt2', null) == was.get('emailChangedAt2', null)
+        && now.get('emailChangedAt3', null) == was.get('emailChangedAt3', null);
+      let samePrevious = now.get('previousEmail', null) == was.get('previousEmail', null);
+      let mine = now.get('ownerEmail', null) == request.auth.token.email
+        && (request.auth.token.email_verified == true || isAdmin());
+      let counted = isAdmin() ? was.get('emailChangedAt3', null) : was.get('emailChangedAt', null);
+      return (now.get('ownerEmail', null) == was.get('ownerEmail', null) && sameTimes && samePrevious)
+        || (mine && was.get('ownerEmail', null) == null && sameTimes && samePrevious)
+        || (mine && now.ownerEmail == was.get('previousEmail', null) && now.get('previousEmail', null) == null && sameTimes)
+        || (mine && was.get('ownerEmail', null) != null && now.get('previousEmail', null) == was.ownerEmail
+            && now.get('emailChangedAt', null) == request.time
+            && now.get('emailChangedAt2', null) == was.get('emailChangedAt', null)
+            && now.get('emailChangedAt3', null) == was.get('emailChangedAt2', null)
+            && (counted == null || request.time > counted + duration.value(365, 'd'))
+            && !blockedNow('e:' + request.auth.token.email.lower()));
     }
     function isMemberOf(b) { return (isOwnerOf(b) || isStaffOf(b)) && bizActive(b); }
 
@@ -80,7 +104,7 @@ service cloud.firestore {
             && !blockedNow('p:' + request.resource.data.ownerPhone)
             && !blockedNow('e:' + request.auth.token.email.lower())));
       // The owner edits their business (its name, their name, their phone, within the limits
-      // above) but can't change its status (suspended, approved, declined, removed) or email.
+      // above) but can't change its status (suspended, approved, declined, removed).
       // The admin can only approve, decline, remove access, suspend or restore.
       allow update: if (isOwnerOf(b) && bizActive(b)
           && request.resource.data.ownerUid == b
@@ -88,7 +112,7 @@ service cloud.firestore {
           && request.resource.data.get('approved', true) == resource.data.get('approved', true)
           && request.resource.data.get('declined', false) == resource.data.get('declined', false)
           && request.resource.data.get('removed', false) == resource.data.get('removed', false)
-          && (isAdmin() || request.resource.data.get('ownerEmail', null) == resource.data.get('ownerEmail', null))
+          && emailEditOk()
           && editOk('name', 'nameChangedAt', 30)
           && editOk('ownerName', 'ownerNameChangedAt', 30)
           && editOk('ownerPhone', 'phoneChangedAt', 90)

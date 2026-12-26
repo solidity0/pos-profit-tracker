@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=53be9cbb" />
+<link rel="stylesheet" href="app.css?v=48c3040b" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -549,7 +549,16 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="status" id="ownerPhoneStatus"></div>
         <div class="hint edit-limit" id="ownerPhoneLimit">Can be changed once every 3 months.</div>
         <div class="field"><label>Your email</label><input type="email" id="ownerEmailShown" disabled /></div>
-        <div class="hint edit-limit">This is the email you signed up with. It can't be changed.</div>
+        <button class="pdfbtn" id="emailChangeBtn" type="button" style="margin-top:0;">Change email</button>
+        <form class="email-change" id="emailChangeForm" style="display:none;">
+          <div class="field"><label for="newEmailInput">New email</label><input type="email" id="newEmailInput" autocomplete="off" inputmode="email" autocapitalize="none" placeholder="e.g. ada@gmail.com" /></div>
+          <div class="field"><label for="emailPassword">Your password</label><input type="password" id="emailPassword" autocomplete="current-password" /></div>
+          <div class="hint centered">We'll send a link to the new email. Nothing changes until you open it. Your transactions, reports, staff and password stay the same.</div>
+          <div class="email-change-actions"><button class="pdfbtn" id="emailCancelBtn" type="button">Cancel</button><button class="pdfbtn" id="emailSendBtn" type="submit">Send link</button></div>
+        </form>
+        <div class="status" id="ownerEmailStatus" role="status"></div>
+        <div class="email-waiting" id="emailWaiting" style="display:none;"></div>
+        <div class="hint edit-limit" id="ownerEmailLimit">Can be changed once a year.</div>
         <div class="field"><label>Your username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
         <button class="pdfbtn" id="ownerUsernameBtn" type="button" style="margin-top:0;">Save username</button>
         <div class="status" id="ownerUsernameStatus"></div>
@@ -875,6 +884,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=b5e18ee1"></script>
+<script src="app.js?v=fff2654c"></script>
 </body>
 </html>

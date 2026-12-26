@@ -613,6 +613,13 @@
   button.count-line.capital-line{ padding-top: 2px; }
   button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
+  /* Settings: changing the owner's email. */
+  .settings .edit-limit{ text-align: center; }
+  .email-change{ margin-top: 12px; padding: 14px 12px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); }
+  .email-change .field:first-child{ margin-top: 0; }
+  .email-change-actions{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .email-change-actions .pdfbtn{ margin-top: 0; }
+  .email-waiting{ margin-top: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1.5px dashed var(--line); font-size: 12.5px; line-height: 1.55; text-align: center; color: var(--text); overflow-wrap: anywhere; }
   /* Settings: how the shop stands against its capital, and what was taken out. */
   .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
   .capital-now span{ display: block; font-size: 11.5px; font-weight: 600; color: var(--muted-strong); }

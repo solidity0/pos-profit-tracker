@@ -1080,7 +1080,7 @@ function sideAware(p){
   }
   // Edit limits: business name and own name once every 30 days, phone once every 3 months.
   await ap.click('#settingsToggle'); await until(()=> ap.isVisible('#bizNameInput'));
-  check('her email is shown but can\'t be changed', (await ap.$eval('#ownerEmailShown', e=> e.disabled && e.value)) === 'ada@test.com');
+  check('her email is shown, with a button to change it, once a year', (await ap.isVisible('#emailChangeBtn')) && /once a year/.test(await ap.textContent('#ownerEmailLimit')) && (await ap.$eval('#ownerEmailShown', e=> e.disabled && e.value)) === 'ada@test.com');
   check('her phone number is shown', (await ap.inputValue('#ownerPhoneInput')) === '0803 123 4567', await ap.inputValue('#ownerPhoneInput'));
   await ap.fill('#bizNameInput', 'Ada Stores Ltd'); await ap.dispatchEvent('#bizNameInput', 'change');
   check('Ada renames her business once', await until(async()=> /^Ada Stores Ltd · /.test(await ap.textContent('#whoLabel'))), await ap.textContent('#whoLabel'));
@@ -1179,6 +1179,53 @@ function sideAware(p){
   check('"Send the email again" works', await until(async()=> /Sent again/.test(await vp.textContent('#authStatus'))) && emailService.state.sent.length === sentBefore + 2, await vp.textContent('#authStatus'));
   const verifyErrs = vp.errs.slice();
   await verifyOwner.c.close();
+  // ---------- an owner changes their email (op is signed in as Ada here) ----------
+  {
+    const docs = async p => (await (await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/${p}`, { headers:{ Authorization:'Bearer owner' } })).json());
+    const adaUid = (await authApi('accounts:signInWithPassword', { email:'ada@test.com', password:'secret123', returnSecureToken:true })).localId;
+    await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${adaUid}/transactions/keepme`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ amount:{ integerValue:'5000' }, type:{ stringValue:'Withdrawal' }, provider:{ stringValue:'Moniepoint' }, profit:{ integerValue:'50' }, deleted:{ booleanValue:false }, loggedBy:{ stringValue:adaUid }, date:{ stringValue:new Date().toISOString() }, createdAt:{ timestampValue:new Date().toISOString() } } }) });
+    // Everything the business has, less the three places its email is kept.
+    const all = async () =>{
+      const out = {};
+      for(const c of ['transactions', 'settings', 'staff', 'counts', 'pending']) for(const d of (await docs(`businesses/${adaUid}/${c}?pageSize=300`)).documents || []){ const f = { ...d.fields }; if(c === 'staff' && d.name.endsWith(adaUid)) delete f.email; out[d.name] = f; }
+      const f = { ...(await docs(`businesses/${adaUid}`)).fields }; ['ownerEmail', 'previousEmail', 'emailChangedAt', 'emailChangedAt2', 'emailChangedAt3'].forEach(k => delete f[k]); out.business = f;
+      return JSON.stringify(out, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+    };
+    const before = await all();
+    if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#sideMenuBtn'); await wait(400);
+    if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#settingsToggle'); await wait(400);
+    if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#setCatBusiness .perf-section-toggle');
+    await op.click('#emailChangeBtn');
+    const ask = async (email, pw) =>{ await op.fill('#newEmailInput', email); await op.fill('#emailPassword', pw); await op.click('#emailSendBtn'); };
+    const says = re => until(async()=> re.test(await op.textContent('#ownerEmailStatus')));
+    const mails = emailService.state.sent.length;
+    await ask('ada.new@test.com', 'wrongpass'); check('a wrong password is refused', await says(/password isn't right/), await op.textContent('#ownerEmailStatus'));
+    await ask('owner@test.com', 'secret123'); check('so is an email that already has a login', await says(/already has a Ledger login/), await op.textContent('#ownerEmailStatus'));
+    check('...and nothing was sent', emailService.state.sent.length === mails);
+    await op.fill('#newEmailInput', 'ada.new@test.com'); await op.locator('#emailChangeForm').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'email-change.png') });
+    await ask('ada.new@test.com', 'secret123');
+    check('the link is on its way to the new email', await until(async()=> /We sent a link to ada\.new@test\.com/.test(await op.textContent('#emailWaiting'))), await op.textContent('#ownerEmailStatus'));
+    await op.locator('#emailWaiting').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'email-waiting.png') });
+    check('nothing has changed yet', (await op.inputValue('#ownerEmailShown')) === 'ada@test.com' && !!(await authApi('accounts:signInWithPassword', { email:'ada@test.com', password:'secret123', returnSecureToken:true })).idToken);
+    const changeMail = emailService.state.sent.slice(mails).find(m => m.to[0].email === 'ada.new@test.com');
+    const oldPhone = await ctx(b, 'oldphone'); await signIn(oldPhone.p, 'ada@test.com', 'secret123', 'owner'); await until(()=> oldPhone.p.isVisible('#appWrap'));
+    const linkTab = await op.context().newPage();
+    await linkTab.goto(changeMail.htmlContent.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&')); await linkTab.waitForSelector('#actionForm', { state:'visible' });
+    check('opening the link changes it', /Your email is now ada\.new@test\.com/.test(await linkTab.textContent('#actionMsg')), await linkTab.textContent('#actionMsg'));
+    await linkTab.close();
+    check('the phone is signed out', await until(()=> op.isVisible('#authForm'), 15000));
+    await op.click('#authRole button[data-val="owner"]'); await op.fill('#authEmail', 'ada.new@test.com'); await op.fill('#authPassword', 'secret123'); await op.click('#authSubmit');
+    check('she signs in with the new email, to the same business', await until(async()=> (await op.textContent('#whoLabel')) === 'Ada Stores Ltd · Ada · OWNER', 15000), await op.textContent('#whoLabel'));
+    check('her business, Team row and username follow', await until(async()=> (await docs(`businesses/${adaUid}`)).fields.ownerEmail.stringValue === 'ada.new@test.com' && (await docs(`businesses/${adaUid}/staff/${adaUid}`)).fields.email.stringValue === 'ada.new@test.com' && (await docs('usernames/adastores')).fields.email.stringValue === 'ada.new@test.com'));
+    check('nothing was wiped: every transaction, report, setting and staff member is the same', (await all()) === before);
+    check('she sees when she can change it next', await until(async()=> /change it again on/.test(await op.textContent('#ownerEmailLimit')) && await op.$eval('#emailChangeBtn', e => e.disabled)), await op.textContent('#ownerEmailLimit'));
+    await oldPhone.p.reload(); await wait(3000);
+    check('a phone still on the old sign-in cannot put the old email back', (await docs(`businesses/${adaUid}`)).fields.ownerEmail.stringValue === 'ada.new@test.com');
+    await oldPhone.c.close();
+    const byName = await ctx(b, 'byname'); await signIn(byName.p, 'adastores', 'secret123', 'owner');
+    check('her username signs in again', await until(()=> byName.p.isVisible('#appWrap'), 15000), await byName.p.textContent('#authStatus'));
+    await byName.c.close();
+  }
   // If the service can't send, Firebase's own email goes instead.
   emailService.state.brevoStatus = 500;
   await authApi('accounts:signUp', { email:'fallback@test.com', password:'oldpass1', returnSecureToken:true });
