@@ -653,7 +653,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     const framed = s => op.$eval(s, e =>{ const c = getComputedStyle(e); return c.borderTopWidth !== '0px' && c.borderTopStyle === 'solid' && c.backgroundImage.includes('svg'); });
     check('figures that can be changed look it: a frame and a pencil', await framed('#palmpay_transfer') && await framed('#stampFlat') && await framed('#serviceFeeInputs input'));
     await op.fill('#palmpay_transfer', '15'); await op.press('#palmpay_transfer', 'Tab');
-    check('...with a tick once a new one is saved, for a moment', await op.$eval('#palmpay_transfer', e => e.classList.contains('just-saved')) && await until(()=> op.$eval('#palmpay_transfer', e => !e.classList.contains('just-saved')))); });
+    const ticked = () => op.$eval('#palmpay_transfer', e => e.classList.contains('just-saved') && getComputedStyle(e).backgroundImage.includes('circle'));
+    const after = await ticked(); await op.focus('#palmpay_transfer'); const again = await ticked(); await op.press('#palmpay_transfer', 'Tab');
+    check('...the pencil is a tick once a new figure is saved, and a pencil again when it is tapped', after && !again, [after, again].join()); });
   await op.click('#providerSeg [data-val="PalmPay"]'); await op.click('#typeSeg [data-val="Transfer"]'); await op.fill('#amount', '5000'); await op.fill('#customerFee', '100');
   check('the charge set for it is what is taken off', await until(async()=> /₦16\.1/.test(await op.textContent('#entryCard'))), (await op.textContent('#entryCard')).match(/₦1\d[\d.]*/g)?.join() || '');
   check('staff can log with it too', await until(()=> shows(sp, '#providerSeg [data-val="PalmPay"]')));

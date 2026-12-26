@@ -371,6 +371,8 @@ function sideAware(p){
     check('...and new ones don\'t: they say "by: Test Staff (STAFF)"', !/TRAINEE/.test(await rowText('4,322')) && /by: Test Staff \(STAFF\)/.test(await rowText('4,322')), await rowText('4,322'));
     await dropEntry('trainee-during'); await dropEntry('trainee-after');
   }
+  const form = await op.evaluate(()=> ['Name', 'Email', 'Username', 'Password'].map(k =>{ const r = document.getElementById('newStaff' + k).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), r.top]; }));
+  check('Add staff asks for Name, Email, Username, Password, in boxes that line up', form.every((f, i) => f[0] === form[0][0] && f[1] === form[0][1] && f[1] > f[0] && (!i || f[2] > form[i - 1][2])), JSON.stringify(form));
   await op.fill('#newStaffName', 'New Person'); await op.fill('#newStaffEmail', 'new@test.com'); await op.fill('#newStaffUsername', 'newperson'); await op.fill('#newStaffPassword', 'start123');
   await op.click('#addStaffBtn');
   check('owner adds a salesperson from Settings', await until(async()=> /New Person added/.test(await op.textContent('#addStaffStatus'))), await op.textContent('#addStaffStatus'));

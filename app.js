@@ -1406,12 +1406,12 @@
   }
   PROVIDERS.forEach(p => ['pct', 'flat', 'threshold', 'transfer', 'vatRate'].forEach(k => wireRateField(`#${rateId(p)}_${k}`, p, k)));
 
-  // Charges and fees save as soon as they're changed: a tick shows it for a moment.
-  ['#setCatRates', '#setCatFees'].forEach(sel => $(sel).addEventListener('change', e =>{
-    const i = e.target; if(!i.matches('.field > input')) return;
-    i.classList.add('just-saved'); clearTimeout(i._savedTimer);
-    i._savedTimer = setTimeout(()=> i.classList.remove('just-saved'), 1800);
-  }));
+  // Charges and fees save as soon as they're changed: the pencil becomes a tick, until the
+  // figure is tapped again or the page is left (showSettingsList).
+  ['#setCatRates', '#setCatFees'].forEach(sel =>{
+    $(sel).addEventListener('change', e =>{ if(e.target.matches('.field > input')) e.target.classList.add('just-saved'); });
+    ['focusin', 'input'].forEach(ev => $(sel).addEventListener(ev, e => e.target.classList.remove('just-saved')));
+  });
 
   $('#stampFlat').addEventListener('change', async ()=>{ settings.stampFlat = numVal('#stampFlat'); await saveSettings(); refreshAuto(); render(); });
   $('#stampThreshold').addEventListener('change', async ()=>{ settings.stampThreshold = numVal('#stampThreshold'); await saveSettings(); refreshAuto(); render(); });
@@ -1470,6 +1470,7 @@
   // button return to the list where it was left, and the X closes Settings from anywhere.
   let settingsPage = null, settingsListTop = 0;
   function showSettingsList(){
+    document.querySelectorAll('.just-saved').forEach(i => i.classList.remove('just-saved'));
     document.querySelectorAll('.settings-cat').forEach(sec =>{ sec.classList.remove('open'); sec.querySelector('.settings-cat-body').hidden = true; });
     document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
     $('#settingsContent').classList.remove('in-page');
