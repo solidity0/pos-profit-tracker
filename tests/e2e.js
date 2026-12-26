@@ -230,6 +230,7 @@ function sideAware(p){
 
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
   await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
+  check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '.side-logo'].every(q => document.querySelector(q + ' svg circle')); }));
   check("the owner's menu is titled Control Center", (await op.textContent('#sideDrawer .side-title')) === 'Control Center');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
   check('...with Activity, Settings and Tips as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));

@@ -85,7 +85,7 @@
   .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
-  header.top h1{ font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.03em; color: var(--text); }
+  header.top .brand-mark{ width:42px; height:42px; border-radius:13px; }
   .top-right{ display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   .top-context{ display:flex; align-items:center; justify-content:space-between; gap: 12px; margin: 4px 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
@@ -931,7 +931,7 @@
   }
   .brand-mark{ display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:52px; height:52px; border-radius:16px; color:#fff;
     background: linear-gradient(145deg, #4F8BFF 0%, #1D4ED8 100%); box-shadow: 0 10px 24px -10px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
-  .brand-mark svg{ width:56%; height:56%; }
+  .brand-mark svg{ width:100%; height:100%; } /* the logo: an L made of a torn receipt, with a green dot */
   /* The Ledger logo opens the side menu (owners only; for staff it's just the logo). */
   .brand-btn{ background:none; border:none; padding:0; margin:0; display:inline-flex; border-radius: 12px; cursor: default; -webkit-tap-highlight-color: transparent; }
   body.has-side-menu .brand-btn{ cursor: pointer; }
