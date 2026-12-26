@@ -669,8 +669,15 @@
   .cash-box .field{ margin-bottom: 0; }
   .cash-box-x{ position: absolute; right: 1px; bottom: 1px; width: 32px; height: 42px; padding: 0; border: none; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
   .cash-box-x:hover{ color: var(--loss); }
-  #cashBoxes{ row-gap: 16px; margin-bottom: 14px; }
-  #countFields .add-transfer{ margin-bottom: 18px; }
+  /* Daily report: Terminals, Cash at hand and Your own money, each in a box with its own total. */
+  .count-group{ margin-bottom: 12px; padding: 0 12px 14px; border: 1px solid var(--line-soft); border-radius: 16px; }
+  .count-group-head{ display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 -12px 14px; padding: 12px; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-weight: 600; color: var(--text); }
+  .count-group-head strong{ font-weight: 700; font-variant-numeric: tabular-nums; }
+  .count-group-head small{ font-size: 12px; font-weight: 500; color: var(--muted); }
+  .count-group .field{ margin-bottom: 0; }
+  .count-group .row2{ row-gap: 14px; margin-bottom: 0; }
+  .count-group .hint{ margin-top: 0; }
+  #countFields .add-transfer{ margin: 14px 0 0; }
   #cashBoxes.only-one .cash-box-x{ display: none; }
   .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
   .count-tabs button{ padding: 9px 2px; }
@@ -876,6 +883,9 @@
   .settings-box .tip-row{ margin: 0 -14px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--line-soft); }
   .settings-box .tip-row textarea{ padding: 9px 0; border: none; border-radius: 0; background: none; font-size: calc(16px / var(--app-zoom, 1)); resize: none; }
   .settings-box .tip-row .tip-remove{ width: 40px; height: 40px; border: none; background: none; }
+  /* Tapped once: it asks, and the second tap removes. */
+  .terminal-row:has(.terminal-remove.armed){ grid-template-columns: minmax(0, 1fr) 46px 80px; }
+  .settings-box .terminal-row .terminal-remove.armed, .settings-box .tip-row .tip-remove.armed{ width: 80px; background: var(--loss); color: #fff; font-size: 13px; font-weight: 700; border-radius: var(--radius-sm); }
   .settings-box #safetyTipsEditor{ margin-bottom: 14px; }
   .tip-row .tip-remove:hover{ border-color: var(--loss); }
   .fee-table-title{ width:100%; display:flex; align-items:center; justify-content:space-between; background:none; border:none; cursor:pointer; padding:0; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight:700; margin-bottom: 0; font-family: 'Inter', sans-serif; }

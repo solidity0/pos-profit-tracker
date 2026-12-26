@@ -37,6 +37,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const op = await open('owner@test.com', 'owner', phone);
   const text = (p, sel) => p.textContent(sel);
   const twice = async (p, sel) => { await p.click(sel); await wait(450); await p.click(sel); };
+  // A terminal with a name takes two taps to remove, a blank one only one.
+  const dropTerminal = async (p, x) => { await x.click(); await wait(450); const again = p.locator('.terminal-remove.armed'); if(await again.count()) await again.click(); };
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   // Back leads to the menu; close that too, to be on the home page again.
   const leaveSettings = async p =>{
@@ -69,7 +71,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
       await op.locator('#setCatTerminals').screenshot({ path: path.join(OUT, `terminals-${name}.png`) });
     }
     await op.setViewportSize(phone); await wait(300);
-    await last().locator('.terminal-remove').click();
+    await last().locator('.terminal-remove').click(); check('one tap on ✕ only asks, the terminal stays', (await last().locator('.terminal-remove').textContent()) === 'Remove?'); await wait(450); await last().locator('.terminal-remove').click();
     check('✕ removes it', (await op.$$('.terminal-row')).length === 0);
   });
   const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('.terminal-save').last().click(); };
@@ -77,7 +79,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     const first = op.locator('#terminalsEditor input').first(), inCount = () => op.$$eval('#countFields label', e => e.map(x => x.textContent).join());
     await first.fill('Kuda'); await first.press('Enter'); await wait(300);
     check('a changed name is not saved without ✓', /Kuda is not saved yet/.test(await text(op, '#terminalsStatus')) && /Kudi 1/.test(await inCount()) && !/Kuda/.test(await inCount()), await inCount());
-    await op.click('#addTerminalBtn'); await op.locator('.terminal-remove').last().click();
+    await op.click('#addTerminalBtn'); await dropTerminal(op, op.locator('.terminal-remove').last());
     check('...and stays in the box, marked, when the list is redrawn', (await first.inputValue()) === 'Kuda' && await op.locator('.terminal-row').first().evaluate(e => e.classList.contains('unsaved')));
     await op.locator('.terminal-save').first().click(); await wait(300);
     check('✓ saves it', /Kuda 1/.test(await inCount()) && !/Kudi/.test(await inCount()), await inCount()); });
@@ -88,7 +90,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await wait(1200);
     const kept = await op.$$eval('#terminalsEditor input', e => e.map(x => x.value));
     check('terminals added quickly are all kept', kept.join() === 'Kuda,UBA,Moniepoint 2,' + [1,2,3,4,5,6,7,8].map(i => 'Quick ' + i).join(), kept.join());
-    for(let i = 1; i <= 8; i++) await op.locator('.terminal-remove').last().click();
+    for(let i = 1; i <= 8; i++) await dropTerminal(op, op.locator('.terminal-remove').last());
     await wait(600);
   });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
@@ -100,7 +102,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await card(op, 'count');
   check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
   await card(op, 'count');
-  await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await op.locator('.terminal-remove').last().click(); });
+  await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await dropTerminal(op, op.locator('.terminal-remove').last()); });
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
 
   // ---------- pending, given before today ----------
@@ -121,6 +123,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
   await op.click('#addCashBoxBtn');
+  check('the report is in groups, each with its own total', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).slice(0, 2).join()) === 'Terminals₦0,Cash at hand₦47,000', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).join()));
   check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
   check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));

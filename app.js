@@ -426,13 +426,13 @@
       });
     });
     el.querySelectorAll('.tip-remove').forEach(btn=>{
-      btn.addEventListener('click', async ()=>{
+      btn.addEventListener('click', ()=> armTapTwice(btn, '✕', 'Remove?', async ()=>{
         const idx = parseInt(btn.dataset.idx, 10);
         settings.safetyTips.splice(idx, 1);
         await saveSettings();
         renderSafetyTipsEditor();
         renderSafetyTipsDisplay();
-      });
+      }));
     });
   }
 
@@ -4229,13 +4229,15 @@
       input.addEventListener('blur', ()=>{ if(id in terminalDrafts && input.value.trim()) cashStatus('#terminalsStatus', `${input.value.trim()} is not saved yet. Tap ✓ to save it.`, 'error'); });
       input.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); input.blur(); } });
       el.querySelector('.terminal-save').addEventListener('click', save);
-      el.querySelector('.terminal-remove').addEventListener('click', ()=>{
+      const remove = ()=>{
         const wasSaved = !!savedName();
         delete terminalDrafts[id];
         cashStatus('#terminalsStatus', '');
         if(wasSaved){ settings.terminals = settings.terminals.filter(x => x.id !== id); saveSettings(); renderCount(); }
         renderTerminalsEditor();
-      });
+      };
+      // A box with nothing in it goes at once; a terminal takes two taps.
+      el.querySelector('.terminal-remove').addEventListener('click', e =>{ if(savedName() || input.value.trim()) armTapTwice(e.currentTarget, '✕', 'Remove?', remove); else remove(); });
     });
   }
   $('#addTerminalBtn').addEventListener('click', ()=>{
@@ -4698,12 +4700,14 @@
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       if(saved){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
-      const box = (k, label, hint) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="${hint || '0'}" /></div>`;
+      const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
       const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
-      $('#countFields').innerHTML = `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>
-        <div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
-        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`
-        + (before && !isHandover(countPart) ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).${taken.amount ? ` ${escapeHtml(taken.name)} (${fmt(taken.amount)}) is already deducted, so don't include it here.` : ''}${ownerTook ? ` The ${fmt(ownerTook)} the owner took out is already deducted too.` : ''}</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
+      // Each kind of money in its own group, with what it comes to so far.
+      const group = (title, inside, sumId) => `<div class="count-group" role="group" aria-label="${title}"><div class="count-group-head"><span>${title}</span>${sumId ? `<strong id="${sumId}">₦0</strong>` : '<small>Optional</small>'}</div>${inside}</div>`;
+      $('#countFields').innerHTML = group('Terminals', `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`, 'countTerminalsSum')
+        + group('Cash at hand', `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
+        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`, 'countCashSum')
+        + (before && !isHandover(countPart) ? group('Your own money', `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).${taken.amount ? ` ${escapeHtml(taken.name)} (${fmt(taken.amount)}) is already deducted, so don't include it here.` : ''}${ownerTook ? ` The ${fmt(ownerTook)} the owner took out is already deducted too.` : ''}</div><div class="row2">${box('added', 'Added')}${box('takenOut', 'Taken out')}</div>`) : '');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
       // The ✕ is hidden while only one box is left.
@@ -4781,10 +4785,12 @@
   }
   function renderCountTotals(){
     const day = countDay(), pending = reportPending(day, countPart, reportBase(day, countPart, counts[day] || {}));
-    let sum = cashEntered().reduce((a, n)=> a + n, 0);
-    document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { sum += countVal(i.dataset.key); });
+    const cash = cashEntered().reduce((a, n)=> a + n, 0);
+    let inTerminals = 0;
+    document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { inTerminals += countVal(i.dataset.key); });
+    if($('#countCashSum')){ $('#countCashSum').textContent = fmt(cash); $('#countTerminalsSum').textContent = fmt(inTerminals); }
     $('#countPending').textContent = fmt(pending);
-    $('#countTotal').textContent = fmt(sum + pending);
+    $('#countTotal').textContent = fmt(cash + inTerminals + pending);
   }
   // How much a report is over by is for the owner: staff are only told it's in profit.
   function countVerdict(diff){
