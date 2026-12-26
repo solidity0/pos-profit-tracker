@@ -17,20 +17,20 @@
 <title>Ledger</title>
 <script>/* Day or night before anything is drawn: the phone's own setting, unless the sun/moon button chose one (see app.js). */
 try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElement.setAttribute('data-theme', c === 'day' || c === 'night' ? c : (matchMedia('(prefers-color-scheme: light)').matches ? 'day' : 'night')); }catch(e){}</script>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'><rect width='48' height='48' rx='13' fill='%232B63EB'/><path d='M12 10l2-2.6 2 2.6 2-2.6 2 2.6 2-2.6L24 10V28h10.5a4.5 4.5 0 0 1 4.5 4.5v2A4.5 4.5 0 0 1 34.5 39H18a6 6 0 0 1-6-6z' fill='%23fff'/><circle cx='33' cy='18.5' r='6' fill='%237CF0B8'/></svg>" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'><rect width='48' height='48' rx='13' fill='%232B63EB'/><path d='M10.5 10.5A1.5 1.5 0 0 1 12 9h7a1.5 1.5 0 0 1 1.5 1.5V29H36a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 36 39H14.5a4 4 0 0 1-4-4z' fill='%23fff'/><rect x='23.5' y='19.5' width='6' height='6.5' rx='1.2' fill='%237CF0B8'/><rect x='31.5' y='9' width='6' height='17' rx='1.2' fill='%237CF0B8'/></svg>" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#1D4ED8" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=1855284a" />
+<link rel="stylesheet" href="app.css?v=bbd267e3" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="brand-mark"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M12 10l2-2.6 2 2.6 2-2.6 2 2.6 2-2.6L24 10V28h10.5a4.5 4.5 0 0 1 4.5 4.5v2A4.5 4.5 0 0 1 34.5 39H18a6 6 0 0 1-6-6z" fill="#fff"/><circle cx="33" cy="18.5" r="6" fill="#7CF0B8"/></svg></span>
+      <span class="brand-mark"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10.5 10.5A1.5 1.5 0 0 1 12 9h7a1.5 1.5 0 0 1 1.5 1.5V29H36a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 36 39H14.5a4 4 0 0 1-4-4z" fill="#fff"/><rect x="23.5" y="19.5" width="6" height="6.5" rx="1.2" fill="#7CF0B8"/><rect x="31.5" y="9" width="6" height="17" rx="1.2" fill="#7CF0B8"/></svg></span>
       <h1>Ledger</h1>
       <div class="auth-tagline">Terminal profit tracker for agents</div>
     </div>
@@ -99,7 +99,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <header class="top">
     <div class="top-bar">
       <div class="brand">
-        <button type="button" class="brand-btn" id="sideMenuBtn" aria-label="Control Center: Activity, Educational &amp; Safety Tips, Settings &amp; rate table" title="Control Center" aria-expanded="false" aria-controls="sideDrawer"><span class="brand-mark sm"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M12 10l2-2.6 2 2.6 2-2.6 2 2.6 2-2.6L24 10V28h10.5a4.5 4.5 0 0 1 4.5 4.5v2A4.5 4.5 0 0 1 34.5 39H18a6 6 0 0 1-6-6z" fill="#fff"/><circle cx="33" cy="18.5" r="6" fill="#7CF0B8"/></svg></span></button>
+        <button type="button" class="brand-btn" id="sideMenuBtn" aria-label="Control Center: Activity, Educational &amp; Safety Tips, Settings &amp; rate table" title="Control Center" aria-expanded="false" aria-controls="sideDrawer"><span class="brand-mark sm"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10.5 10.5A1.5 1.5 0 0 1 12 9h7a1.5 1.5 0 0 1 1.5 1.5V29H36a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 36 39H14.5a4 4 0 0 1-4-4z" fill="#fff"/><rect x="23.5" y="19.5" width="6" height="6.5" rx="1.2" fill="#7CF0B8"/><rect x="31.5" y="9" width="6" height="17" rx="1.2" fill="#7CF0B8"/></svg></span></button>
         <h1 class="sr-only">Ledger</h1>
       </div>
       <div class="top-right">
