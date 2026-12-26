@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=178359ab" />
+<link rel="stylesheet" href="app.css?v=6fce4351" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -615,8 +615,14 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="capital-now" id="capitalNow" style="display:none;"></div>
         <div class="field"><label for="capitalAmount">Capital (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="capitalAmount" placeholder="e.g. 500,000" /></div>
         <div class="hint centered">What the shop should always hold: cash, terminals and money customers owe you. Raise it when you add your own money. Your staff don't see it.</div>
+        <div id="addMoney" hidden>
+          <div class="switchrow"><label for="addMoneyOn" id="addMoneyLabel"></label><input type="checkbox" id="addMoneyOn" checked /></div>
+          <div class="field" id="addWhenField"><label for="addWhen">When</label><input type="datetime-local" id="addWhen" /></div>
+          <div class="hint" id="addMoneyHint"></div>
+        </div>
         <div class="status" id="capitalStatus" role="status"></div>
         <button class="pdfbtn main-btn" id="capitalSaveBtn" type="button">Save</button>
+        <div id="addList"></div>
         <h3>Take money out</h3>
         <div class="field"><label for="takeAmount">Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="takeAmount" placeholder="0" /></div>
         <div class="hint centered" id="takeLeaves" aria-live="polite"></div>
@@ -900,6 +906,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=874f0402"></script>
+<script src="app.js?v=3cb80114"></script>
 </body>
 </html>
