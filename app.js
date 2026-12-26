@@ -4452,7 +4452,7 @@
   // Taken out between two moments: the report after it expects that much less.
   const tookBetween = (afterMs, untilMs) => money2((settings.takeOuts || []).filter(t => t.atMs > afterMs && t.atMs <= untilMs).reduce((a, t)=> a + t.amount, 0));
   const handedTook = (from, day) =>{ const was = (counts[from.day] || {})[from.part], now = (counts[day] || {}).opening; return was && now ? tookBetween(profitTakenAt(was), profitTakenAt(now)) : 0; };
-  const aboveText = n => n < 0 ? 'Below capital' : 'Above capital';
+  const aboveText = n => n < 0 ? 'Below capital' : 'In profit';
   // Where the shop stands now: the latest report, less anything taken out since.
   function shopNow(){
     if(!countsReady || !pendingReady) return null;
@@ -4489,13 +4489,13 @@
     top.style.display = above === null ? 'none' : '';
     if(above !== null){
       top.classList.toggle('below', above < 0);
-      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
+      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
     }
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
-      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Counts ${fmt(now.pending)} pending.` : ''}</small>`;
+      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
     }
     const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
     weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
@@ -4505,7 +4505,7 @@
     const want = money2(numVal('#takeAmount') || 0), left = above === null ? null : money2(above - want), note = $('#takeLeaves');
     note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
     note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
-      : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} above your capital.`;
+      : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} in profit.`;
     const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs);
     const sum = list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0);
     const html = !list.length ? '' : `<div class="count-line"><span>Taken out this week</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
