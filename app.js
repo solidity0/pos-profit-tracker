@@ -1570,8 +1570,28 @@
     $('#sideDrawer').setAttribute('aria-label', title);
     $('#sideMenuBtn').title = title;
     $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
-    if(!on) closeSide(true);
+    if(!on){
+      // Signed out from inside one of its screens: none is left open over the sign-in page.
+      closeSide(true);
+      if($('#settingsCard').classList.contains('settings-full')){ closeSettingsPage(true); hideSettingsPanels(true); }
+      [['safety', '#safetyCard'], ['activity', '#activityCard']].forEach(([k, card])=>{
+        if(!$(card).classList.contains('tips-full')) return;
+        $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none'; $(`#${k}Caret`).classList.remove('open');
+      });
+    }
   }
+  // Aa, day/dark and Sign out go along to whatever is on screen: Control Center, Settings,
+  // Activity or Tips (not the calculator). It's the one set of buttons, moved, never copies.
+  const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
+  function placeTopTools(){
+    const full = $('#settingsCard.settings-full .settings-topbar, .tips-full .tips-topbar');
+    const host = full || (sideOpen() ? $('#sideDrawer .side-head') : topToolsHome);
+    if(topTools.parentNode === host) return;
+    if(host === topToolsHome) host.appendChild(topTools);
+    else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close'));
+  }
+  const topToolsWatch = new MutationObserver(placeTopTools);
+  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   // The phone's back button closes it: a history step is added when it's opened by a tap or
   // click (browsers ignore steps added without one, e.g. on pointing).
   function pushSideHistory(){
@@ -6552,7 +6572,9 @@
 
   $('#signOutBtn').addEventListener('click', ()=>{
     if(pendingUploads > 0){
-      setStatus(`${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet — connect to the internet before signing out.`, 'error');
+      const msg = `${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet — connect to the internet before signing out.`;
+      setStatus(msg, 'error');
+      cashStatus('#topNote', msg, 'error'); // under the button, on whichever screen it was tapped
       return;
     }
     armTapTwice($('#signOutBtn'), 'Sign out', 'Confirm', async ()=>{

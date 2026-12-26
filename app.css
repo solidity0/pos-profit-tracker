@@ -86,7 +86,12 @@
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
   header.top .brand-mark{ width:42px; height:42px; border-radius:13px; }
-  .top-right{ display:flex; align-items:center; gap: 8px; flex-shrink:0; }
+  .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
+  #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
+  #topNote:empty{ display: none; }
+  .side-head:has(> .top-right){ flex-wrap: wrap; }
+  .side-head > .top-right{ margin-left: auto; }
+  .side-head:has(> .top-right) .side-title{ order: 1; flex: 0 0 100%; text-align: center; }
   .top-context{ display:flex; align-items:center; justify-content:space-between; gap: 12px; margin: 4px 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
   .top-meta{ display:flex; flex-direction:column; align-items:flex-end; gap: 4px; flex-shrink:0; text-align:right; }
@@ -596,6 +601,10 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
+  /* Inside Control Center, Settings, Activity and Tips: beside the X, with the title on a line of its own. */
+  #sideDrawer .calc-topbar:has(> .top-right){ grid-template-columns: 44px 1fr 44px !important; row-gap: 6px !important; }
+  .calc-topbar > .top-right{ grid-column: 2; justify-self: end; }
+  .calc-topbar:has(> .top-right) > .calc-topbar-title{ grid-row: 2; grid-column: 1 / -1; }
   .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
   .calc-back svg{ width:20px; height:20px; }
   .calc-topbar-title{ font-family:'Space Grotesk',sans-serif; font-size:13px; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; color: var(--muted); }
@@ -1098,6 +1107,7 @@
   .admin-biz .admin-label{ flex: 0 0 104px; color: var(--muted); font-size: 11.5px; }
   .admin-biz .admin-value{ flex: 1; min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; text-align: right; }
   /* A name in the owner's logged-by filter "breathes" while that person has the app open. */
+  #loggedByFilter button:not(.active):not(.live){ border-color: var(--line-soft); }
   #loggedByFilter button.live{ position: relative; border-color: var(--profit); animation: ledger-breathe 2.6s ease-in-out infinite; }
   #loggedByFilter button.live::before{ content:''; position:absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--profit); box-shadow: 0 0 6px var(--profit); animation: ledger-dot 2.6s ease-in-out infinite; }
   @keyframes ledger-breathe{
@@ -1153,6 +1163,4 @@
   .team-actions button.armed{ color: var(--loss); font-weight:800; }
   #loggedByFilter{ grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
   /* Chosen person: grey with a touch of black. */
-  #loggedByFilter button.active{ border-color: #52525B; color:#ffffff; background: #52525B; }
-  [data-theme="day"] #loggedByFilter button.active{ border-color: #3F4652; background: #3F4652; }
   .disclaimer{ font-size: 11px; color: var(--muted); line-height: 1.65; background: var(--surface-2); border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); padding: 12px 14px; margin-top: 16px; }
