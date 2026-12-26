@@ -103,7 +103,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
   await card(op, 'count');
   await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await dropTerminal(op, op.locator('.terminal-remove').last()); });
-  check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
+  check('other terminals are not in the transaction form', (await op.$$eval('#providerSeg button', e => e.filter(b => b.offsetParent).map(b => b.dataset.val).join())) === 'Moniepoint,Opay');
 
   // ---------- pending, given before today ----------
   await card(op, 'pending');
@@ -551,7 +551,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatCapital', async()=>{
     check('...nor does Settings', !(await op.isVisible('#capitalNow')) && !(await op.isEnabled('#capitalSaveBtn')));
     await op.fill('#capitalAmount', '95000'); await op.click('#capitalSaveBtn');
-    check('the owner sets the capital and sees what is above it', await until(async()=> /In profit₦600Total so far, last counted Night, .*Includes ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^In profit₦600Total so far, last counted Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
+    check('the owner sets the capital and sees what is above it', await until(async()=> /In profitTotal so far₦600Last counted Night, .*Includes ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^In profitTotal so far₦600Last counted Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
     check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
   });
   check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600In profit₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
@@ -587,7 +587,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const inside = await op.evaluate(()=>{ const s = document.getElementById('setCatCapital').getBoundingClientRect(); return [...document.querySelectorAll('#setCatCapital input, #setCatCapital button')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }); });
   check('everything stays inside the card', inside);
   await twice(op, '#takeBtn');
-  check('taken out, it comes off what is above the capital', await until(async()=> /In profit₦200Total so far, last counted Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
+  check('taken out, it comes off what is above the capital', await until(async()=> /In profitTotal so far₦200Last counted Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
   // Raising the capital: money put in, or only a correction.
   check('it only asks about added money when the capital is raised', !(await op.isVisible('#addMoney')));
   await op.fill('#capitalAmount', '95500'); await op.click('#addMoneyOn'); check('...and says which it is', /I added this ₦500 to the shop/.test(await text(op, '#addMoney')) && /Only the figure changes/.test(await text(op, '#addMoneyHint')) && !(await op.isVisible('#addWhen')), await text(op, '#addMoney'));
@@ -595,7 +595,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.fill('#capitalAmount', '95000'); check('lowering it does not ask', !(await op.isVisible('#addMoney'))); await op.click('#capitalSaveBtn'); await until(async()=> (await text(op, '#capitalDesc')) === '₦95,000');
   await op.fill('#capitalAmount', '96000'); check('added money is ticked by default, with when', await op.isChecked('#addMoneyOn') && await op.isVisible('#addWhen')); await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-raise.png') });
   await op.click('#capitalSaveBtn');
-  check('added money raises the capital, and what is above it stays the same', await until(async()=> /In profit₦200Total.*plus ₦1,000 added since/.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦96,000' && /Added this week₦1,000Money added.*\+₦1,000/.test(await text(op, '#addList'))), await text(op, '#capitalNow') + await text(op, '#addList'));
+  check('added money raises the capital, and what is above it stays the same', await until(async()=> /In profitTotal so far₦200Last.*plus ₦1,000 added since/.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦96,000' && /Added this week₦1,000Money added.*\+₦1,000/.test(await text(op, '#addList'))), await text(op, '#capitalNow') + await text(op, '#addList'));
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
@@ -605,7 +605,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.click('#countPart button[data-val="closing"]'); await until(()=> sp.isVisible('#handoverBtn')); await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 2400 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('the next one expects what was taken out less, and what was added more, for staff too', await until(async()=> /Matches the handover[\s\S]*Taken out by the owner−₦400Added by the owner\+₦1,000Should have₦96,200/.test(await result(sp)) && !/Rent/.test(await result(sp))), await result(sp));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'capital-report.png') });
-  await inSettings('setCatCapital', async()=>{ await twice(op, '#takeList button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('#takeList .took-item'))) && /₦200Total so far, last counted Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
+  await inSettings('setCatCapital', async()=>{ await twice(op, '#takeList button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('#takeList .took-item'))) && /₦200Last counted Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
   check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   await inSettings('setCatCapital', async()=>{ await twice(op, '#addList button'); check('added money entered by mistake can be removed too, and the capital goes back', await until(async()=> !(await text(op, '#addList')) && (await text(op, '#capitalDesc')) === '₦95,000'), await text(op, '#capitalDesc')); });
   check('...and so does the report', await until(async()=> /\+₦600 more than handed over/.test(await result(sp)) && !/Added by the owner/.test(await result(sp))), await result(sp));
@@ -621,7 +621,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await op.locator('#useMoniepoint').click();
     check('...but not both of them', await op.isChecked('#useMoniepoint') && /the only one on/.test(await text(op, '#usesStatus')), await text(op, '#usesStatus'));
     check('...and Settings names only the one in use', /^Moniepoint/.test(await text(op, '#setValTerminals')) && !/OPay/.test(await text(op, '#setValTerminals')), await text(op, '#setValTerminals'));
-    check("...OPay's rates go too, Moniepoint's stay", await op.evaluate(()=> document.querySelector('.op-heading').closest('.settings-section').style.display === 'none' && document.querySelector('.mp-heading').closest('.settings-section').style.display === ''));
+    check("...OPay's rates go too, Moniepoint's stay", await op.evaluate(()=> document.querySelector('[data-rates="Opay"]').style.display === 'none' && document.querySelector('.mp-heading').closest('.settings-section').style.display === ''));
   });
   check('with one terminal there is nothing to choose when logging, and it is Moniepoint', !(await shows(op, '#providerSeg')) && await op.getAttribute('#entryCard', 'data-provider') === 'Moniepoint');
   check('...nor in the filter', await op.evaluate(()=> document.querySelector('#providerFilter').closest('.filter-group').style.display === 'none'));
@@ -631,7 +631,22 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a new report has no box for OPay', /t:Moniepoint/.test(await termBoxes(op)) && !/t:Opay/.test(await termBoxes(op)), await termBoxes(op));
   await op.evaluate(d =>{ const i = document.querySelector('#countDay'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, ymd(0)); await wait(400);
   check('the switch is in Activity', await until(async()=> /OPay switched off/.test(await op.evaluate(()=> document.querySelector('#activityList').textContent))));
-  await inSettings('setCatTerminals', async()=>{ await op.locator('#useOpay').click(); check('OPay can be switched back on', await until(async()=> /^OPay is on/.test(await text(op, '#usesStatus')))); });
+  await inSettings('setCatTerminals', async()=>{ await op.locator('#useOpay').click(); check('OPay can be switched back on', await until(async()=> /^OPay is on/.test(await text(op, '#usesStatus'))));
+    await op.locator('#useMoniepoint').click();
+    check('one with money in it says so when it is switched off', await until(async()=> /^Moniepoint is off\. Your last report had ₦[\d,.]+ in it/.test(await text(op, '#usesStatus'))), await text(op, '#usesStatus'));
+    await op.locator('#useMoniepoint').click(); await until(async()=> /^Moniepoint is on/.test(await text(op, '#usesStatus')));
+    check('its switch is in its own colour', await until(()=> op.$eval('#useOpay', e => getComputedStyle(e).backgroundColor === 'rgb(23, 196, 160)')));
+    await op.locator('#usePalmPay').click();
+    check('another company can be switched on, with what it takes', await until(async()=> /^PalmPay is on/.test(await text(op, '#usesStatus'))) && /Withdrawal 0\.5%, ₦100 above ₦20,000Transfer ₦20/.test(await text(op, '.uses-charges[data-p="PalmPay"]')), await text(op, '.uses-charges[data-p="PalmPay"]'));
+    await op.click('.uses-charges[data-p="PalmPay"]');
+    check('...Edit goes straight to its charges', await until(()=> op.isVisible('#palmpay_transfer')) && await op.evaluate(()=>{ const y = document.querySelector('[data-rates="PalmPay"]').getBoundingClientRect().top; return y > 0 && y < 300; }));
+    await op.fill('#palmpay_transfer', '15'); await op.press('#palmpay_transfer', 'Tab'); });
+  await op.click('#providerSeg [data-val="PalmPay"]'); await op.click('#typeSeg [data-val="Transfer"]'); await op.fill('#amount', '5000'); await op.fill('#customerFee', '100');
+  check('the charge set for it is what is taken off', await until(async()=> /₦16\.1/.test(await op.textContent('#entryCard'))), (await op.textContent('#entryCard')).match(/₦1\d[\d.]*/g)?.join() || '');
+  check('staff can log with it too', await until(()=> shows(sp, '#providerSeg [data-val="PalmPay"]')));
+  await op.fill('#amount', ''); await op.fill('#customerFee', ''); await op.click('#typeSeg [data-val="Withdrawal"]'); await op.click('#providerSeg [data-val="Moniepoint"]');
+  check('...and count it in Daily Reports', await until(async()=> /t:PalmPay/.test(await termBoxes(op))), await termBoxes(op));
+  await inSettings('setCatTerminals', async()=>{ await op.locator('#usePalmPay').click(); await until(async()=> /^PalmPay is off/.test(await text(op, '#usesStatus'))); });
   check('...and is back for everyone', await shows(op, '#providerSeg') && await until(()=> shows(sp, '#providerSeg')));
   // ---------- opening again ----------
   await op.evaluate(()=> scrollTo(0, 40)); await wait(300);

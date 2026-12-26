@@ -994,7 +994,7 @@ function sideAware(p){
   check('sign-in screen offers "Create a business account"', await ap.isVisible('#showSignup'));
   await ap.click('#showSignup');
   await ap.fill('#signupBizName', 'Ada Stores'); await ap.fill('#signupOwnerName', 'Ada'); await ap.fill('#signupEmail', 'owner@test.com'); await ap.fill('#signupPhone', '0803 123 4567'); await ap.fill('#signupPassword', 'secret123'); await ap.check('#signupTerms'); await ap.click('#signupSubmit');
-  check('sign-up asks which terminal they use: Moniepoint, OPay or both', await until(async()=> /Choose the terminal you use/.test(await ap.textContent('#authStatus'))) && (await ap.$$eval('#signupForm .uses-pick label', e => e.map(x => x.lastElementChild.textContent).join())) === 'Moniepoint,OPay,Both', await ap.textContent('#authStatus'));
+  check('sign-up asks which terminals they use', await until(async()=> /Choose the terminals you use/.test(await ap.textContent('#authStatus'))) && (await ap.$$eval('#signupForm .uses-pick label', e => e.map(x => x.lastElementChild.textContent).join())) === 'Moniepoint,OPay,PalmPay,Nomba,FirstMonie,Baxi,Kolomoni,Paga,Kuda,Quickteller', await ap.textContent('#authStatus'));
   await ap.check('#signupForm .uses-pick input[value="Moniepoint"]'); await ap.click('#signupSubmit');
   check('signing up with an email that already has an account is refused', await until(async()=> /already has an account/.test(await ap.textContent('#authStatus'))), await ap.textContent('#authStatus'));
   check('sign-up form links the Terms of Use and Privacy Policy', !!(await ap.$('#signupForm a[href="terms.html"]')) && !!(await ap.$('#signupForm a[href="privacy.html"]')));
@@ -1073,7 +1073,7 @@ function sideAware(p){
     const N = await ctx(b, 'signup-' + email); const np = N.p;
     await np.goto(PAGE); await np.waitForSelector('#authForm', { state:'visible' }); await np.click('#showSignup');
     await np.fill('#signupBizName', 'Again Ltd'); await np.fill('#signupOwnerName', 'Again'); await np.fill('#signupEmail', email); await np.fill('#signupPhone', phone);
-    await np.fill('#signupPassword', 'secret123'); await np.check('#signupForm .uses-pick input[value="Moniepoint Opay"]'); await np.check('#signupTerms'); await np.click('#signupSubmit');
+    await np.fill('#signupPassword', 'secret123'); await np.check('#signupForm .uses-pick input[value="PalmPay"]'); await np.check('#signupTerms'); await np.click('#signupSubmit');
     await until(async()=> /can't be used|confirm|verify/i.test((await np.textContent('#authStatus')) + (await np.isVisible('#verifyForm') ? 'verify' : '')));
     const msg = await np.textContent('#authStatus'); const verify = await np.isVisible('#verifyForm');
     await N.c.close(); return { msg, verify };
@@ -1332,6 +1332,8 @@ function sideAware(p){
   await setSetting('#mp_pct', '0.5'); await setSetting('#mp_flat', '100'); await setSetting('#mp_threshold', '20000'); await setSetting('#mp_transfer', '20'); await setSetting('#mp_vatRate', '7.5');
   await setSetting('#stampFlat', '50'); await setSetting('#stampThreshold', '10000'); await setSetting('#billFee', '0'); await setSetting('#bettingFee', '0');
   await setSetting('#autosaveEnabled', true); await setSetting('#autosaveFlat', '50'); await setSetting('#stampOnWithdrawal', false);
+  // This shop picked only Moniepoint when signing up.
+  await op.evaluate(()=>{ const e = document.querySelector('#useOpay'); if(!e.checked) e.click(); });
   await op.click('#providerSeg button[data-val="Moniepoint"]');
   const legInput = n => `#transferAmountsGrid .field:nth-child(${n}) .transfer-amount-input`;
   const legSame = n => `#transferAmountsGrid .field:nth-child(${n}) .samebank-check`;

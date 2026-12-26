@@ -51,6 +51,41 @@
     });
   }
 
+  // The terminals Ledger knows: its colours, its tile, and what it takes from the agent until the
+  // owner sets their own. (first: the figures are the ones published for it; otherwise Moniepoint's.)
+  const rate = (pct, flat, threshold, transfer) => ({ pct, flat, threshold, transfer, vatRate: 7.5 });
+  const TERMS = {
+    Moniepoint:  { name: 'Moniepoint', color: '#3B7CFF', night: '#83ABFF', day: '#1D4ED8', tile: '#3B7CFF', first: true, rates: rate(0.5, 100, 20000, 20) },
+    Opay:        { name: 'OPay', color: '#17C4A0', night: '#5FE3C4', day: '#0D8F73', first: true, rates: rate(0.5, 100, 20000, 20) },
+    PalmPay:     { name: 'PalmPay', color: '#6A35FF', night: '#B39BFF', day: '#5A24EB', tile: '#6A35FF', first: true, rates: rate(0.5, 100, 20000, 20) },
+    Nomba:       { name: 'Nomba', color: '#FFCC00', night: '#FFDB4D', day: '#806200', tile: '#2A2A2A', letter: '#FFCC00', text: '#1A1400', first: true, rates: rate(0.6, 150, 25000, 20) },
+    FirstMonie:  { name: 'FirstMonie', color: '#1F6FA8', night: '#F0BD2D', day: '#003B65', tile: '#003B65', letter: '#F0BD2D', rates: rate(0.5, 100, 20000, 20) },
+    Baxi:        { name: 'Baxi', color: '#FFC107', night: '#FFD454', day: '#7A5B00', tile: '#FFC107', letter: '#000000', text: '#1A1400', first: true, rates: rate(0.55, 100, 20000, 20) },
+    Kolomoni:    { name: 'Kolomoni', color: '#DF6E05', night: '#FFA54D', day: '#003399', tile: '#001E89', letter: '#FF9A3D', first: true, rates: rate(0.5, 100, 20000, 20) },
+    Paga:        { name: 'Paga', color: '#F26522', night: '#FF9A6B', day: '#B8430B', tile: '#F26522', first: true, rates: rate(0.55, 100, 20000, 30) },
+    Kuda:        { name: 'Kuda', color: '#7C46BE', night: '#C9A2F2', day: '#40196D', tile: '#40196D', first: true, rates: rate(0.5, 100, 20000, 10) },
+    Quickteller: { name: 'Quickteller', color: '#0093B8', night: '#4FD0EC', day: '#00425F', tile: '#00425F', rates: rate(0.5, 100, 20000, 20) }
+  };
+  const PROVIDERS = Object.keys(TERMS), USUAL = ['Moniepoint', 'Opay'];
+  // Sets a terminal's colours on whatever it's written on (see .term-c).
+  const termStyle = p => { const t = TERMS[p] || TERMS.Moniepoint; return `--tc:${t.color};--tn:${t.night};--td:${t.day};--tt:${t.text || '#ffffff'}`; };
+  const termTile = p => p === 'Opay' ? `<span class="provider-avatar ring"><svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="21" cy="20" r="13" fill="none" stroke="#17C4A0" stroke-width="7"/><rect x="0" y="16.5" width="10" height="7" fill="#241463"/></svg></span>`
+    : `<span class="provider-avatar letter" style="background:${TERMS[p].tile};color:${TERMS[p].letter || '#ffffff'}">${TERMS[p].name[0]}</span>`;
+  const rateId = p => ({ Moniepoint: 'mp', Opay: 'op' })[p] || p.toLowerCase();
+  // Everywhere there's one of something for each terminal.
+  $('#providerSeg').innerHTML = PROVIDERS.map((p, i) => `<button data-val="${p}" class="term-c${i ? '' : ' active'}" style="${termStyle(p)}">${termTile(p)}<span>${TERMS[p].name}</span></button>`).join('');
+  $('#providerFilter').insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<button data-val="${p}" class="term-c" style="${termStyle(p)}">${TERMS[p].name}</button>`).join(''));
+  $('#usesList').innerHTML = PROVIDERS.map(p => `<div class="switchrow uses-row term-c" style="${termStyle(p)}"><label for="use${p}">${termTile(p)}${TERMS[p].name}</label><input type="checkbox" id="use${p}" />
+    <button type="button" class="uses-charges" data-p="${p}" hidden></button></div>`).join('');
+  document.querySelectorAll('.uses-pick').forEach(el => el.insertAdjacentHTML('beforeend', PROVIDERS.map(p => `<label class="term-c" style="${termStyle(p)}"><input type="checkbox" value="${p}" />${termTile(p)}<span>${TERMS[p].name}</span></label>`).join('')));
+  $('.mp-heading').parentElement.querySelector('#otherRates').outerHTML = PROVIDERS.slice(1).map(p =>{ const id = rateId(p); return `<div data-rates="${p}"><h3 class="term-c" style="${termStyle(p)}">${TERMS[p].name} rates</h3>
+    <div class="hint">${TERMS[p].first ? "Ledger's starting figures. Check them against your own terminal and change any that differ." : `No published charges found for ${TERMS[p].name}, so these are Moniepoint's. Change them to what your terminal takes.`}</div>
+    <div class="row2"><div class="field"><label>Withdrawal % (up to threshold)</label><input type="number" id="${id}_pct" step="0.01" /></div>
+    <div class="field"><label>Flat fee above threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="${id}_flat" /></div></div>
+    <div class="row2"><div class="field"><label>Threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="${id}_threshold" /></div>
+    <div class="field"><label>Transfer flat fee (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="${id}_transfer" /></div></div>
+    <div class="field"><label>VAT rate (%)</label><input type="number" id="${id}_vatRate" step="0.1" /></div></div>`; }).join('');
+
   let state = { provider: 'Moniepoint', type: 'Withdrawal', biller: 'Electricity', period: 'today', providerFilter: 'All', loggedByFilter: 'All', customStart: null, customEnd: null };
   let selectedCombosBillers = new Set();
   const selectedBillWdBillers = new Set();
@@ -59,14 +94,11 @@
     stampFlat: 50, stampThreshold: 10000, stampOnWithdrawal: false,
     billFee: 0, bettingFee: 0,
     autosaveEnabled: true, autosaveFlat: 0,
-    rates: {
-      Moniepoint: { pct: 0.5, flat: 100, threshold: 20000, transfer: 20, vatRate: 7.5 },
-      Opay:       { pct: 0.5, flat: 100, threshold: 20000, transfer: 20, vatRate: 7.5 }
-    },
+    rates: Object.fromEntries(PROVIDERS.map(p => [p, Object.assign({}, TERMS[p].rates)])),
     customerFees: { 100:50, 500:50, 1000:100, 2000:100, 5000:150, 10000:200, 15000:250, 20000:300 },
     customerFeeAboveRate: 100,
-    providers: ['Moniepoint', 'Opay'], // which of the two this shop uses: the other is hidden everywhere
-    terminals: [], // terminals besides Moniepoint and OPay, for Daily Reports only: [{ id, name }]
+    providers: USUAL.slice(), // the terminals this shop uses: the others are hidden everywhere
+    terminals: [], // terminals added by name, for Daily Reports only: [{ id, name }]
     loanRepayments: [], // Deductions, what leaves the account every day: [{ from: day, to: last day or null, amount, name, part: the report it comes off }], oldest first
     capital: 0, // what the shop should always hold, for the owner's own view: 0 = not set
     takeOuts: [], // money the owner took out: [{ id, amount, note, atMs }], oldest first
@@ -858,23 +890,32 @@
   let legacyTransactions = [];
   let importDone = false;
 
-  const PROVIDERS = ['Moniepoint', 'Opay'];
   const inUse = p => settings.providers.includes(p);
-  // "Moniepoint/OPay", or just the one in use. One that's switched off is still named beside its old transactions.
-  const usedNames = (list, between) => PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay).join(between);
+  // "Moniepoint/OPay", or just the one in use; `many` when there are more than two. One that's
+  // switched off is still counted beside its old transactions.
+  const usedNames = (list, between, many) =>{
+    const names = PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay);
+    return names.length > 2 ? many : names.join(between);
+  };
   // A terminal the shop doesn't use goes from logging, the filter, Daily Reports and the fees, for everyone.
   function applyTerminalsInUse(){
-    const one = settings.providers.length === 1;
-    PROVIDERS.forEach(p => document.querySelectorAll(`#providerSeg [data-val="${p}"], #providerFilter [data-val="${p}"]`).forEach(b =>{ b.style.display = inUse(p) ? '' : 'none'; }));
+    const n = settings.providers.length, one = n === 1;
+    PROVIDERS.forEach(p =>{
+      document.querySelectorAll(`#providerSeg [data-val="${p}"], #providerFilter [data-val="${p}"]`).forEach(b =>{ b.style.display = inUse(p) ? '' : 'none'; });
+      $('#use' + p).checked = inUse(p);
+      const r = settings.rates[p], b = $(`.uses-charges[data-p="${p}"]`);
+      b.hidden = !inUse(p);
+      b.innerHTML = `<span>Withdrawal ${r.pct || 0}%, ${fmt(r.flat || 0)} above ${fmt(r.threshold || 0)}<br>Transfer ${fmt(r.transfer || 0)}</span><strong>Edit ›</strong>`;
+      const sec = $(`[data-rates="${p}"]`); if(sec) sec.style.display = inUse(p) ? '' : 'none';
+    });
     $('#providerSeg').style.display = one ? 'none' : '';
+    $('#providerSeg').style.gridTemplateColumns = `repeat(${n === 2 || n === 4 ? 2 : 3}, minmax(0, 1fr))`;
     $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
     if(!inUse(state.provider)) $(`#providerSeg [data-val="${settings.providers[0]}"]`).click();
-    if(one && state.providerFilter !== 'All') $('#providerFilter [data-val="All"]').click();
+    if(state.providerFilter !== 'All' && (one || !inUse(state.providerFilter))) $('#providerFilter [data-val="All"]').click();
     $('.mp-heading').closest('.settings-section').style.display = inUse('Moniepoint') ? '' : 'none';
-    $('.op-heading').closest('.settings-section').style.display = inUse('Opay') ? '' : 'none';
     $('#mpFeeTableToggle').parentElement.style.display = inUse('Moniepoint') ? '' : 'none';
-    $('#usedNames').textContent = usedNames([], '/');
-    $('#useMoniepoint').checked = inUse('Moniepoint'); $('#useOpay').checked = inUse('Opay');
+    $('#usedNames').textContent = usedNames([], '/', 'the terminal');
   }
 
   function applyParsedSettings(parsed){
@@ -882,10 +923,8 @@
     const defaultCustomerFees = settings.customerFees;
     const defaultCombo = settings.customerFeesCombo;
     settings = Object.assign({}, settings, parsed);
-    settings.rates = {
-      Moniepoint: Object.assign({}, defaultRates.Moniepoint, (parsed.rates && parsed.rates.Moniepoint) || {}),
-      Opay: Object.assign({}, defaultRates.Opay, (parsed.rates && parsed.rates.Opay) || {})
-    };
+    settings.rates = {};
+    PROVIDERS.forEach(p =>{ settings.rates[p] = Object.assign({}, defaultRates[p], (parsed.rates && parsed.rates[p]) || {}); });
     settings.customerFees = Object.assign({}, defaultCustomerFees, parsed.customerFees || {});
     settings.customerFeesCombo = Object.assign({}, defaultCombo, parsed.customerFeesCombo || {});
     if(parsed.vatEnabled === false){
@@ -895,8 +934,8 @@
     if(parsed.stampEnabled === false){
       settings.stampFlat = 0;
     }
-    settings.providers = PROVIDERS.filter(p => (parsed.providers || PROVIDERS).includes(p));
-    if(!settings.providers.length) settings.providers = PROVIDERS.slice();
+    settings.providers = PROVIDERS.filter(p => (parsed.providers || USUAL).includes(p));
+    if(!settings.providers.length) settings.providers = USUAL.slice();
     delete settings.vatEnabled;
     delete settings.stampEnabled;
     settingsNoted = JSON.stringify(settings);
@@ -904,16 +943,11 @@
 
   function populateSettingsUI(){
     const setFmt = (sel, val) => { $(sel).value = (val || val === 0) ? Number(val).toLocaleString('en-US') : ''; };
-    $('#mp_pct').value = settings.rates.Moniepoint.pct;
-    setFmt('#mp_flat', settings.rates.Moniepoint.flat);
-    setFmt('#mp_threshold', settings.rates.Moniepoint.threshold);
-    setFmt('#mp_transfer', settings.rates.Moniepoint.transfer);
-    $('#mp_vatRate').value = settings.rates.Moniepoint.vatRate;
-    $('#op_pct').value = settings.rates.Opay.pct;
-    setFmt('#op_flat', settings.rates.Opay.flat);
-    setFmt('#op_threshold', settings.rates.Opay.threshold);
-    setFmt('#op_transfer', settings.rates.Opay.transfer);
-    $('#op_vatRate').value = settings.rates.Opay.vatRate;
+    PROVIDERS.forEach(p =>{
+      const id = '#' + rateId(p), r = settings.rates[p];
+      $(id + '_pct').value = r.pct; $(id + '_vatRate').value = r.vatRate;
+      ['flat', 'threshold', 'transfer'].forEach(k => setFmt(`${id}_${k}`, r[k]));
+    });
     setFmt('#stampFlat', settings.stampFlat);
     setFmt('#stampThreshold', settings.stampThreshold);
     setFmt('#billFee', settings.billFee);
@@ -957,11 +991,11 @@
     const add = (label, a, b, show) => { if(JSON.stringify(a) !== JSON.stringify(b)) out.push(`${label}: ${show(a)} → ${show(b)}`); };
     [['stampFlat', 'Stamp duty'], ['stampThreshold', 'Stamp duty applies from'], ['stampOnWithdrawal', 'Stamp duty on withdrawals'], ['billFee', 'Bill payment charge'], ['bettingFee', 'Betting charge'],
       ['autosaveEnabled', 'Auto-save'], ['autosaveFlat', 'Auto-save per transaction'], ['customerFeeAboveRate', 'Service fee above ₦20,000']].forEach(([k, label]) => add(label, was[k], now[k], money));
-    ['Moniepoint', 'Opay'].forEach(p => [['pct', 'percentage fee', pct], ['flat', 'flat fee', money], ['threshold', 'threshold', money], ['transfer', 'transfer fee', money], ['vatRate', 'VAT', pct]]
+    PROVIDERS.forEach(p => [['pct', 'percentage fee', pct], ['flat', 'flat fee', money], ['threshold', 'threshold', money], ['transfer', 'transfer fee', money], ['vatRate', 'VAT', pct]]
       .forEach(([k, label, show]) => add(`${providerDisplay(p)} ${label}`, was.rates[p][k], now.rates[p][k], show)));
     feeTiers.forEach(t => add(`Service fee for ${fmt(t)}`, was.customerFees[t] || 0, now.customerFees[t] || 0, money));
     comboRanges.forEach(r => add(`Withdraw+Transfer fee ${r.label}`, was.customerFeesCombo[r.id] || '', now.customerFeesCombo[r.id] || '', plain));
-    PROVIDERS.forEach(p =>{ const on = (now.providers || PROVIDERS).includes(p); if(on !== (was.providers || PROVIDERS).includes(p)) out.push(`${providerDisplay(p)} switched ${on ? 'on' : 'off'}`); });
+    PROVIDERS.forEach(p =>{ const on = (now.providers || USUAL).includes(p); if(on !== (was.providers || USUAL).includes(p)) out.push(`${providerDisplay(p)} switched ${on ? 'on' : 'off'}`); });
     const old = was.terminals || [], cur = now.terminals || [];
     cur.forEach(t =>{ const o = old.find(x => x.id === t.id); if(!o) out.push(`Terminal ${t.name} added`); else if(o.name !== t.name) out.push(`Terminal ${o.name} renamed ${t.name}`); });
     old.forEach(t =>{ if(!cur.some(x => x.id === t.id)) out.push(`Terminal ${t.name} removed`); });
@@ -1005,28 +1039,15 @@
   }
 
   function applyProviderTheme(provider){
-    const root = document.documentElement.style;
+    const root = document.documentElement.style, t = TERMS[provider] || TERMS.Moniepoint;
     const isDay = document.documentElement.getAttribute('data-theme') === 'day';
-    if(provider === 'Opay'){
-      root.setProperty('--theme', '#17C4A0');
-      root.setProperty('--theme-soft', isDay ? '#0D8F73' : '#5FE3C4');
-      root.setProperty('--theme-tint', isDay ? 'rgba(23,196,160,0.10)' : 'rgba(23,196,160,0.13)');
-      root.setProperty('--theme-text', '#ffffff');
-    } else {
-      root.setProperty('--theme', '#3B7CFF');
-      root.setProperty('--theme-soft', isDay ? '#1D4ED8' : '#83ABFF');
-      root.setProperty('--theme-tint', isDay ? 'rgba(59,124,255,0.10)' : 'rgba(59,124,255,0.13)');
-      root.setProperty('--theme-text', '#ffffff');
-    }
+    root.setProperty('--theme', t.color);
+    root.setProperty('--theme-soft', isDay ? t.day : t.night);
+    root.setProperty('--theme-tint', t.color + (isDay ? '1A' : '21'));
+    root.setProperty('--theme-text', t.text || '#ffffff');
     $('#entryCard').setAttribute('data-provider', provider);
-    const avatar = $('#providerAvatar');
-    if(provider === 'Opay'){
-      avatar.className = 'provider-avatar ring';
-      avatar.innerHTML = '<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="21" cy="20" r="13" fill="none" stroke="#17C4A0" stroke-width="7"/><rect x="0" y="16.5" width="10" height="7" fill="#241463"/></svg>';
-    } else {
-      avatar.className = 'provider-avatar letter';
-      avatar.textContent = 'M';
-    }
+    $('#entryCard').classList.toggle('pale-theme', !!t.text);
+    $('#entryAvatar').innerHTML = termTile(TERMS[provider] ? provider : 'Moniepoint');
   }
 
   function wireSegment(id, key){
@@ -1054,7 +1075,7 @@
       });
     });
   }
-  ['#amount','#customerFee','#mp_flat','#mp_threshold','#mp_transfer','#op_flat','#op_threshold','#op_transfer','#stampFlat','#stampThreshold','#billFee','#bettingFee','#autosaveFlat'].forEach(sel=>{
+  ['#amount','#customerFee','#stampFlat','#stampThreshold','#billFee','#bettingFee','#autosaveFlat'].concat(...PROVIDERS.map(p => ['flat', 'threshold', 'transfer'].map(k => `#${rateId(p)}_${k}`))).forEach(sel=>{
     attachCommaFormatting($(sel));
   });
   resetTransferBoxes();
@@ -1354,19 +1375,10 @@
   function wireRateField(id, provider, key){
     $(id).addEventListener('change', async ()=>{
       settings.rates[provider][key] = numVal(id);
-      await saveSettings(); refreshAuto();
+      await saveSettings(); refreshAuto(); applyTerminalsInUse();
     });
   }
-  wireRateField('#mp_pct','Moniepoint','pct');
-  wireRateField('#mp_flat','Moniepoint','flat');
-  wireRateField('#mp_threshold','Moniepoint','threshold');
-  wireRateField('#mp_transfer','Moniepoint','transfer');
-  wireRateField('#mp_vatRate','Moniepoint','vatRate');
-  wireRateField('#op_pct','Opay','pct');
-  wireRateField('#op_flat','Opay','flat');
-  wireRateField('#op_threshold','Opay','threshold');
-  wireRateField('#op_transfer','Opay','transfer');
-  wireRateField('#op_vatRate','Opay','vatRate');
+  PROVIDERS.forEach(p => ['pct', 'flat', 'threshold', 'transfer', 'vatRate'].forEach(k => wireRateField(`#${rateId(p)}_${k}`, p, k)));
 
   $('#stampFlat').addEventListener('change', async ()=>{ settings.stampFlat = numVal('#stampFlat'); await saveSettings(); refreshAuto(); render(); });
   $('#stampThreshold').addEventListener('change', async ()=>{ settings.stampThreshold = numVal('#stampThreshold'); await saveSettings(); refreshAuto(); render(); });
@@ -2349,7 +2361,7 @@
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
   }
 
-  function providerDisplay(p){ return p === 'Opay' ? 'OPay' : p; }
+  function providerDisplay(p){ return TERMS[p] ? TERMS[p].name : p; }
 
   function typeLabel(t){
     if(t.type === 'Bill') return 'Bill · ' + t.biller;
@@ -2617,7 +2629,7 @@
 
     const LOCK_HTML = `${eyeOffSvg}<span class="lock-dots">••••</span>`;
     $('#sumCustomerFee').textContent = fmt(sumCustomer);
-    $('#sumBaseFeeLabel').textContent = usedNames(filtered, '/') + ' fee';
+    $('#sumBaseFeeLabel').textContent = usedNames(filtered, '/', 'Terminal') + ' fee';
     $('#sumBaseFee').textContent = '−' + fmt(sumBase);
     // Fee, VAT and stamp duty totals are shown to everyone; only auto-save is owner-only.
     $('#sumVat').textContent = '−' + fmt(sumVat);
@@ -2925,7 +2937,8 @@
         }
 
         const item = document.createElement('div');
-        item.className = 'log-item' + (t.deleted ? ' deleted' : '');
+        item.className = 'log-item term-c' + (t.deleted ? ' deleted' : '');
+        item.style.cssText = termStyle(t.provider);
         const dateStr = logDateFormat.format(d) + ' · ' + logTimeFormat.format(d);
         const detailId = 'log-detail-' + String(t.id).replace(/[^a-zA-Z0-9_-]/g, '-');
         const expanded = expandedLogIds.has(String(t.id));
@@ -2936,7 +2949,7 @@
         // Everyone on the team sees each entry's profit (or loss); the cost line stays owner-only.
         const profitBlock = `<div class="profit-label">${t.netProfit<0?'loss':'profit'}</div><div class="profit ${t.netProfit<0?'neg':''}">${fmt(t.netProfit)}</div>`;
         const isSameBankTitle = (t.type === 'WithdrawTransfer' || t.type === 'Transfer') && t.manualFee;
-        const providerColorClass = t.provider === 'Opay' ? 'samebank-op' : 'samebank-mp';
+        const providerColorClass = 'samebank-term';
         const typeClass = isSameBankTitle ? providerColorClass : (t.type === 'Withdrawal' ? 'flow-in' : (t.type === 'Transfer' || t.type === 'Bill') ? 'flow-out' : '');
         const ownEntry = t.loggedBy === (currentUser && currentUser.uid);
         const isDeletable = canDeleteTx(t);
@@ -2964,7 +2977,7 @@
           <button class="log-main" type="button" aria-expanded="${expanded}" aria-controls="${detailId}">
             <span class="log-icon ${iconClass}">${iconSvg}</span>
             <div class="log-left">
-              <span class="badge ${t.provider.toLowerCase()}">${providerDisplay(t.provider)}</span>
+              <span class="badge">${providerDisplay(t.provider)}</span>
               <span class="type ${typeClass}">${typeLabel(t)}</span>
               ${sameBankSubLabel(t) ? `<span class="samebank-sublabel ${providerColorClass}">${sameBankSubLabel(t)}</span>` : ''}
               <span class="date">${dateStr}</span>
@@ -3024,9 +3037,8 @@
       return null;
     }
 
-    const MP_RGB = [59,124,255];
-    const OP_RGB = [23,196,160];
-    function providerColor(p){ return p === 'Opay' ? OP_RGB : MP_RGB; }
+    // Yellow is too pale on paper, so those are printed in their darker shade.
+    function providerColor(p){ const t = TERMS[p] || TERMS.Moniepoint, hex = t.text ? t.day : t.color; return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); }
     function drawSegments(doc, x, y, segments){
       let cx = x;
       segments.forEach(seg=>{
@@ -3038,11 +3050,11 @@
     }
     function colorizeLabel(label, baseColor){
       const segments = [];
-      const regex = /(Moniepoint|OPay)/g;
+      const regex = new RegExp(`(${PROVIDERS.map(providerDisplay).join('|')})`, 'g');
       let lastIndex = 0, match;
       while((match = regex.exec(label)) !== null){
         if(match.index > lastIndex) segments.push({ text: label.slice(lastIndex, match.index), color: baseColor });
-        segments.push({ text: match[0], color: providerColor(match[0] === 'OPay' ? 'Opay' : 'Moniepoint') });
+        segments.push({ text: match[0], color: providerColor(PROVIDERS.find(p => providerDisplay(p) === match[0])) });
         lastIndex = match.index + match[0].length;
       }
       if(lastIndex < label.length) segments.push({ text: label.slice(lastIndex), color: baseColor });
@@ -3062,7 +3074,7 @@
 
     const periodLabels = { today: 'Today', week: 'This Week', month: 'This Month', all: 'All Time', custom: customRangeLabel() };
     const periodLabel = periodLabels[state.period] || 'Today';
-    const providerLabel = state.providerFilter === 'All' ? usedNames(filtered, ' + ') : providerDisplay(state.providerFilter);
+    const providerLabel = state.providerFilter === 'All' ? usedNames(filtered, ' + ', 'All terminals') : providerDisplay(state.providerFilter);
     const now = new Date();
 
     const { jsPDF } = window.jspdf;
@@ -3089,7 +3101,7 @@
     const summaryRows = [
       ['VAT', '-' + fmtPdf(sumVat)],
       ['Stamp duty', '-' + fmtPdf(sumStamp)],
-      [usedNames(filtered, '/') + ' fee', '-' + fmtPdf(sumBase)]
+      [usedNames(filtered, '/', 'Terminal') + ' fee', '-' + fmtPdf(sumBase)]
     ];
     if(sumAutosave > 0) summaryRows.push(['Auto-save (Moniepoint)', '-' + fmtPdf(sumAutosave)]);
     summaryRows.push(['Customer fees collected', fmtPdf(sumCustomer)]);
@@ -4217,25 +4229,35 @@
     }).join('');
   }
 
-  // --- Moniepoint and OPay (Settings): the one a shop doesn't use can be switched off.
+  // --- The terminals a shop uses (Settings): switched on or off, each with what it takes.
   // What the last report had in a terminal: switched off with money in it, the next one comes up short.
   function lastHeld(id){
     const today = dayKey(new Date()), c = counts[today], part = partsIn(c).pop();
     const last = part ? c[part] : (lastReportBefore(today) || {}).report;
     return ((last && last.terminals.find(t => t.id === id)) || {}).amount || 0;
   }
-  [['#useMoniepoint', 'Moniepoint'], ['#useOpay', 'Opay']].forEach(([sel, p]) => $(sel).addEventListener('change', ()=>{
-    const on = $(sel).checked, name = providerDisplay(p);
+  $('#usesList').addEventListener('click', e =>{
+    const b = e.target.closest('.uses-charges');
+    if(!b) return;
+    openSettingsPage('setCatRates');
+    const sec = b.dataset.p === 'Moniepoint' ? $('.mp-heading') : $(`[data-rates="${b.dataset.p}"]`);
+    $('#settingsContent').scrollTop += sec.getBoundingClientRect().top - $('#settingsContent').getBoundingClientRect().top - 8;
+  });
+  PROVIDERS.forEach(p => $('#use' + p).addEventListener('change', ()=>{
+    $('#use' + p).closest('.uses-row').after($('#usesStatus')); // said right under the one tapped
+    const sel = '#use' + p, on = $(sel).checked, name = providerDisplay(p);
     if(!on && settings.providers.length === 1){
       $(sel).checked = true;
-      return cashStatus('#usesStatus', `${name} is the only one on. Switch the other one on first.`, 'error');
+      return cashStatus('#usesStatus', `${name} is the only one on. Switch another one on first.`, 'error');
     }
     settings.providers = PROVIDERS.filter(x => x === p ? on : inUse(x));
     saveSettings();
     applyTerminalsInUse(); renderCount(); refreshAuto(); render(); renderSettingsValues();
     const held = on ? 0 : lastHeld(p);
     if(held) cashStatus('#usesStatus', `${name} is off. Your last report had ${fmt(held)} in it, so move that money out or the next report will be short by it.`, 'error');
-    else cashStatus('#usesStatus', `${name} is ${on ? 'on' : 'off'} ✓`, 'deepgreen');
+    else if(on && (settings.terminals || []).some(t => t.name && t.name.toLowerCase().replace(/\s+/g, '') === name.toLowerCase()))
+      cashStatus('#usesStatus', `${name} is on. It's also under Other terminals: remove it there if it's the same one, or it's counted twice.`, 'error');
+    else cashStatus('#usesStatus', on ? `${name} is on ✓ Check what it takes, and tap Edit if yours differs.` : `${name} is off ✓`, 'deepgreen');
   }));
 
   // --- Other terminals (Settings)
@@ -4260,9 +4282,9 @@
         if(!name) return cashStatus('#terminalsStatus', "Enter the terminal's name, or tap ✕ to remove it.", 'error');
         // Another one with the same name gets the next number by itself.
         const flat = n => n.toLowerCase().replace(/\s+/g, '').replace(/(\D)1$/, '$1');
-        const taken = n => ['moniepoint', 'opay'].includes(flat(n)) || list.some(x => x.id !== id && x.name && flat(x.name) === flat(n));
+        const taken = n => PROVIDERS.some(p => (inUse(p) || USUAL.includes(p)) && flat(p) === flat(n)) || list.some(x => x.id !== id && x.name && flat(x.name) === flat(n));
         if(taken(name)){
-          const stem = { moniepoint: 'Moniepoint', opay: 'OPay' }[flat(terminalStem(name))] || terminalStem(name);
+          const known = PROVIDERS.find(p => flat(p) === flat(terminalStem(name))), stem = known ? providerDisplay(known) : terminalStem(name);
           let n = 2; while(taken(`${stem} ${n}`)) n++;
           name = `${stem} ${n}`;
         }
@@ -4391,7 +4413,8 @@
   function terminalRank(name){
     const word = name.toLowerCase().replace(/[^a-z]/g, '');
     if(word.startsWith('moniepoint') || lettersApart(word, 'moniepoint') <= 2) return 0;
-    return word.startsWith('opay') ? 1 : 2;
+    const i = PROVIDERS.findIndex(p => inUse(p) && word.startsWith(p.toLowerCase())); // beside the company's own, if it's on
+    return i < 0 ? PROVIDERS.length : i;
   }
   // A name without its number, and what counts as the same kind of terminal (small slips in
   // spelling Moniepoint included).
@@ -4404,7 +4427,7 @@
   function numberTerminals(list){
     const kinds = {}, order = [];
     list.forEach(t =>{ const k = terminalKind(t.name); if(!kinds[k]){ kinds[k] = []; order.push(k); } kinds[k].push(t); });
-    const typed = t => t.id === 'Moniepoint' || t.id === 'Opay' ? 1 : +((t.name.match(/\s*(\d+)$/) || [])[1] || 0) || Infinity;
+    const typed = t => TERMS[t.id] ? 1 : +((t.name.match(/\s*(\d+)$/) || [])[1] || 0) || Infinity;
     const byNumber = (a, b) => typed(a) === typed(b) ? 0 : typed(a) - typed(b);
     return [].concat(...order.map(k =>{
       const stem = terminalStem(kinds[k][0].name);
@@ -4554,13 +4577,13 @@
     top.style.display = above === null ? 'none' : '';
     if(above !== null){
       top.classList.toggle('below', above < 0);
-      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
+      top.innerHTML = `<span>${aboveText(above)}</span><span class="so-far">Total so far</span><strong>${fmt(Math.abs(above))}</strong><small>Last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
     }
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
-      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}${now.putIn ? `, plus ${fmt(now.putIn)} added since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
+      box.innerHTML = `<span>${aboveText(above)}</span><span class="so-far">Total so far</span><strong>${fmt(Math.abs(above))}</strong><small>Last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}${now.putIn ? `, plus ${fmt(now.putIn)} added since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
     }
     const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
     weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
@@ -5703,9 +5726,9 @@
     if(note){ $('#authStatus').className = 'status error'; $('#authStatus').textContent = note; }
   }
 
-  // "Which terminal do you use?" on the sign-up forms: null until one is picked.
-  const pickedProviders = form => { const on = $(`${form} .uses-pick input:checked`); return on && on.value.split(' '); };
-  const PICK_MSG = 'Choose the terminal you use: Moniepoint, OPay or both.';
+  // "Which terminals do you use?" on the sign-up forms: null until one is picked.
+  const pickedProviders = form => { const on = Array.from(document.querySelectorAll(`${form} .uses-pick input:checked`), i => i.value); return on.length ? on : null; };
+  const PICK_MSG = 'Choose the terminals you use.';
   function showSetup(isLegacy){
     if(!isLegacy && currentUser && !currentUser.emailVerified){ showVerify(); return; }
     showGate('setup');
@@ -5714,8 +5737,7 @@
       if(pending){
         if(!$('#setupBizName').value) $('#setupBizName').value = pending.name || '';
         if(!$('#setupOwnerName').value) $('#setupOwnerName').value = pending.ownerName || '';
-        const was = !pickedProviders('#setupForm') && pending.providers && $(`#setupForm .uses-pick input[value="${pending.providers.join(' ')}"]`);
-        if(was) was.checked = true;
+        if(!pickedProviders('#setupForm')) (pending.providers || []).forEach(p =>{ const i = $(`#setupForm .uses-pick input[value="${p}"]`); if(i) i.checked = true; });
       }
     }
     $('#setupIntro').innerHTML = isLegacy
