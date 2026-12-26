@@ -3,7 +3,7 @@
 // email" and change-of-email emails from Ledger's Gmail, in Ledger's own words, with links that open Ledger's own page.
 // Firebase still creates the one-time codes; it just no longer writes or sends the emails.
 // Deploy steps are in README.md. The two keys are Cloudflare secrets, never in this file.
-import { sendMail } from './smtp.js';
+import { openMail } from './smtp.js';
 
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -103,55 +103,61 @@ function emailHtml(heading, intro, link, buttonText, outro){
 </body></html>`;
 }
 
-async function sendEmail(env, to, subject, html, text){
+// Connects to Gmail while fill() makes the link, so the person waits for the slower of the two
+// and not for both. fill(send) can send more than one email over the same connection.
+async function withMail(env, fill, later){
   const connect = env.SMTP_CONNECT || (await import('cloudflare:sockets')).connect; // (the tests bring their own)
-  await sendMail(connect, { host: 'smtp.gmail.com', port: 465, user: env.SENDER_EMAIL, password: env.GMAIL_APP_PASSWORD || '',
-    fromName: env.SENDER_NAME, from: env.SENDER_EMAIL, to, subject, html, text });
+  const mail = openMail(connect, { host: 'smtp.gmail.com', port: 465, user: env.SENDER_EMAIL, password: env.GMAIL_APP_PASSWORD || '' });
+  const send = (to, subject, html, text) => mail.send({ fromName: env.SENDER_NAME, from: env.SENDER_EMAIL, to, subject, html, text });
+  let after;
+  try{ after = await fill(send); }catch(err){ mail.close(); throw err; }
+  // What fill() returns is something more to send that the person needn't wait for.
+  const rest = (after ? after() : Promise.resolve()).finally(()=> mail.close());
+  if(after && later) later(rest); else await rest;
 }
 
-async function sendReset(env, email){
+const sendReset = (env, email) => withMail(env, async send => {
   const code = await createCode(env, 'PASSWORD_RESET', email);
   if(!code) return;
   const link = ledgerLink(env, 'resetPassword', code);
   const intro = `We received a request to reset the password for your Ledger account (${email}). Follow the link below to choose a new one.`;
   const outro = "If you didn't request this, you can safely ignore this email.";
-  await sendEmail(env, email, 'Reset your Ledger password',
+  await send(email, 'Reset your Ledger password',
     emailHtml('Reset your password', intro, link, 'Reset password', outro),
     `Reset your password\n\n${intro}\n\n${link}\n\n${outro}`);
-}
+});
 
-async function sendVerify(env, email){
+const sendVerify = (env, email) => withMail(env, async send => {
   const code = await createCode(env, 'VERIFY_EMAIL', email);
   if(!code) return;
   const link = ledgerLink(env, 'verifyEmail', code);
   const intro = 'Follow the link below to confirm this email address and finish setting up Ledger.';
   const outro = "If you didn't create a Ledger account, you can safely ignore this email.";
-  await sendEmail(env, email, 'Confirm your email for Ledger',
+  await send(email, 'Confirm your email for Ledger',
     emailHtml('Confirm your email address', intro, link, 'Confirm email address', outro),
     `Confirm your email address\n\n${intro}\n\n${link}\n\n${outro}`);
-}
+});
 
 // The link goes to the new email, and nothing changes until it's opened. The old one is told.
-async function sendChange(env, email, newEmail, later){
+const sendChange = (env, email, newEmail, later) => withMail(env, async send => {
   const code = await createCode(env, 'VERIFY_AND_CHANGE_EMAIL', email, { newEmail });
   if(!code) throw new Error('change: no code');
   const link = ledgerLink(env, 'verifyAndChangeEmail', code);
   const intro = `Follow the link below to sign in to Ledger with this email (${newEmail}) instead of ${email}. Your records, staff and password stay the same.`;
   const outro = "If you didn't ask for this, you can safely ignore this email. Nothing changes unless the link is opened.";
-  await sendEmail(env, newEmail, 'Confirm your new email for Ledger',
+  await send(newEmail, 'Confirm your new email for Ledger',
     emailHtml('Confirm your new email', intro, link, 'Use this email', outro),
     `Confirm your new email\n\n${intro}\n\n${link}\n\n${outro}`);
   // The change can go ahead without this one, so a failure here isn't reported as one, and
   // the person isn't kept waiting for it.
-  const notice = async ()=>{ try{
+  return async ()=>{ try{
     const told = `Someone signed in to your Ledger account asked to change its email from ${email} to ${newEmail}. It changes when the link sent to the new email is opened.`;
     const act = "If this was you, there's nothing to do here. If it wasn't, open Ledger now, tap \"Forgot password?\" and choose a new password.";
-    await sendEmail(env, email, 'Your Ledger email is being changed',
+    await send(email, 'Your Ledger email is being changed',
       emailHtml('Your email is being changed', told, env.APP_URL, 'Open Ledger', act),
       `Your email is being changed\n\n${told}\n\n${env.APP_URL}\n\n${act}`);
   }catch(err){ console.error('notice failed: ' + (err && err.message)); } };
-  if(later) later(notice()); else await notice();
-}
+}, later);
 
 // Limits are off only where the binding doesn't exist (they're set in wrangler.toml).
 async function allowed(limiter, key){
@@ -195,7 +201,8 @@ export default {
         return reply(200, { ok:true });
       }
       if(typeof body.idToken !== 'string' || !body.idToken) return reply(400, { error:'bad_token' });
-      const user = await lookupUser(env, body.idToken);
+      // The Google token is needed next, so it's fetched at the same time. If that fails, the next use reports it.
+      const [user] = await Promise.all([lookupUser(env, body.idToken), googleToken(env).catch(()=>{})]);
       if(!user || !user.email) return reply(401, { error:'bad_token' });
       if(path === '/change-email'){
         const newEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';

@@ -5076,10 +5076,12 @@
       btn.addEventListener('click', async ()=>{
         const m = teamMembers[btn.dataset.uid];
         if(!navigator.onLine){ btn.textContent = 'No internet — connect to send it.'; return; }
+        btn.disabled = true; btn.textContent = 'Sending…';
         try{
           await sendResetEmail(m.email);
           btn.textContent = 'Reset email sent ✓';
         }catch(err){ btn.textContent = 'Could not send — ' + ((err && err.code) || 'error'); }
+        finally{ btn.disabled = false; }
       });
     });
   }
@@ -5195,10 +5197,12 @@
   $('#addStaffResetBtn').addEventListener('click', async ()=>{
     const btn = $('#addStaffResetBtn');
     if(!navigator.onLine){ btn.textContent = 'No internet — connect to send the reset email.'; return; }
+    btn.disabled = true; btn.textContent = 'Sending…';
     try{
       await sendResetEmail(btn.dataset.email);
       btn.textContent = `Reset email sent to ${btn.dataset.email} ✓`;
     }catch(err){ btn.textContent = 'Could not send — check the email address.'; }
+    finally{ btn.disabled = false; }
   });
 
   $('#addStaffByUidBtn').addEventListener('click', async ()=>{
@@ -5362,11 +5366,19 @@
   // If it can't be reached or can't send, the sign-in provider's plain email goes instead,
   // so nobody is ever left without a way back into their account.
   const EMAIL_SERVICE = new URLSearchParams(location.search).get('emulator') === '1' ? 'http://127.0.0.1:8787' : 'https://ledger-email.fuse-proxy.workers.dev';
+  // Connects to the service before it's needed: on a phone, connecting is a good part of the wait.
+  function warmEmailService(){
+    if(!EMAIL_SERVICE) return;
+    const link = Object.assign(document.createElement('link'), { rel:'preconnect', href: EMAIL_SERVICE, crossOrigin:'anonymous' });
+    document.head.appendChild(link);
+    setTimeout(()=> link.remove(), 10000);
+  }
   async function postEmailService(path, body){
     if(!EMAIL_SERVICE) return false;
     let res;
     try{
-      res = await fetch(EMAIL_SERVICE + path, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+      // Plain text, so the browser doesn't first ask the service for permission and wait for the answer.
+      res = await fetch(EMAIL_SERVICE + path, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     }catch(e){ return false; }
     if(res.status === 409) throw Object.assign(new Error('Email in use'), { code:'auth/email-already-in-use' });
     if(res.status === 429) throw Object.assign(new Error('Too many tries'), { code:'auth/too-many-requests' });
@@ -5379,8 +5391,9 @@
     if(!await postEmailService('/verify', { idToken: await user.getIdToken() })) await fb.sendEmailVerification(user);
   }
 
+  // Call just after the password is checked: that gives the new sign-in the service asks for.
   async function sendChangeEmail(user, email){
-    if(!await postEmailService('/change-email', { idToken: await user.getIdToken(true), email })) await fb.verifyBeforeUpdateEmail(user, email);
+    if(!await postEmailService('/change-email', { idToken: await user.getIdToken(), email })) await fb.verifyBeforeUpdateEmail(user, email);
   }
 
   // Links in the app's emails open here rather than on the sign-in provider's own page.
@@ -5901,6 +5914,7 @@
     st.textContent = 'Creating your account…';
     pendingSignup = { name, ownerName };
     loginIntent = 'owner';
+    warmEmailService();
     try{
       const cred = await fb.createUserWithEmailAndPassword(fb.auth, email, password);
       currentUser = cred.user;
@@ -5955,9 +5969,11 @@
   });
   $('#verifyResend').addEventListener('click', async ()=>{
     if(!fb || !currentUser) return;
-    const st = $('#authStatus');
+    const st = $('#authStatus'), btn = $('#verifyResend');
+    btn.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
     try{ await sendVerifyEmail(currentUser); st.className = 'status deepgreen'; st.textContent = 'Sent again ✓ Check your inbox and spam folder.'; }
     catch(err){ st.className = 'status error'; st.textContent = (err && err.code) === 'auth/too-many-requests' ? 'Please wait a few minutes before sending another.' : "Couldn't send the email — try again."; }
+    finally{ btn.disabled = false; }
   });
   $('#verifySignOut').addEventListener('click', ()=>{ if(fb) fb.signOut(fb.auth); });
 
@@ -6237,6 +6253,7 @@
     $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = '';
     $('#newEmailInput').focus();
   });
+  $('#emailPassword').addEventListener('focus', warmEmailService);
   $('#emailCancelBtn').addEventListener('click', ()=>{ closeEmailForm(); $('#ownerEmailStatus').textContent = ''; });
   $('#emailChangeForm').addEventListener('submit', async e =>{
     e.preventDefault();
@@ -6253,8 +6270,8 @@
     if(pendingUploads > 0){ st.textContent = `${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet. Wait a moment, then try again.`; return; }
     btn.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
     try{
-      await fb.checkPassword(user, password);
-      if(await activeBlock(blockKeyEmail(email))){ st.className = 'status error'; st.textContent = "That email can't be used on Ledger."; return; }
+      const [, blocked] = await Promise.all([fb.checkPassword(user, password), activeBlock(blockKeyEmail(email))]);
+      if(blocked){ st.className = 'status error'; st.textContent = "That email can't be used on Ledger."; return; }
       await sendChangeEmail(user, email);
       closeEmailForm();
       st.textContent = '';
@@ -6356,28 +6373,32 @@
 
   $('#authForgot').addEventListener('click', async ()=>{
     if(!fb) return;
-    const st = $('#authStatus');
+    const st = $('#authStatus'), btn = $('#authForgot');
     const email = $('#authEmail').value.trim();
     if(!email){ st.className = 'status error'; st.textContent = 'Type your email above first, then tap "Forgot password?".'; return; }
-    if(!email.includes('@')){
-      // A username with an email behind it can still get a reset link (sent to that email).
-      const resolved = await resolveLogin(email);
-      if(isUsernameLogin(resolved)){ st.className = 'status error'; st.textContent = "This username has no email to send a reset link to. Ask your business owner to add an email for you, or to add you again with a new password."; return; }
-      try{ await sendResetEmail(resolved); }catch(e){}
-      st.className = 'status deepgreen';
-      st.textContent = 'If that username has an email, a reset link is on its way to it. Check the inbox and spam folder.';
-      return;
-    }
+    btn.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
+    warmEmailService();
     try{
-      await sendResetEmail(email);
-      st.className = 'status deepgreen';
-      st.textContent = `If ${email} has a login, a reset link is on its way. Check your inbox and spam folder.`;
-    }catch(err){
-      st.className = 'status error';
-      st.textContent = (err && err.code) === 'auth/network-request-failed' ? 'No internet connection — connect and try again.'
-        : (err && err.code) === 'auth/too-many-requests' ? 'Too many tries — wait a minute, then try again.'
-        : "Couldn't send the reset email — check the address.";
-    }
+      if(!email.includes('@')){
+        // A username with an email behind it can still get a reset link (sent to that email).
+        const resolved = await resolveLogin(email);
+        if(isUsernameLogin(resolved)){ st.className = 'status error'; st.textContent = "This username has no email to send a reset link to. Ask your business owner to add an email for you, or to add you again with a new password."; return; }
+        try{ await sendResetEmail(resolved); }catch(e){}
+        st.className = 'status deepgreen';
+        st.textContent = 'If that username has an email, a reset link is on its way to it. Check the inbox and spam folder.';
+        return;
+      }
+      try{
+        await sendResetEmail(email);
+        st.className = 'status deepgreen';
+        st.textContent = `If ${email} has a login, a reset link is on its way. Check your inbox and spam folder.`;
+      }catch(err){
+        st.className = 'status error';
+        st.textContent = (err && err.code) === 'auth/network-request-failed' ? 'No internet connection — connect and try again.'
+          : (err && err.code) === 'auth/too-many-requests' ? 'Too many tries — wait a minute, then try again.'
+          : "Couldn't send the reset email — check the address.";
+      }
+    }finally{ btn.disabled = false; }
   });
 
   $('#signOutBtn').addEventListener('click', ()=>{
