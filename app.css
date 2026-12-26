@@ -334,12 +334,30 @@
   .perf-section-body{ padding: 0 14px 14px; }
   .perf-section-body[hidden]{ display:none !important; }
   .perf-section-body > :last-child{ margin-bottom: 0; }
-  #filterCard .tabs{ margin-bottom: 14px; }
-  #filterCard .provider-filter{ margin-bottom: 12px; }
-  #filterCard .provider-filter:last-child{ margin-bottom: 0; }
-  #filterCard:has(#loggedByFilter[style*="none"]) #providerFilter{ margin-bottom: 0; }
+  /* The Filter is in three groups: Period, Terminal and Logged by. */
+  #filterCard .tabs, #filterCard .provider-filter{ margin-bottom: 0; }
+  .filter-group{ margin: 0 -14px; padding: 12px 14px 14px; border-top: 1px solid var(--line-soft); }
+  .filter-group:last-child{ padding-bottom: 0; }
+  .filter-group:has(> #loggedByFilter[style*="none"]){ display: none; }
+  .filter-label{ margin-bottom: 10px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
+  #filterCard #customDateWrap{ margin-top: 12px; }
+  #filterCard #customDateStatus{ margin-bottom: 0 !important; }
   /* The Filter card in the side menu: always open, with a plain heading. */
   .filter-card-head{ display:flex; align-items:center; justify-content:center; gap:8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 700; margin: 0 0 12px; }
+  #sideCards > #filterCard{ margin: 0 0 20px; padding: 16px 14px; border-width: 1px; border-radius: 16px; box-shadow: none; }
+  /* Activity, Settings and Tips are one list, like the list in Settings. */
+  #sideCards > :is(#activityCard, #safetyCard):not(.tips-full), #sideCards > #settingsCard:not(.settings-full){ margin: 0; padding: 0; border: 1px solid var(--line-soft); border-bottom: none; border-radius: 0; background: var(--surface); box-shadow: none; }
+  #sideCards > #activityCard:not(.tips-full){ border-radius: 16px 16px 0 0; }
+  #sideCards > #safetyCard:not(.tips-full){ border-bottom: 1px solid var(--line-soft); border-radius: 0 0 16px 16px; }
+  body[data-role="staff"] #sideCards > #safetyCard:not(.tips-full){ border-radius: 16px; }
+  #sideCards .menu-row{ display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 58px; margin: 0; padding: 10px 14px !important; border-radius: inherit; text-align: left; font-family:'Inter',sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); -webkit-tap-highlight-color: transparent; }
+  #sideCards .menu-row .calc-title-icon{ flex: none; width: 21px; height: 21px; margin: 0; color: var(--muted-strong); }
+  #sideCards .menu-row .settings-row-value.live{ color: var(--profit); }
+  #sideCards .menu-row .menu-caret{ flex: none; display: flex; transform: none !important; color: var(--muted); }
+  .menu-caret svg{ width: 15px; height: 15px; }
+  #sideCards .menu-row:active{ background: var(--surface-3); }
+  #sideCards .menu-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; }
+  @media (hover: hover){ #sideCards .menu-row:hover{ background: var(--surface-3); color: var(--text); } }
   #filterCard #customDateRow{ margin-top: 0; }
   /* "Showing: Today · All · Everyone" at the top of Performance Overview; tapping it opens the Filter. */
   .filter-summary{ display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--muted-strong); font-family:'Inter',sans-serif; font-size: 12px; font-weight: 600; cursor:pointer; text-align:left; }
@@ -431,12 +449,60 @@
   .settings-cat-body{ padding: 0; animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   .settings-cat-body > .settings-section:first-child{ margin-top: 0; }
   .settings-section > h3.same-title{ display: none; }
-  .settings-section:has(> h3.same-title){ padding-top: 14px; }
   .calc-topbar .calc-back.settings-page-back{ grid-column: 1; justify-self: start; }
-  .calc-back.settings-page-back[hidden]{ display: none; }
+  /* Always laid out, and on a layer of its own: iPhones cut off its left edge when it was added
+     to the page with the smaller text size on. */
+  .calc-topbar .calc-back.settings-page-back{ transform: translateZ(0); }
+  .calc-topbar .calc-back.settings-page-back[hidden]{ display: inline-flex; visibility: hidden; }
   /* Settings sections, each in its own bordered box. */
-  .settings-section{ border: 1px solid var(--line-soft); border-radius: 16px; padding: 4px 14px 14px; margin-top: 14px; background: var(--surface); }
-  .settings-section > h3:first-child{ margin-top: 12px; }
+  /* Inside a page: titles and notes sit on the page, and rows go in a box, name on the left
+     and what's set on the right, like the list they came from. */
+  .settings-section{ margin-top: 22px; }
+  .settings .settings-section > h3{ margin: 0 4px 8px; text-align: left; font-family:'Inter',sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .settings .settings-section > h3.mp-heading{ color: var(--mp-soft); }
+  .settings .settings-section > h3.op-heading{ color: var(--op-soft); }
+  .h3-note{ font-weight: 500; }
+  .settings-section > .hint{ margin: 0 4px 12px; }
+  .settings-section > .capital-now{ margin: 0 0 12px; }
+  .settings-box{ padding: 0 14px; border: 1px solid var(--line-soft); border-radius: 16px; background: var(--surface); overflow: hidden; }
+  .settings-box > .row2, .settings-box > .row2.loan-dates{ display: block; }
+  .settings .settings-box .field{ display: flex; align-items: center; gap: 12px; min-height: 54px; margin: 0 -14px; padding: 0 14px; border-top: 1px solid var(--line-soft); }
+  .settings .settings-box > .field:first-child, .settings .settings-box > .row2:first-child > .field:first-child, .settings .settings-box > :first-child > .team-row:first-child .field{ border-top-color: transparent; }
+  .settings-box .field:focus-within{ background: var(--surface-3); }
+  .settings-box .field label{ display: block; flex: 0 1 auto; min-height: 0; max-width: 62%; margin: 0; text-align: left; font-size: 14.5px; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--text); }
+  .settings-box .field input:not([type="checkbox"]){ flex: 1 1 0; width: 0; min-width: 0; min-height: 52px; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none; text-align: right; color: var(--muted-strong); }
+  .settings-box .field input:not([type="checkbox"]):focus{ color: var(--text); }
+  .settings-box .field input::placeholder{ text-align: right; }
+  .settings-box .field input:disabled{ opacity: 1; color: var(--muted-strong); -webkit-text-fill-color: var(--muted-strong); }
+  .settings-box .field input::-webkit-date-and-time-value{ text-align: right; }
+  .settings-box .field input::-webkit-datetime-edit{ flex: 1; padding: 0; }
+  .settings-box .field input::-webkit-datetime-edit-fields-wrapper{ justify-content: flex-end; }
+  .settings .settings-box .field:has(.provider-filter){ display: block; padding: 14px; }
+  .settings-box .field:has(.provider-filter) label{ max-width: none; margin-bottom: 10px; text-align: center; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .settings-box .provider-filter.count-tabs{ margin: 0; }
+  .settings-box .hint{ margin: 0 0 14px; text-align: center; }
+  .settings-box .hint:empty{ display: none; }
+  .settings-box > .hint:first-child, .settings-box > :not(.field) + .hint{ margin-top: 12px; }
+  .settings-box > details{ margin: 0 0 14px; }
+  .settings-box > details .hint{ margin: 0 0 10px; }
+  .settings-box .status{ margin: 0 0 12px; text-align: center; }
+  .settings-box .status:empty{ display: none; }
+  .settings-box .pdfbtn{ min-height: 46px; margin: 0 0 14px; }
+  .settings-box .field input[type="number"]{ -moz-appearance: textfield; appearance: textfield; }
+  .settings-box .field input::-webkit-inner-spin-button{ display: none; }
+  .settings-box .switchrow{ min-height: 54px; margin: 0 -14px; padding: 0 14px; border-top: 1px solid var(--line-soft); gap: 12px; }
+  .settings-box .switchrow + .hint{ margin-top: 0; }
+  .settings-box .switchrow label{ font-size: 14.5px; font-weight: 600; }
+  .settings-box .switchrow input[type="checkbox"]{ flex: none; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--line-soft); -webkit-appearance: none; appearance: none; cursor: pointer; transition: background .16s; }
+  .settings-box .switchrow input[type="checkbox"]::after{ content:''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .16s; }
+  .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--deepgreen); }
+  .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); }
+  .settings-box .switchrow input[type="checkbox"]:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  .pdfbtn[hidden]{ display: none; }
+  /* Nothing in it but a button: no box around it. */
+  .settings-box:has(> .pdfbtn:first-child), .settings-box:has(> #terminalsEditor:empty){ padding: 0; border: none; border-radius: 0; background: none; }
+  .settings-box > .pdfbtn:first-child{ margin: 0 0 10px; }
+  .pdfbtn.main-btn, .pdfbtn.main-btn:hover{ border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
   #settingsContent > .settings-section:first-child, #settingsContent > .settings-section[style*="none"] + .settings-section{ margin-top: 0; }
   #calcCard{ position: relative; }
   #calcCard.calc-open-inline:not(.calc-full) .calc-expand{ display:flex; }
@@ -603,8 +669,13 @@
   .cash-box .field{ margin-bottom: 0; }
   .cash-box-x{ position: absolute; right: 1px; bottom: 1px; width: 32px; height: 42px; padding: 0; border: none; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
   .cash-box-x:hover{ color: var(--loss); }
-  #cashBoxes{ row-gap: 16px; margin-bottom: 14px; }
-  #countFields .add-transfer{ margin-bottom: 18px; }
+  /* Daily report: Terminals and Cash at hand, each in a box with its own total. */
+  .count-group{ margin-bottom: 12px; padding: 0 12px 14px; border: 1px solid var(--line-soft); border-radius: 16px; }
+  .count-group-head{ display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 -12px 14px; padding: 12px; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-weight: 600; color: var(--text); }
+  .count-group-head strong{ font-weight: 700; font-variant-numeric: tabular-nums; }
+  .count-group .field{ margin-bottom: 0; }
+  .count-group .row2{ row-gap: 14px; margin-bottom: 0; }
+  #countFields .add-transfer{ margin: 14px 0 0; }
   #cashBoxes.only-one .cash-box-x{ display: none; }
   .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
   .count-tabs button{ padding: 9px 2px; }
@@ -620,7 +691,6 @@
   @media (max-width: 420px){ .loan-dates .field input[type="date"]{ font-size: 13.5px; } }
   @media (max-width: 420px) and (pointer: coarse){ .loan-dates{ grid-template-columns: minmax(0, 1fr); } .loan-dates .field input[type="date"]{ font-size: 16px; } }
   #loanPart{ margin: 0; }
-  .settings .hint.centered{ text-align: center; }
   #loanDesc.ok{ color: var(--profit); font-weight: 600; }
   .count-line.minus span{ color: #D6C68C; }
   [data-theme="day"] .count-line.minus span{ color: #857032; }
@@ -646,12 +716,9 @@
   button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
   /* Settings: changing the owner's email. */
-  .settings .edit-limit{ text-align: center; }
-  .email-change{ margin-top: 12px; padding: 14px 12px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); }
-  .email-change .field:first-child{ margin-top: 0; }
-  .email-change-actions{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-  .email-change-actions .pdfbtn{ margin-top: 0; }
-  .email-waiting{ margin-top: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1.5px dashed var(--line); font-size: 12.5px; line-height: 1.55; text-align: center; color: var(--text); overflow-wrap: anywhere; }
+  .email-change .hint{ margin-top: 12px; }
+  .email-change-actions{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .email-waiting{ margin: 0 0 14px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-3); font-size: 12.5px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
   /* Settings: how the shop stands against its capital, and what was taken out. */
   .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
   .capital-now span{ display: block; font-size: 11.5px; font-weight: 600; color: var(--muted-strong); }
@@ -693,11 +760,16 @@
   .count-verdict.short, .count-short{ color: var(--loss) !important; }
   .count-verdict.over, .count-over{ color: var(--profit) !important; }
   .terminal-row{ display: grid; grid-template-columns: minmax(0, 1fr) 46px 46px; gap: 8px; align-items: stretch; margin-top: 10px; }
-  .settings .terminal-row .field{ margin: 0; }
+  .settings .settings-box .terminal-row .field{ min-height: 0; margin: 0; padding: 0; border: none; background: none; }
+  .settings-box .terminal-row{ gap: 6px; margin: 0 -14px; padding: 7px 14px; }
+  .settings-box .terminal-row + .terminal-row{ border-top: 1px solid var(--line-soft); }
+  .settings-box .terminal-row .field input:not([type="checkbox"]), .settings-box .terminal-row .field input::placeholder{ text-align: left; }
+  .settings-box #terminalsEditor:not(:empty){ margin-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+  .settings-box .terminal-row button{ border-color: transparent; background: none; }
   .terminal-row .field input{ height: 100%; min-height: 46px; }
   .terminal-row button{ padding: 0; border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; }
   .terminal-row .terminal-save{ color: var(--profit); }
-  .terminal-row.unsaved .terminal-save{ background: var(--theme); border-color: var(--theme); color: var(--theme-text); }
+  .settings-box .terminal-row.unsaved .terminal-save{ background: var(--theme); border-color: var(--theme); color: var(--theme-text); }
   .terminal-row .terminal-remove{ color: var(--loss); }
 
   .log-date-sep{ font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 0 6px; font-family: 'Space Grotesk', sans-serif; }
@@ -806,6 +878,13 @@
   .tip-row textarea{ flex:1; resize:vertical; min-height:52px; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); caret-color: var(--text); font-family: 'Inter', sans-serif; font-size: calc(16px / var(--app-zoom, 1)); line-height:1.5; padding: 10px 12px; border-radius: var(--radius-sm); outline: none; }
   .tip-row textarea:focus{ border-color: var(--theme); }
   .tip-row .tip-remove{ flex-shrink:0; background: var(--surface-2); border: 1.5px solid var(--line); color: var(--loss); width:32px; height:32px; border-radius: var(--radius-sm); cursor:pointer; font-size:15px; line-height:1; font-family:'Inter',sans-serif; }
+  .settings-box .tip-row{ margin: 0 -14px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--line-soft); }
+  .settings-box .tip-row textarea{ padding: 9px 0; border: none; border-radius: 0; background: none; font-size: calc(16px / var(--app-zoom, 1)); resize: none; }
+  .settings-box .tip-row .tip-remove{ width: 40px; height: 40px; border: none; background: none; }
+  /* Tapped once: it asks, and the second tap removes. */
+  .terminal-row:has(.terminal-remove.armed){ grid-template-columns: minmax(0, 1fr) 46px 80px; }
+  .settings-box .terminal-row .terminal-remove.armed, .settings-box .tip-row .tip-remove.armed{ width: 80px; background: var(--loss); color: #fff; font-size: 13px; font-weight: 700; border-radius: var(--radius-sm); }
+  .settings-box #safetyTipsEditor{ margin-bottom: 14px; }
   .tip-row .tip-remove:hover{ border-color: var(--loss); }
   .fee-table-title{ width:100%; display:flex; align-items:center; justify-content:space-between; background:none; border:none; cursor:pointer; padding:0; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight:700; margin-bottom: 0; font-family: 'Inter', sans-serif; }
   .fee-table-caret{ font-size: 9px; transition: transform 0.15s; }
@@ -869,7 +948,8 @@
   .side-drawer.open{ left: 0; visibility: visible; }
   .side-head{ display:flex; align-items:center; gap: 10px; margin-bottom: 14px; }
   .side-title{ flex: 1; font-family:'Space Grotesk',sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted-strong); }
-  .side-close{ width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+  .side-close{ display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); cursor: pointer; }
+  .side-close svg{ width: 20px; height: 20px; }
   .side-cards > .card, .side-cards > #safetyCard, .side-cards > #settingsCard{ margin: 0 0 14px; max-width: none; width: auto; }
   /* A computer with a mouse closes the menu by moving away, Esc or clicking the page: no ×. */
   @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none; } }
@@ -1033,20 +1113,16 @@
   .log-left .byline-name{ color: var(--text); font-weight:700; opacity: 0.9; } /* slightly softer than full white */
   .log-left .deleted-note{ font-size: 11px; color: var(--loss); margin-top: 3px; font-weight:700; }
   .log-right .restore{ background:none; border:none; color: var(--profit); font-size: 10.5px; cursor:pointer; text-decoration: underline; padding: 3px 0 0; font-family: 'Inter', sans-serif; font-weight:600; }
-  .team-row{ border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); padding: 12px 12px 10px; margin-top: 10px; }
+  .team-row:has(.team-meta){ padding-bottom: 12px; }
   .team-row.removed{ opacity: 0.6; }
-  .team-row .field{ margin: 0; }
-  .team-meta{ font-size: 11px; color: var(--muted); text-align:center; margin-top: 8px; overflow-wrap:anywhere; }
+  .team-meta{ font-size: 11px; color: var(--muted); overflow-wrap:anywhere; }
   .team-meta .removed-tag{ color: var(--loss); font-weight:700; }
-  .team-actions{ display:flex; justify-content:center; align-items:center; gap: 14px; flex-wrap:wrap; margin-top: 6px; }
+  .team-actions{ display:flex; justify-content:flex-start; align-items:center; gap: 14px; flex-wrap:wrap; margin-top: 6px; }
   .team-trainee{ display:inline-flex; align-items:center; gap:6px; font-size: 11.5px; font-weight:600; color: var(--text); cursor:pointer; user-select:none; }
   .team-trainee input{ width:15px; height:15px; margin:0; accent-color: var(--mp); cursor:pointer; }
   .team-actions button{ background:none; border:none; padding: 2px 0; font-family:'Inter',sans-serif; font-size: 11.5px; font-weight:600; text-decoration: underline; cursor:pointer; color: var(--muted-strong); }
   .team-actions button.danger{ color: var(--loss); }
   .team-actions button.armed{ color: var(--loss); font-weight:800; }
-  .team-add{ border: 1.5px dashed var(--line-soft); border-radius: var(--radius-sm); padding: 12px; margin-top: 12px; }
-  .team-add .field{ margin-bottom: 10px; }
-  .team-add-title{ font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); font-weight:700; text-align:center; margin-bottom: 8px; }
   #loggedByFilter{ grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
   /* Chosen person: grey with a touch of black. */
   #loggedByFilter button.active{ border-color: #52525B; color:#ffffff; background: #52525B; }

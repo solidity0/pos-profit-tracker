@@ -301,7 +301,7 @@
     if(!el) return;
     el.innerHTML = feeTiers.map(tier => `
       <div class="field">
-        <label>${serviceFeeLabel(tier)} (₦)</label>
+        <label>${serviceFeeLabel(tier)}</label>
         <input type="text" inputmode="numeric" autocomplete="off" class="svcfee-input" data-tier="${tier}" />
       </div>
     `).join('');
@@ -426,13 +426,13 @@
       });
     });
     el.querySelectorAll('.tip-remove').forEach(btn=>{
-      btn.addEventListener('click', async ()=>{
+      btn.addEventListener('click', ()=> armTapTwice(btn, '✕', 'Remove?', async ()=>{
         const idx = parseInt(btn.dataset.idx, 10);
         settings.safetyTips.splice(idx, 1);
         await saveSettings();
         renderSafetyTipsEditor();
         renderSafetyTipsDisplay();
-      });
+      }));
     });
   }
 
@@ -1428,9 +1428,17 @@
     row.focus({ preventScroll: true });
     if(fromHistory !== true && history.state && history.state.page){ try{ history.back(); }catch(e){} }
   }
+  // What's on the right of the menu's own rows.
+  function renderMenuValues(){
+    const online = staffUids().filter(uid => uid !== bizId && isLive(uid)).length;
+    $('#menuValActivity').textContent = online ? `${online} staff online` : 'No staff online';
+    $('#menuValActivity').classList.toggle('live', online > 0);
+    $('#menuValSettings').textContent = bizName;
+  }
   // What's set now, on the right of each row. (Capital and Deductions write their own.)
   function renderSettingsValues(){
     if(role !== 'owner') return;
+    renderMenuValues();
     const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
       Terminals: (settings.terminals || []).filter(t => t.name).map(t => t.name).join(', ') || 'None added',
@@ -1472,10 +1480,24 @@
       }
       if(box) box.appendChild(el);
     });
+    // Like the list: the title and what it's about sit above, and only the rows are in the box.
+    root.querySelectorAll('.settings-section').forEach(sec =>{
+      const rows = Array.from(sec.children).slice(1), above = '.hint, .capital-now', below = '.fee-table-wrap, .disclaimer';
+      while(rows.length && rows[0].matches(above)) rows.shift();
+      while(rows.length && rows[rows.length - 1].matches(below)) rows.pop();
+      if(!rows.length) return;
+      const inner = document.createElement('div');
+      inner.className = 'settings-box';
+      sec.insertBefore(inner, rows[0]);
+      inner.append(...rows);
+    });
   });
   document.addEventListener('keydown', (e)=>{
     if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
+
+  // Ledger always opens at the top, not part-way down where a reload left it.
+  try{ history.scrollRestoration = 'manual'; }catch(e){}
 
   // ---------- Side menu ----------
   // Tapping the Ledger logo (or, on a computer, pointing at it) slides out a menu holding
@@ -1496,7 +1518,7 @@
   function placeSideCards(){
     const on = !!role, owner = role === 'owner';
     document.body.classList.toggle('has-side-menu', on);
-    [['safetyCard', on], ['settingsCard', owner]].forEach(([id, inMenu])=>{
+    [['settingsCard', owner], ['safetyCard', on]].forEach(([id, inMenu])=>{
       const el = document.getElementById(id);
       if(inMenu) $('#sideCards').appendChild(el);
       else if(el.parentNode !== sideHomes[id].parentNode) sideHomes[id].parentNode.insertBefore(el, sideHomes[id].nextSibling);
@@ -1505,7 +1527,7 @@
     $('#sideDrawer .side-title').textContent = title;
     $('#sideDrawer').setAttribute('aria-label', title);
     $('#sideMenuBtn').title = title;
-    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Educational & Safety Tips, Settings & rate table' : 'Filter & Tips: Filter, Educational & Safety Tips');
+    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
     if(!on) closeSide(true);
   }
   // The phone's back button closes it: a history step is added when it's opened by a tap or
@@ -4172,7 +4194,10 @@
     if(root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // don't take a name away while it's typed
     const saved = (Array.isArray(settings.terminals) ? settings.terminals : []).filter(t => t.name);
     const list = saved.concat(Object.keys(terminalDrafts).filter(id => !saved.some(t => t.id === id)).map(id => ({ id, name: '' })));
-    root.innerHTML = list.map(t => `<div class="terminal-row${t.id in terminalDrafts ? ' unsaved' : ''}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.id in terminalDrafts ? terminalDrafts[t.id] : t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
+    const html = list.map(t => `<div class="terminal-row${t.id in terminalDrafts ? ' unsaved' : ''}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.id in terminalDrafts ? terminalDrafts[t.id] : t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
+    // Drawn again only when something changed, so a save coming back doesn't cancel "Remove?" on another one.
+    if(root._html === html && Array.from(root.querySelectorAll('input')).every(i => i.value === i.defaultValue)) return;
+    root._html = html; root.innerHTML = html;
     root.querySelectorAll('.terminal-row').forEach(el =>{
       const id = el.dataset.id, input = el.querySelector('input');
       const savedName = () => ((settings.terminals || []).find(x => x.id === id) || {}).name || '';
@@ -4207,13 +4232,15 @@
       input.addEventListener('blur', ()=>{ if(id in terminalDrafts && input.value.trim()) cashStatus('#terminalsStatus', `${input.value.trim()} is not saved yet. Tap ✓ to save it.`, 'error'); });
       input.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); input.blur(); } });
       el.querySelector('.terminal-save').addEventListener('click', save);
-      el.querySelector('.terminal-remove').addEventListener('click', ()=>{
+      const remove = ()=>{
         const wasSaved = !!savedName();
         delete terminalDrafts[id];
         cashStatus('#terminalsStatus', '');
         if(wasSaved){ settings.terminals = settings.terminals.filter(x => x.id !== id); saveSettings(); renderCount(); }
         renderTerminalsEditor();
-      });
+      };
+      // A box with nothing in it goes at once; a terminal takes two taps.
+      el.querySelector('.terminal-remove').addEventListener('click', e =>{ if(savedName() || input.value.trim()) armTapTwice(e.currentTarget, '✕', 'Remove?', remove); else remove(); });
     });
   }
   $('#addTerminalBtn').addEventListener('click', ()=>{
@@ -4430,7 +4457,7 @@
   // Taken out between two moments: the report after it expects that much less.
   const tookBetween = (afterMs, untilMs) => money2((settings.takeOuts || []).filter(t => t.atMs > afterMs && t.atMs <= untilMs).reduce((a, t)=> a + t.amount, 0));
   const handedTook = (from, day) =>{ const was = (counts[from.day] || {})[from.part], now = (counts[day] || {}).opening; return was && now ? tookBetween(profitTakenAt(was), profitTakenAt(now)) : 0; };
-  const aboveText = n => n < 0 ? 'Below capital' : 'Above capital';
+  const aboveText = n => n < 0 ? 'Below capital' : 'In profit';
   // Where the shop stands now: the latest report, less anything taken out since.
   function shopNow(){
     if(!countsReady || !pendingReady) return null;
@@ -4467,13 +4494,13 @@
     top.style.display = above === null ? 'none' : '';
     if(above !== null){
       top.classList.toggle('below', above < 0);
-      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
+      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
     }
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
       box.classList.toggle('below', above < 0);
-      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Counts ${fmt(now.pending)} pending.` : ''}</small>`;
+      box.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>Total so far, last counted ${PART_NAMES[now.part]}, ${stampText(now.at)}${now.took ? `, less ${fmt(now.took)} taken out since` : ''}.${now.pending ? ` Includes ${fmt(now.pending)} pending.` : ''}</small>`;
     }
     const today = localStamp(Date.now()), weekStart = new Date(); // weeks start on Monday, like This Week above
     weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
@@ -4483,7 +4510,7 @@
     const want = money2(numVal('#takeAmount') || 0), left = above === null ? null : money2(above - want), note = $('#takeLeaves');
     note.className = 'hint centered' + (want && ((left !== null && left < 0) || (now && want > now.inHand)) ? ' warn' : '');
     note.textContent = !want ? '' : now && want > now.inHand ? `That's more than the ${fmt(now.inHand)} the shop has in cash and terminals.`
-      : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} above your capital.`;
+      : left === null ? '' : left < 0 ? `This takes you ${fmt(-left)} below your capital.` : `Leaves ${fmt(left)} in profit.`;
     const list = (settings.takeOuts || []).slice().sort((a, b)=> b.atMs - a.atMs);
     const sum = list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0);
     const html = !list.length ? '' : `<div class="count-line"><span>Taken out this week</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
@@ -4659,9 +4686,7 @@
     const prev = lastReportBefore(day), before = partBefore(c, countPart), after = partAfter(c, countPart), name = PART_NAMES[countPart];
     const handed = countPart === 'opening' && !saved ? handedFrom(day) : null;
     renderHandover(day, c);
-    const taken = isHandover(countPart) ? noLoan : loanIn(day, countPart, saved ? comparedWith(c, countPart) : before);
-    const ownerTook = before ? tookBetween(profitTakenAt(c[before]), saved ? profitTakenAt(saved) : Infinity) : 0;
-    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before, taken, ownerTook]);
+    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before]);
     if(key !== countFormKey){
       const kept = {};
       const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
@@ -4675,13 +4700,13 @@
       cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : 0, boxesFor || CASH_BOXES_START);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
-      if(saved){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
-      const box = (k, label, hint) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="${hint || '0'}" /></div>`;
+      const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
       const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
-      $('#countFields').innerHTML = `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>
-        <div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
-        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`
-        + (before && !isHandover(countPart) ? `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).${taken.amount ? ` ${escapeHtml(taken.name)} (${fmt(taken.amount)}) is already deducted, so don't include it here.` : ''}${ownerTook ? ` The ${fmt(ownerTook)} the owner took out is already deducted too.` : ''}</div><div class="row2">${box('added', 'Money added', 'optional')}${box('takenOut', 'Money taken out', 'optional')}</div>` : '');
+      // Each kind of money in its own group, with what it comes to so far.
+      const group = (title, inside, sumId) => `<div class="count-group" role="group" aria-label="${title}"><div class="count-group-head"><span>${title}</span><strong id="${sumId}">₦0</strong></div>${inside}</div>`;
+      $('#countFields').innerHTML = group('Terminals', `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`, 'countTerminalsSum')
+        + group('Cash at hand', `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
+        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`, 'countCashSum');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
       // The ✕ is hidden while only one box is left.
@@ -4759,10 +4784,12 @@
   }
   function renderCountTotals(){
     const day = countDay(), pending = reportPending(day, countPart, reportBase(day, countPart, counts[day] || {}));
-    let sum = cashEntered().reduce((a, n)=> a + n, 0);
-    document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { sum += countVal(i.dataset.key); });
+    const cash = cashEntered().reduce((a, n)=> a + n, 0);
+    let inTerminals = 0;
+    document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { inTerminals += countVal(i.dataset.key); });
+    if($('#countCashSum')){ $('#countCashSum').textContent = fmt(cash); $('#countTerminalsSum').textContent = fmt(inTerminals); }
     $('#countPending').textContent = fmt(pending);
-    $('#countTotal').textContent = fmt(sum + pending);
+    $('#countTotal').textContent = fmt(cash + inTerminals + pending);
   }
   // How much a report is over by is for the owner: staff are only told it's in profit.
   function countVerdict(diff){
@@ -4908,7 +4935,7 @@
     Object.assign(data, base);
     // A Morning's pending is worked out from what it stands on, until a later report settles it.
     if(part !== 'opening') data.pending = reportPending(day, part, base);
-    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: countVal('added'), takenOut: countVal('takenOut') });
+    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
     const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
     if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
     else if(c[part] && c[part].from) data.from = c[part].from;
@@ -5014,7 +5041,7 @@
           ${m.email && !isUsernameLogin(m.email) ? `<button type="button" class="team-reset" data-uid="${uid}">Send password reset email</button>` : ''}
           ${m.active ? `<button type="button" class="team-remove danger" data-uid="${uid}">Remove access</button>` : `<button type="button" class="team-restore" data-uid="${uid}">Restore access</button><button type="button" class="team-delete danger" data-uid="${uid}">Delete permanently</button>`}
         </div>`;
-      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (OWNER)' : (m.trainee ? 'TRAINEE STAFF' : 'STAFF')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
+      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (owner)' : (m.trainee ? 'Trainee staff' : 'Staff')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
     }).join('');
     el.querySelectorAll('.team-name-input').forEach(inp=>{
       inp.value = teamNames[inp.dataset.uid] || '';
@@ -5225,6 +5252,7 @@
   });
 
   function renderLoggedByFilter(){
+    renderMenuValues();
     const el = $('#loggedByFilter');
     // People whose access was removed drop out of the filter; their entries still count
     // under Everyone.
@@ -5746,7 +5774,7 @@
     // Staff open on their own figures ("how am I doing today?"); Everyone is one tap away.
     state.loggedByFilter = role === 'staff' && currentUser ? currentUser.uid : 'All';
     $('#authGate').style.display = 'none';
-    $('#appWrap').style.display = '';
+    if($('#appWrap').style.display === 'none'){ $('#appWrap').style.display = ''; window.scrollTo(0, 0); }
     updateWhoLabel();
     updateSyncBadge();
     renderTeamUI();
@@ -6231,6 +6259,7 @@
       : phoneNext ? `Changed recently — you can change it again on ${longDate(phoneNext)}.` : 'Can be changed once every 3 months.';
     const phoneInput = $('#ownerPhoneInput');
     if(document.activeElement !== phoneInput) phoneInput.value = formatPhone(bizMeta.ownerPhone || '');
+    showSaveButtons();
     $('#ownerEmailShown').value = (currentUser && currentUser.email) || bizMeta.ownerEmail || '';
     const emailNext = nextEmailDate(), left = 3 - emailTimes().length;
     $('#emailChangeBtn').disabled = !!emailNext;
@@ -6331,6 +6360,13 @@
     batch.set(bdoc('staff', bizId), { name: v }, { merge: true });
     batch.commit().then(()=> logActivity('profile', `Name: ${current || 'blank'} → ${v}`)).catch(err => { input.value = current; setStatus('Name not saved: ' + err.message, 'error'); });
   }
+  // Each Save shows only once there's something to save.
+  function showSaveButtons(){
+    $('#ownerPhoneBtn').hidden = normalizePhone($('#ownerPhoneInput').value) === normalizePhone(bizMeta.ownerPhone || '');
+    $('#ownerUsernameBtn').hidden = $('#ownerUsernameInput').value.trim() === ownerUsername;
+  }
+  [['#ownerPhoneInput', '#ownerPhoneStatus'], ['#ownerUsernameInput', '#ownerUsernameStatus']].forEach(([input, status]) =>
+    $(input).addEventListener('input', ()=>{ $(status).textContent = ''; showSaveButtons(); }));
   $('#ownerPhoneBtn').addEventListener('click', async ()=>{
     if(!fb || role !== 'owner') return;
     const st = $('#ownerPhoneStatus'); const input = $('#ownerPhoneInput');
@@ -6364,6 +6400,7 @@
       await saveOwnerUsername(u);
       logActivity('profile', u ? 'Username' : 'Username removed');
       st.className = 'status deepgreen';
+      showSaveButtons();
       st.textContent = u ? `Saved ✓ You can now sign in with "${u}" or your email.` : 'Username removed. Sign in with your email.';
     }catch(err){
       st.className = 'status error';

@@ -231,12 +231,14 @@ function sideAware(p){
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
   await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
   check("the owner's menu is titled Control Center", (await op.textContent('#sideDrawer .side-title')) === 'Control Center');
+  check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
+  check('...with Activity, Settings and Tips as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+ · .+ · .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
   await op.click('#filterSummary');
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
-  check("the owner's menu: Filter, then Activity, then Tips and Settings", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,safetyCard,settingsCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
+  check("the owner's menu: Filter, then Activity, Settings and Tips", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,settingsCard,safetyCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
   await op.click('#activityToggle');
   check('...it opens full screen with an X button', await until(()=> op.evaluate(()=> document.getElementById('activityCard').classList.contains('tips-full'))) && await op.isVisible('#activityBackBtn'));
   check('...listing the team: Test Staff online now, with a last sign-in time', await until(async()=> /Test Staff[\s\S]*Online now[\s\S]*Last sign-in: /.test(await op.textContent('#activityTeam')), 10000), (await op.textContent('#activityTeam')).replace(/\s+/g, ' '));
@@ -355,7 +357,7 @@ function sideAware(p){
     const staffEntry = (id, amount) => admin(`businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions/${id}`, { id:{stringValue:id}, loggedBy:{ stringValue: emu.TEST_ACCOUNTS[1].uid }, loggedByName:{stringValue:'Test Staff'}, deleted:{ booleanValue:false }, date:{ stringValue: new Date().toISOString() }, createdAt:{ timestampValue: new Date().toISOString() }, provider:{stringValue:'Moniepoint'}, type:{stringValue:'Withdrawal'}, amount:{integerValue:String(amount)}, customerFee:{integerValue:'100'}, baseFee:{integerValue:'20'}, providerFee:{integerValue:'20'}, netProfit:{integerValue:'80'} });
     const dropEntry = id => fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions/${id}`, { method:'DELETE', headers:{ Authorization:'Bearer owner' } });
     await op.check(box);
-    check('owner can mark staff as a Trainee', await until(async()=> /TRAINEE STAFF/.test(await op.textContent('#teamInputs'))), await op.textContent('#teamInputs'));
+    check('owner can mark staff as a Trainee', await until(async()=> /Trainee staff/.test(await op.textContent('#teamInputs'))), await op.textContent('#teamInputs'));
     check("...the trainee's own header says TRAINEE STAFF", await until(async()=> / · TRAINEE STAFF$/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
     await wait(1100); await staffEntry('trainee-during', 4321);
     check('...an entry they log now says "by: Test Staff (TRAINEE STAFF)"', await until(async()=> /by: Test Staff \(TRAINEE STAFF\)/.test(await rowText('4,321'))), await rowText('4,321'));
@@ -962,6 +964,7 @@ function sideAware(p){
 
   // ---------- the owner's own username ----------
   await op.click('#settingsToggle');
+  check('Save username only shows once it is changed', !(await op.isVisible('#ownerUsernameBtn')) && !(await op.isVisible('#ownerPhoneBtn')));
   await op.fill('#ownerUsernameInput', 'uche'); await op.click('#ownerUsernameBtn');
   check("owner can't take a salesperson's username", await until(async()=> /already taken/.test(await op.textContent('#ownerUsernameStatus'))), await op.textContent('#ownerUsernameStatus'));
   await op.fill('#ownerUsernameInput', 'no good!'); await op.click('#ownerUsernameBtn');

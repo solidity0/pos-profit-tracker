@@ -33,6 +33,7 @@ for(const [name, part] of [['message', mail.htmlContent], ['plain-text copy', ma
 }
 const link = new URL(mail.htmlContent.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
 check('the link opens Ledger\'s own page', link.origin === APP_ORIGIN && link.pathname === '/index.html' && link.searchParams.get('mode') === 'resetPassword', link.href);
+check('the email shows the L and the name Ledger on top', />L<\/td>\s*<td[^>]*>Ledger<\/td>/.test(mail.htmlContent));
 check('the plain-text copy has the same link', mail.textContent.includes(link.href));
 const done = await auth('accounts:resetPassword', { oobCode: link.searchParams.get('oobCode'), newPassword:'newpass1' });
 check('the code in the email really changes the password', done.email === 'reset-me@test.com', JSON.stringify(done));
@@ -88,6 +89,7 @@ res = await post('/change-email', { idToken: mover.idToken, email:' Moved@test.c
 const [linkMail, noticeMail] = svc.state.sent.slice(sentThen);
 check('the link goes to the new email and a notice to the old one', res.status === 200 && svc.state.sent.length === sentThen + 2 && linkMail.to[0].email === 'moved@test.com' && noticeMail.to[0].email === 'mover@test.com', String(res.status));
 check('neither names the provider, and the notice holds no code', !/firebase|ledger-3c7f0/i.test(linkMail.htmlContent + linkMail.textContent + noticeMail.htmlContent + noticeMail.textContent) && !/oobCode/.test(noticeMail.htmlContent + noticeMail.textContent));
+check('the emails with a link have no email address in them', !/@/.test(linkMail.htmlContent + linkMail.textContent + mail.htmlContent + mail.textContent));
 const signInAs = (email) => auth('accounts:signInWithPassword', { email, password:'secret123', returnSecureToken:true });
 check('both went over one connection, with one sign-in', svc.state.connects.length === connectsThen + 1, String(svc.state.connects.length - connectsThen));
 check('nothing changes until the link is opened', !!(await signInAs('mover@test.com')).idToken && !(await signInAs('moved@test.com')).idToken);

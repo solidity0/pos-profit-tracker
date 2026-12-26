@@ -37,6 +37,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const op = await open('owner@test.com', 'owner', phone);
   const text = (p, sel) => p.textContent(sel);
   const twice = async (p, sel) => { await p.click(sel); await wait(450); await p.click(sel); };
+  // A terminal with a name takes two taps to remove, a blank one only one.
+  const dropTerminal = async (p, x) => { await x.click(); await wait(450); const again = p.locator('.terminal-remove.armed'); if(await again.count()) await again.click(); };
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   // Back leads to the menu; close that too, to be on the home page again.
   const leaveSettings = async p =>{
@@ -69,7 +71,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
       await op.locator('#setCatTerminals').screenshot({ path: path.join(OUT, `terminals-${name}.png`) });
     }
     await op.setViewportSize(phone); await wait(300);
-    await last().locator('.terminal-remove').click();
+    await last().locator('.terminal-remove').click(); check('one tap on ✕ only asks, the terminal stays', (await last().locator('.terminal-remove').textContent()) === 'Remove?'); await wait(450); await last().locator('.terminal-remove').click();
     check('✕ removes it', (await op.$$('.terminal-row')).length === 0);
   });
   const addTerminal = async name => { await op.click('#addTerminalBtn'); await op.locator('#terminalsEditor input').last().fill(name); await op.locator('.terminal-save').last().click(); };
@@ -77,7 +79,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     const first = op.locator('#terminalsEditor input').first(), inCount = () => op.$$eval('#countFields label', e => e.map(x => x.textContent).join());
     await first.fill('Kuda'); await first.press('Enter'); await wait(300);
     check('a changed name is not saved without ✓', /Kuda is not saved yet/.test(await text(op, '#terminalsStatus')) && /Kudi 1/.test(await inCount()) && !/Kuda/.test(await inCount()), await inCount());
-    await op.click('#addTerminalBtn'); await op.locator('.terminal-remove').last().click();
+    await op.click('#addTerminalBtn'); await dropTerminal(op, op.locator('.terminal-remove').last());
     check('...and stays in the box, marked, when the list is redrawn', (await first.inputValue()) === 'Kuda' && await op.locator('.terminal-row').first().evaluate(e => e.classList.contains('unsaved')));
     await op.locator('.terminal-save').first().click(); await wait(300);
     check('✓ saves it', /Kuda 1/.test(await inCount()) && !/Kudi/.test(await inCount()), await inCount()); });
@@ -88,7 +90,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     await wait(1200);
     const kept = await op.$$eval('#terminalsEditor input', e => e.map(x => x.value));
     check('terminals added quickly are all kept', kept.join() === 'Kuda,UBA,Moniepoint 2,' + [1,2,3,4,5,6,7,8].map(i => 'Quick ' + i).join(), kept.join());
-    for(let i = 1; i <= 8; i++) await op.locator('.terminal-remove').last().click();
+    for(let i = 1; i <= 8; i++) await dropTerminal(op, op.locator('.terminal-remove').last());
     await wait(600);
   });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
@@ -100,7 +102,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await card(op, 'count');
   check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
   await card(op, 'count');
-  await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await op.locator('.terminal-remove').last().click(); });
+  await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await dropTerminal(op, op.locator('.terminal-remove').last()); });
   check('other terminals are not in the transaction form', (await op.$$('#providerSeg button')).length === 2);
 
   // ---------- pending, given before today ----------
@@ -121,6 +123,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const ids = await op.$$eval('#countFields input', e => e.map(x => x.dataset.key));
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
   await op.click('#addCashBoxBtn');
+  check('the report is in groups, each with its own total', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).slice(0, 2).join()) === 'Terminals₦0,Cash at hand₦47,000', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).join()));
   check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
   check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));
@@ -247,8 +250,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- the owner corrects it ----------
   await op.click('#countPart button[data-val="closing"]');
   check('the owner sees the same result', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦1,000'));
-  await op.click('#countEditBtn'); await fillCount(op, { takenOut: 1000 }); await twice(op, '#countSaveBtn');
-  check('money taken out is allowed for: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
+  await op.click('#countEditBtn'); check('a report has two groups only: money added or taken out is in Settings', (await op.$$eval('.count-group-head span', e => e.map(x => x.textContent).join())) === 'Terminals,Cash at hand' && !(await op.$('#countFields input[data-key="takenOut"]')));
+  await op.click('#countPart button[data-val="closing"]');
+  await emu.adminPatch(`businesses/${OWNER}/counts/${ymd(0)}`, 'closing.takenOut', n(1000)); // as an older report has it
+  await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))); await op.click('#countEditBtn'); await twice(op, '#countSaveBtn'); await wait(600);
+  check('money taken out on an older report still counts, and stays when it is edited: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
   check('the heading and Past counts say so', /Night: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
@@ -281,7 +287,6 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...only once something is changed', changed && !(await canSave()));
   await op.fill('#loanName', 'Loan'); check('...such as the name', await canSave()); await op.fill('#loanName', 'Loan repayment');
   await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
-  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already deducted/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
   await loan('500', ymd(0), 'Ajo <b>');
   check('the owner can call it anything', await until(async()=> /Ajo <b>−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
@@ -295,7 +300,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatLoan', async()=>{
     const g = await op.evaluate(()=> ['loanName', 'loanAmount', 'loanFrom', 'loanTo', 'loanSaveBtn', 'loanPart'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.height].map(Math.round); }));
     const [nm, am, fr, to, sv, pt] = g, near = (a, b) => Math.abs(a - b) <= 1;
-    check('the boxes line up', near(nm[0], am[0]) && near(nm[1], am[1]) && near(fr[0], nm[0]) && near(to[1], nm[1]) && near(sv[0], nm[0]) && near(sv[1], nm[1]) && near(fr[2], to[2]) && near(fr[3], to[3]) && near(fr[1] - fr[0], to[1] - to[0]) && near(pt[0], nm[0]) && near(pt[1], nm[1]), JSON.stringify(g));
+    check('every row ends at the same edge, and the reports and Save fill the width', [am, fr, to, sv, pt].every(x => near(x[1], nm[1])) && near(sv[0], pt[0]) && [am, fr, to].every(x => near(x[3], nm[3])), JSON.stringify(g));
     await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
   // Not everyone's leaves at night. Afternoon was skipped here, so it comes off the next one saved.
   await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="afternoon"]'); await op.click('#loanSaveBtn'); });
@@ -546,10 +551,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatCapital', async()=>{
     check('...nor does Settings', !(await op.isVisible('#capitalNow')) && !(await op.isEnabled('#capitalSaveBtn')));
     await op.fill('#capitalAmount', '95000'); await op.click('#capitalSaveBtn');
-    check('the owner sets the capital and sees what is above it', await until(async()=> /Above capital₦600From Night, .*Counts ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^Above capital₦600From Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
+    check('the owner sets the capital and sees what is above it', await until(async()=> /In profit₦600Total so far, last counted Night, .*Includes ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^In profit₦600Total so far, last counted Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
     check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
   });
-  check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600Above capital₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
+  check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600In profit₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
   const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#settingsCapital strong')), want]; });
   check('what is above the capital is green, on the report and in Settings', green[0] === green[2] && green[1] === green[2], green.join(' / '));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await until(()=> op.isVisible('#settingsCapital')); await wait(400);
@@ -577,12 +582,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
   await op.fill('#takeAmount', '700'); check('it warns before going below the capital', /takes you ₦100 below your capital/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
   await op.fill('#takeAmount', '5000'); check('...or past what the shop has', /more than the ₦1,800 the shop has/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
-  await op.fill('#takeAmount', '400'); await op.fill('#takeNote', 'Rent'); check('...and says what would be left', /Leaves ₦200 above your capital/.test(await text(op, '#takeLeaves')));
+  await op.fill('#takeAmount', '400'); await op.fill('#takeNote', 'Rent'); check('...and says what would be left', /Leaves ₦200 in profit/.test(await text(op, '#takeLeaves')));
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital.png') });
   const inside = await op.evaluate(()=>{ const s = document.getElementById('setCatCapital').getBoundingClientRect(); return [...document.querySelectorAll('#setCatCapital input, #setCatCapital button')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }); });
   check('everything stays inside the card', inside);
   await twice(op, '#takeBtn');
-  check('taken out, it comes off what is above the capital', await until(async()=> /Above capital₦200From Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
+  check('taken out, it comes off what is above the capital', await until(async()=> /In profit₦200Total so far, last counted Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this week₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
@@ -591,9 +596,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.click('#countPart button[data-val="closing"]'); await until(()=> sp.isVisible('#handoverBtn')); await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 1400 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('the next one expects that much less, for staff too', await until(async()=> /Matches the handover[\s\S]*Taken out by the owner−₦400Should have₦95,200/.test(await result(sp)) && !/Rent/.test(await result(sp))), await result(sp));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'capital-report.png') });
-  await inSettings('setCatCapital', async()=>{ await twice(op, '.took-item button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('.took-item'))) && /₦200From Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
+  await inSettings('setCatCapital', async()=>{ await twice(op, '.took-item button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('.took-item'))) && /₦200Total so far, last counted Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
   check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  // ---------- opening again ----------
+  await op.evaluate(()=> scrollTo(0, 40)); await wait(300);
+  await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(1200);
+  check('Ledger opens at the top after a reload, not part-way down', await op.evaluate(()=> scrollY === 0), String(await op.evaluate(()=> scrollY)));
   await b.close(); process.exit(failures ? 1 : 0);
 })().catch(e=>{ console.error('CRASH', e); process.exit(2); });
