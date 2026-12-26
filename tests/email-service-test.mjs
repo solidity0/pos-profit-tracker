@@ -23,7 +23,11 @@ let mail = svc.state.sent.at(-1);
 check('one email goes to that address', svc.state.sent.length === 1 && mail.to[0].email === 'reset-me@test.com', JSON.stringify(mail && mail.to));
 check('it is sent as Ledger', mail.sender.name === 'Ledger' && mail.sender.email === 'sender@test.com' && mail.replyTo.email === 'sender@test.com');
 check('the subject says Ledger', mail.subject === 'Reset your Ledger password', mail.subject);
-check('the Brevo key is sent to Brevo', mail.headers['api-key'] === 'brevo-test-key');
+const to = svc.state.connects.at(-1);
+check('it goes to Gmail, encrypted from the start', to.hostname === 'smtp.gmail.com' && to.port === 465 && to.secureTransport === 'on', JSON.stringify(to));
+check('it signs in as the sender, without the spaces Google shows in the password', mail.auth.user === 'sender@test.com' && mail.auth.pass === 'abcdefghijklmnop');
+check('the envelope matches the email', mail.envelopeFrom === 'MAIL FROM:<sender@test.com>' && mail.envelopeTo === 'RCPT TO:<reset-me@test.com>', mail.envelopeFrom + ' ' + mail.envelopeTo);
+check('it has what mail filters look for', !!mail.headers['message-id'] && !isNaN(Date.parse(mail.headers.date)) && mail.headers['mime-version'] === '1.0' && mail.raw.split('\r\n').every(l => l.length < 200), mail.headers.date);
 for(const [name, part] of [['message', mail.htmlContent], ['plain-text copy', mail.textContent]]){
   check(`the ${name} never names the provider`, !/firebase|ledger-3c7f0|identitytoolkit|apiKey/i.test(part));
 }
@@ -115,13 +119,28 @@ res = await post('/verify', { idToken:'x'.repeat(9000) });
 check('an oversized request is refused', res.status === 413, String(res.status));
 check('none of those sent anything', svc.state.sent.length === count);
 
-// ---------- when Brevo fails, the app is told so it can use its backup ----------
-svc.state.brevoStatus = 401;
+// ---------- when Gmail refuses, the app is told so it can use its backup ----------
+const logged = [], realError = console.error;
+console.error = (...a) => logged.push(a.join(' '));
+for(const step of ['sign-in', 'recipient', 'message', 'silent']){
+  svc.state.smtp = step;
+  const t = Date.now();
+  res = await post('/reset', { email:'reset-me@test.com' });
+  const failBody = await res.text();
+  check(`Gmail failing (${step}) is reported, before the app stops waiting`, res.status === 502 && Date.now() - t < 9500, `${res.status} ${Date.now() - t}ms`);
+  check('...without any detail leaking out', failBody === '{"error":"send_failed"}', failBody);
+}
+console.error = realError;
+check('the log says which step failed, with no address or password', /smtp sign-in 535/.test(logged[0]) && /smtp timeout/.test(logged[3]) && !/@|abcd|mnop/.test(logged.join()), logged.join(' | '));
+svc.state.smtp = 'ok';
 res = await post('/reset', { email:'reset-me@test.com' });
-const failBody = await res.text();
-check('a Brevo failure is reported', res.status === 502, String(res.status));
-check('...without any detail leaking out', failBody === '{"error":"send_failed"}', failBody);
-svc.state.brevoStatus = 201;
+check('and it works again afterwards', res.status === 200 && svc.state.sent.at(-1).to[0].email === 'reset-me@test.com');
+const { sendMail, buildMessage } = await import('../email-service/smtp.js');
+let refused = '';
+const connectsBefore = svc.state.connects.length;
+for(const bad of ['a@test.com>\r\nRCPT TO:<b@test.com', 'a@test.com,b@test.com', '<a@test.com>']) await sendMail(svc.env.SMTP_CONNECT, { host:'x', port:1, user:'u', password:'p', from:'sender@test.com', to: bad, subject:'x', html:'x', text:'x' }).catch(e => { refused += e.message + ';'; });
+check('an address that could add another recipient is refused before connecting', refused === 'smtp address;'.repeat(3) && svc.state.connects.length === connectsBefore, refused);
+check('a subject cannot add a header', !/^Bcc:/m.test(buildMessage({ fromName:'Ledger', from:'s@test.com', to:'a@test.com', subject:'Hi\r\nBcc: b@test.com', html:'x', text:'x' })));
 await svc.close();
 
 // ---------- limits ----------

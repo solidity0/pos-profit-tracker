@@ -1267,11 +1267,11 @@ function sideAware(p){
     await byName.c.close();
   }
   // If the service can't send, Firebase's own email goes instead.
-  emailService.state.brevoStatus = 500;
+  emailService.state.smtp = 'sign-in';
   await authApi('accounts:signUp', { email:'fallback@test.com', password:'oldpass1', returnSecureToken:true });
   await lk.goto(PAGE); await lk.waitForSelector('#authForm', { state:'visible' });
   await lk.fill('#authEmail', 'fallback@test.com'); await lk.click('#authForgot');
-  check('when Brevo fails the person still sees a link is on its way', await until(async()=> /reset link is on its way/.test(await lk.textContent('#authStatus'))), await lk.textContent('#authStatus'));
+  check('when Gmail refuses the person still sees a link is on its way', await until(async()=> /reset link is on its way/.test(await lk.textContent('#authStatus'))), await lk.textContent('#authStatus'));
   await emailService.close();
   await lk.goto(PAGE); await lk.waitForSelector('#authForm', { state:'visible' });
   await lk.fill('#authEmail', 'fallback@test.com'); await lk.click('#authForgot');
