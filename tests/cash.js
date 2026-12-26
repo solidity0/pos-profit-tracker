@@ -47,7 +47,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // Settings live in the side menu.
   const inSettings = async (cat, fn) => {
     await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
-    if(!(await op.isVisible(`#${cat}Body`))) await op.click(`#${cat} .perf-section-toggle`);
+    if(!(await op.isVisible(`#${cat}Body`))) await op.click(`#${cat} .settings-row`);
     await fn(); await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   };
 
@@ -269,12 +269,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('Logged by is centred on a phone, not on a computer', await byline(op) === 'center' && await byline(sp) !== 'center', await byline(op) + ' ' + await byline(sp));
   check('over is green, and the deduction has its own colour', await sp.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); return c('#countResult .count-verdict') === green && c('#countResult .count-line.minus span') === 'rgb(133, 112, 50)'; }));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
-  check('saving closes Deductions, with what is set under its title', !(await op.isVisible('#setCatLoanBody')) && /Loan repayment/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
+  check('saving Deductions returns to the list, with what is set on its row', !(await op.isVisible('#setCatLoanBody')) && /^(Saved ✓ )?₦500 daily$/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
   const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); return [p.right - b.right, b.left - t.right, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2)].map(Math.round); });
   check('there is no Done button: Back is the one way out', !(await op.$('#settingsDoneBtn')));
   check('Back is on the right, with the title in the middle', bar[0] === 0 && bar[1] >= 0 && bar[2] <= 1 && bar[3] <= 1, bar.join());
   await op.screenshot({ path: path.join(OUT, 'settings-phone.png'), fullPage: true });
-  await op.click('#setCatLoan .perf-section-toggle');
+  await op.click('#setCatLoan .settings-row');
   const canSave = () => op.isEnabled('#loanSaveBtn');
   check('the same thing cannot be saved twice', !(await canSave()));
   await op.fill('#loanAmount', '501'); const changed = await canSave(); await op.fill('#loanAmount', '500');
@@ -495,7 +495,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('.move-head input[data-group="none"]'); await tick('none', 0); await tick('none', 1);
   await move('afternoon');
   check('...and counts them in the report chosen', await until(async()=> /2 moved to Afternoon ✓/.test(await text(op, '#moveStatus')) && /Afternoon2 · ₦400Withdrawal/.test(await text(op, '#moveList')) && /Afternoon\s*2 · ₦400\s*Balanced/.test(await text(op, '#movePart'))), await text(op, '#moveStatus'));
-  const wide = await op.evaluate(()=>{ const s = document.getElementById('setCatMoves').getBoundingClientRect(); return [...document.querySelectorAll('#setCatMoves button, #setCatMoves input, #moveList')].every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }) && document.getElementById('movePart').scrollWidth <= document.getElementById('movePart').clientWidth; });
+  const wide = await op.evaluate(()=>{ const s = document.getElementById('setCatMoves').getBoundingClientRect(); return [...document.querySelectorAll('#setCatMoves button, #setCatMoves input, #moveList')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }) && document.getElementById('movePart').scrollWidth <= document.getElementById('movePart').clientWidth; });
   check('...and everything stays inside the card', wide);
   await op.locator('#setCatMoves').screenshot({ path: path.join(OUT, 'moves-after.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
@@ -543,12 +543,33 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatCapital', async()=>{
     check('...nor does Settings', !(await op.isVisible('#capitalNow')) && !(await op.isEnabled('#capitalSaveBtn')));
     await op.fill('#capitalAmount', '95000'); await op.click('#capitalSaveBtn');
-    check('the owner sets the capital and sees what is above it', await until(async()=> /Above capital₦600From Night, .*Counts ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000 · ₦600 above'), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
+    check('the owner sets the capital and sees what is above it', await until(async()=> /Above capital₦600From Night, .*Counts ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^Above capital₦600From Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
     check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
   });
   check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600Above capital₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
-  const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#capitalDesc b')), want]; });
+  const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#settingsCapital strong')), want]; });
   check('what is above the capital is green, on the report and in Settings', green[0] === green[2] && green[1] === green[2], green.join(' / '));
+  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await until(()=> op.isVisible('#settingsCapital')); await wait(400);
+  await op.screenshot({ path: path.join(OUT, 'settings-list-phone.png') });
+  check('nothing in the Settings list is cut off or runs over on a phone', await op.evaluate(()=> [...document.querySelectorAll('.settings-row')].filter(e => e.offsetParent).every(r => r.scrollWidth <= r.clientWidth && r.querySelector('.settings-row-title').getBoundingClientRect().height < 24)));
+  await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(300);
+  await op.screenshot({ path: path.join(OUT, 'settings-list-dark.png') });
+  await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
+  await sp.evaluate(()=> scrollTo(0, 900)); await wait(300);
+  const barAt = p => p.evaluate(()=>{ const b = document.querySelector('.top-bar'), r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { y: scrollY, top: Math.round(r.top), over: b.contains(at), out: document.getElementById('signOutBtn').getBoundingClientRect().top > 0 }; });
+  const pcBar = await barAt(sp); await sp.screenshot({ path: path.join(OUT, 'bar-pc.png') });
+  check('on a computer the Ledger bar stays on top while scrolling, with the page behind it', pcBar.y > 0 && pcBar.top === 0 && pcBar.over && pcBar.out, JSON.stringify(pcBar));
+  // (Moved by hand: Playwright's own hover scrolls the page first.)
+  await sp.evaluate(()=>{ window._sc = []; addEventListener('scroll', ()=> _sc.push([scrollY, document.documentElement.scrollHeight, document.documentElement.className])); });
+  const logo = await sp.evaluate(()=>{ const r = document.getElementById('sideMenuBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await sp.mouse.move(700, 500); await wait(900); await sp.mouse.move(logo[0], logo[1], { steps: 8 }); await wait(700); const withMenu = Object.assign(await barAt(sp), { open: await sp.evaluate(()=> document.documentElement.classList.contains('side-open')), sc: await sp.evaluate(()=> _sc.slice(0, 4)) }); check('...and stays put when the menu opens', withMenu.open && withMenu.top === 0 && withMenu.y === pcBar.y, JSON.stringify(withMenu));
+  if(await sp.isVisible('#sideDrawer')){ await sp.keyboard.press('Escape'); await wait(400); } await sp.evaluate(()=> scrollTo(0, 0));
+  await op.click('#settingsCapital'); check('the figure on top opens Capital', await until(()=> op.isVisible('#takeBtn')));
+  await wait(400); await op.screenshot({ path: path.join(OUT, 'settings-capital-page.png') });
+  await leaveSettings(op); await wait(300);
+  await op.evaluate(()=> scrollTo(0, 700)); await wait(300); const phoneBar = await barAt(op); await op.screenshot({ path: path.join(OUT, 'bar-phone.png') });
+  check('on a phone too', phoneBar.y > 0 && phoneBar.top === 0 && phoneBar.over && phoneBar.out, JSON.stringify(phoneBar));
+  await op.evaluate(()=> scrollTo(0, 0)); await wait(200); await op.screenshot({ path: path.join(OUT, 'bar-phone-top.png') });
   await op.click('.capital-line');
   check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
   await op.fill('#takeAmount', '700'); check('it warns before going below the capital', /takes you ₦100 below your capital/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));

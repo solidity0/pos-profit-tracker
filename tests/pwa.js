@@ -11,6 +11,22 @@ const check = (label, ok, extra='') => { if(!ok) failures++; console.log(`${ok?'
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms=10000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(200); } return false; }
 
+// Settings is a list, and each row opens its own page: like a person would, go to the page that
+// holds something (or back to the list) before using it.
+async function reachSettings(p, realClick, sel){
+  if(typeof sel !== 'string' || /^#settings(Back|Page)/.test(sel)) return;
+  const go = await p.locator(sel).first().evaluate(el => {
+    if(!document.querySelector('#settingsCard.settings-full')) return null;
+    const cat = el.closest('.settings-cat'), inPage = document.getElementById('settingsContent').classList.contains('in-page');
+    if(!cat || cat.style.display === 'none') return null;
+    if(!el.closest('.settings-cat-body')) return inPage ? { back: true } : null;
+    return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
+  }, null, { timeout: 2000 }).catch(()=> null);
+  if(!go) return;
+  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
+}
+
 // Owners reach Tips and Settings through the side menu: like a person would, open it before
 // tapping something inside it, and close it before tapping something on the page.
 function sideAware(p){
@@ -28,6 +44,7 @@ function sideAware(p){
       if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
       if(st && !st.inSide && st.open && !st.full){ if(await p.isVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
+    await reachSettings(p, realClick, sel);
     return realClick(sel, opts);
   };
   // The Filter lives in the side menu: typing into it opens the menu first, and checking
@@ -39,6 +56,7 @@ function sideAware(p){
   p.fill = async (sel, value, opts) => {
     const st = await menuState(sel);
     if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+    await reachSettings(p, realClick, sel);
     return realFill(sel, value, opts);
   };
   p.isVisible = async (sel, opts) => {
@@ -46,6 +64,7 @@ function sideAware(p){
       const st = await menuState(sel);
       if(st && !st.inSide && st.open && !st.full){ if(await realIsVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
+    await reachSettings(p, realClick, sel);
     return realIsVisible(sel, opts);
   };
   return p;

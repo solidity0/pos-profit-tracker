@@ -1374,6 +1374,7 @@
   function showSettingsContent(){
     $('#settingsContent').style.display = 'block';
     checkImportUploaded(); checkLegacyLedger();
+    showSettingsList(); renderCapital();
     $('#settingsToggle').classList.add('open');
     $('#settingsContent').scrollTop = 0;
     openSettingsFull(); // full screen on phones and computers alike
@@ -1389,8 +1390,57 @@
   function closeSettingsFull(fromHistory){
     const card = $('#settingsCard');
     card.classList.remove('settings-full');
-    if(fromHistory !== true && history.state && history.state.ledgerSettings){ try{ history.back(); }catch(e){} }
+    // (A page inside Settings is one more step back.)
+    if(fromHistory !== true && history.state && history.state.ledgerSettings){ try{ history.go(history.state.page ? -2 : -1); }catch(e){} }
   }
+  // Settings is a list; each row opens its own page. The arrow, Esc and the phone's back
+  // button return to the list where it was left, and the X closes Settings from anywhere.
+  let settingsPage = null, settingsListTop = 0;
+  function showSettingsList(){
+    document.querySelectorAll('.settings-cat').forEach(sec =>{ sec.classList.remove('open'); sec.querySelector('.settings-cat-body').hidden = true; });
+    document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
+    $('#settingsContent').classList.remove('in-page');
+    $('#settingsTitle').textContent = 'Settings';
+    $('#settingsPageBack').hidden = true;
+    settingsPage = null;
+    renderSettingsValues();
+  }
+  function openSettingsPage(cat, fromHistory){
+    if(settingsPage === cat) return;
+    const sec = document.getElementById(cat), another = !!settingsPage;
+    if(!another) settingsListTop = $('#settingsContent').scrollTop;
+    showSettingsList();
+    settingsPage = cat;
+    sec.classList.add('open'); sec.querySelector('.settings-cat-body').hidden = false;
+    sec.closest('.settings-group').classList.add('has-open');
+    $('#settingsContent').classList.add('in-page');
+    $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
+    $('#settingsPageBack').hidden = false;
+    $('#settingsContent').scrollTop = 0;
+    if(fromHistory !== true){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat }, ''); }catch(e){} }
+    $('#settingsPageBack').focus({ preventScroll: true });
+  }
+  function closeSettingsPage(fromHistory){
+    if(!settingsPage) return;
+    const row = document.querySelector(`#${settingsPage} .settings-row`);
+    showSettingsList();
+    $('#settingsContent').scrollTop = settingsListTop;
+    row.focus({ preventScroll: true });
+    if(fromHistory !== true && history.state && history.state.page){ try{ history.back(); }catch(e){} }
+  }
+  // What's set now, on the right of each row. (Capital and Deductions write their own.)
+  function renderSettingsValues(){
+    if(role !== 'owner') return;
+    const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
+    const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
+      Terminals: (settings.terminals || []).filter(t => t.name).map(t => t.name).join(', ') || 'None added',
+      Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: 'Download',
+      Admin: 'All businesses' };
+    Object.keys(values).forEach(k =>{ $('#setVal' + k).textContent = values[k]; });
+  }
+  document.querySelectorAll('.settings-cat').forEach(sec => sec.querySelector('.settings-row').addEventListener('click', ()=> openSettingsPage(sec.id)));
+  $('#settingsPageBack').addEventListener('click', ()=> closeSettingsPage());
+  $('#settingsCapital').addEventListener('click', ()=> openSettingsPage('setCatCapital'));
   function hideSettingsPanels(fromHistory){
     $('#settingsContent').style.display = 'none';
     $('#settingsToggle').classList.remove('open');
@@ -1403,10 +1453,13 @@
     else hideSettingsPanels(fromHistory);
   }
   $('#settingsExpandBtn').addEventListener('click', openSettingsFull);
-  window.addEventListener('popstate', ()=>{ if($('#settingsCard').classList.contains('settings-full')) leaveSettingsFull(true); });
+  window.addEventListener('popstate', ()=>{
+    if(!$('#settingsCard').classList.contains('settings-full')) return;
+    const st = history.state;
+    if(!(st && st.ledgerSettings)) return leaveSettingsFull(true);
+    if(st.page) openSettingsPage(st.page, true); else closeSettingsPage(true);
+  });
   // Each settings section (a heading and everything under it) gets its own bordered box.
-  // Settings are grouped into categories that open and close on their own (like Performance
-  // Overview's Filter / Summary / Reports); inside each, every heading gets a bordered box.
   document.querySelectorAll('#settingsContent .settings-cat-body').forEach(function groupSettingsSections(root){
     let box = null;
     Array.from(root.children).forEach(el=>{
@@ -1421,7 +1474,7 @@
     });
   });
   document.addEventListener('keydown', (e)=>{
-    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); leaveSettingsFull(); }
+    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
 
   // ---------- Side menu ----------
@@ -1517,7 +1570,7 @@
     const KEY = LS_PREFIX + 'perfOpen';
     let open = {};
     try{ open = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; }catch(e){}
-    document.querySelectorAll('.perf-section').forEach(sec=>{
+    document.querySelectorAll('.perf-section:not(.settings-cat)').forEach(sec=>{
       const btn = sec.querySelector('.perf-section-toggle');
       const body = sec.querySelector('.perf-section-body');
       const set = (isOpen)=>{ body.hidden = !isOpen; sec.classList.toggle('open', isOpen); btn.setAttribute('aria-expanded', String(isOpen)); };
@@ -4206,12 +4259,12 @@
     $('#loanSaveBtn').disabled = same;
     $('#loanSaveBtn').textContent = same && last ? 'Saved' : 'Save';
   }
-  // What's set now shows under the title, so it can be read with the section closed.
+  // What's set now shows on its row in Settings.
   let loanDescTimer = null;
   function showLoanDesc(){
     const last = (settings.loanRepayments || []).slice(-1)[0];
     $('#loanDesc').classList.remove('ok');
-    $('#loanDesc').textContent = last && last.amount ? `${last.name} · ${fmt(last.amount)} every day · ${PART_NAMES[last.part || 'closing']}` : 'Money that leaves your account every day';
+    $('#loanDesc').textContent = last && last.amount ? `${fmt(last.amount)} daily` : 'None';
   }
   function renderLoanEditor(){
     if(!$('#loanDesc').classList.contains('ok')) showLoanDesc();
@@ -4234,14 +4287,12 @@
     settings.loanRepayments = (settings.loanRepayments || []).filter(l => l.from < from).concat({ from, to, amount, name, part });
     loanDraft = false;
     saveSettings(); renderLoanEditor(); renderCount();
-    // Done: close the section, with what was saved shown under its title.
+    // Done: back to the list, with what was saved on its row.
     cashStatus('#loanStatus', '');
-    $('#loanDesc').textContent = amount ? `${name} saved ✓ ${fmt(amount)} every day from ${dayText(from)}${to ? ` to ${dayText(to)}` : ''}.` : `Saved ✓ Nothing is deducted from ${dayText(from)}.`;
+    $('#loanDesc').textContent = amount ? `Saved ✓ ${fmt(amount)} daily` : 'Saved ✓ None';
     $('#loanDesc').classList.add('ok');
     clearTimeout(loanDescTimer); loanDescTimer = setTimeout(showLoanDesc, 5000);
-    const toggle = $('#setCatLoan .perf-section-toggle');
-    if(!$('#setCatLoanBody').hidden) toggle.click();
-    toggle.scrollIntoView({ block: 'nearest' });
+    closeSettingsPage();
   });
 
   // --- Daily Reports
@@ -4400,8 +4451,7 @@
     root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
     openSide();
     if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
-    if($(`#${cat}Body`).hidden) $(`#${cat} .perf-section-toggle`).click();
-    $('#' + cat).scrollIntoView({ block: 'start' });
+    if(settingsPage !== cat) $(`#${cat} .settings-row`).click();
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   let capitalDraft = false, takeWhenSet = false;
@@ -4412,7 +4462,13 @@
     $('#capitalSaveBtn').disabled = typed === (settings.capital || 0);
     $('#capitalSaveBtn').textContent = settings.capital && typed === settings.capital ? 'Saved' : 'Save';
     const now = shopNow(), above = now && settings.capital ? money2(now.total - settings.capital) : null;
-    $('#capitalDesc').innerHTML = settings.capital ? `${fmt(settings.capital)}${above === null ? '' : ` · <b${above < 0 ? ' class="below"' : ''}>${fmt(Math.abs(above))} ${above < 0 ? 'below' : 'above'}</b>`}` : 'What the shop should hold, and money you take out';
+    $('#capitalDesc').textContent = settings.capital ? fmt(settings.capital) : 'Not set';
+    const top = $('#settingsCapital');
+    top.style.display = above === null ? 'none' : '';
+    if(above !== null){
+      top.classList.toggle('below', above < 0);
+      top.innerHTML = `<span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))}</strong><small>From ${PART_NAMES[now.part]}, ${stampText(now.at)}</small>`;
+    }
     const box = $('#capitalNow');
     box.style.display = above === null ? 'none' : '';
     if(above !== null){
@@ -4940,6 +4996,7 @@
   }
 
   function renderTeamUI(){
+    renderSettingsValues();
     const el = $('#teamInputs');
     if(!el || role !== 'owner') return;
     if(el.querySelector('input:focus')) return; // don't wipe a name being typed

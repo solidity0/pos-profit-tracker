@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=d70ca1c7" />
+<link rel="stylesheet" href="app.css?v=eca9497e" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -529,8 +529,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <div class="card owner-only" id="settingsCard">
     <div class="calc-topbar settings-topbar">
       <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-      <span class="calc-topbar-title">Settings</span>
-      <span></span>
+      <span class="calc-topbar-title" id="settingsTitle" aria-live="polite">Settings</span>
+      <button class="calc-back settings-page-back" id="settingsPageBack" type="button" aria-label="Back to settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <div class="settings-gate">
@@ -538,10 +538,14 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
       <div class="settings-content settings scroll-panel" id="settingsContent" style="display:none;">
 
+      <button class="settings-capital" id="settingsCapital" type="button" style="display:none;"></button>
+      <div class="settings-group">
+      <h2 class="settings-group-title">Your shop</h2>
+      <div class="settings-rows">
       <section class="perf-section settings-cat" id="setCatBusiness">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBusinessBody"><span class="perf-section-title">My business<span class="settings-cat-desc">Business name, phone number, email and username</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg><span class="settings-row-title">My business</span><span class="settings-row-value" id="setValBusiness"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatBusinessBody" hidden>
-        <h3>Business</h3>
+        <h3 class="same-title">Business</h3>
         <div class="field"><label>Business name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
         <div class="hint edit-limit" id="bizNameLimit">Can be changed once every 30 days.</div>
         <div class="field"><label>Your phone number</label><input type="tel" id="ownerPhoneInput" autocomplete="tel" inputmode="tel" placeholder="e.g. 0803 123 4567" /></div>
@@ -565,11 +569,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="hint" style="text-align:center;">Sign in with this or your email. Type it exactly as you save it here, capital and small letters included. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatTeam">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTeamBody"><span class="perf-section-title">Team<span class="settings-cat-desc">Add staff and choose who can sign in</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4"/><path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/></svg><span class="settings-row-title">Team</span><span class="settings-row-value" id="setValTeam"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatTeamBody" hidden>
-        <h3>Team</h3>
+        <h3 class="same-title">Team</h3>
         <div class="hint">Everyone who can sign in to this ledger. Names show next to each transaction. Removing someone blocks them straight away; their past entries keep their name. After removing someone you can delete them permanently, which takes them off this list for good.</div>
         <div id="teamInputs"></div>
         <div class="team-add">
@@ -591,22 +594,25 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         </div>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatTerminals">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTerminalsBody"><span class="perf-section-title">Other terminals<span class="settings-cat-desc">Terminals to include in Daily Reports</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Other terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
-        <h3>Other terminals</h3>
+        <h3 class="same-title">Other terminals</h3>
         <div class="hint">Moniepoint and OPay are always in Daily Reports. Add any other terminal you use, or tap a name to change it. Nothing is saved until you tap ✓. If you have two of the same terminal, add the same name again and it's numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
         <div id="terminalsEditor"></div>
         <div class="status" id="terminalsStatus" role="status"></div>
         <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
        </div>
       </section>
-
+      </div>
+      </div>
+      <div class="settings-group">
+      <h2 class="settings-group-title">Money and reports</h2>
+      <div class="settings-rows">
       <section class="perf-section settings-cat" id="setCatCapital">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatCapitalBody"><span class="perf-section-title">Capital<span class="settings-cat-desc" id="capitalDesc">What the shop should hold, and money you take out</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="9" cy="6" rx="6" ry="3"/><path d="M3 6v5c0 1.7 2.7 3 6 3"/><path d="M15 6v3"/><ellipse cx="15" cy="13" rx="6" ry="3"/><path d="M9 13v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg><span class="settings-row-title">Capital</span><span class="settings-row-value" id="capitalDesc"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatCapitalBody" hidden>
-        <h3>Your capital</h3>
+        <h3 class="same-title">Your capital</h3>
         <div class="capital-now" id="capitalNow" style="display:none;"></div>
         <div class="field"><label for="capitalAmount">Capital (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="capitalAmount" placeholder="e.g. 500,000" /></div>
         <div class="hint centered">What the shop should always hold: cash, terminals and money customers owe you. Your staff don't see it.</div>
@@ -623,11 +629,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div id="takeList"></div>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatLoan">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Deductions<span class="settings-cat-desc" id="loanDesc" role="status">Money that leaves your account every day</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 2.5v5M16 2.5v5M3.5 10h17M9 15h6"/></svg><span class="settings-row-title">Deductions</span><span class="settings-row-value" id="loanDesc" role="status"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatLoanBody" hidden>
-        <h3>Deductions</h3>
+        <h3 class="same-title">Deductions</h3>
         <div class="hint">For money that leaves your account every day, such as a loan repayment or savings. Ledger deducts it from the daily report you choose, so the shop doesn't look short. Your net profit doesn't change. Your team sees the name and amount on the report, but only you can change them.</div>
         <div class="field"><label>Name</label><input type="text" id="loanName" maxlength="40" autocomplete="off" placeholder="e.g. Loan repayment" /></div>
         <div class="field"><label>Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="loanAmount" placeholder="0" /></div>
@@ -649,11 +654,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <button class="pdfbtn" id="loanSaveBtn" type="button" style="margin-top:8px;">Save</button>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatMoves">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatMovesBody"><span class="perf-section-title">Transactions in reports<span class="settings-cat-desc">Choose the report each transaction counts in</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-3.5-3.5"/><path d="M20 16H5l3.5 3.5"/></svg><span class="settings-row-title">Transactions in reports</span><span class="settings-row-value" id="setValMoves"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatMovesBody" hidden>
-        <h3>Transactions in reports</h3>
+        <h3 class="same-title">Transactions in reports</h3>
         <div class="hint">A transaction counts in the first report saved after it's logged. If one was logged late, tick it and move it to the report it belongs to.</div>
         <div class="field"><label>Day</label><input type="date" id="moveDay" /></div>
         <div class="move-list" id="moveList"></div>
@@ -668,9 +672,25 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="status" id="moveStatus" role="status"></div>
        </div>
       </section>
+      </div>
+      </div>
+      <div class="settings-group">
+      <h2 class="settings-group-title">Fees</h2>
+      <div class="settings-rows">
+      <section class="perf-section settings-cat" id="setCatFees">
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4.5A1.5 1.5 0 0 1 6.500 3h11A1.500 1.500 0 0 1 19 4.500V21l-2.300-1.500L14.300 21 12 19.500 9.700 21l-2.400-1.500z"/><path d="M9 8h6M9 12h6"/></svg><span class="settings-row-title">What you charge</span><span class="settings-row-value" id="setValFees"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+       <div class="perf-section-body settings-cat-body" id="setCatFeesBody" hidden>
+        <h3>Service Fee Table <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers)</span></h3>
+        <div class="hint">Set the fee you charge customers at each amount tier. Edit any box. The table also shows as a quick reference in Educational &amp; Safety Tips.</div>
+        <div class="row2" id="serviceFeeInputs"></div>
+        <div class="field"><label>Above ₦20,000 — fee per ₦10,000 (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="serviceFeeAboveInput" /></div>
 
+        <h3>Withdraw+Transfer Service Fees <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers, by amount range)</span></h3>
+        <div class="row2" id="comboFeeInputs"></div>
+       </div>
+      </section>
       <section class="perf-section settings-cat" id="setCatRates">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatRatesBody"><span class="perf-section-title">Provider rates & charges<span class="settings-cat-desc">What Moniepoint and OPay deduct: fees, VAT, stamp duty, bills, betting</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.500L12 4l9 5.500z"/><path d="M5.500 10v7M10 10v7M14 10v7M18.500 10v7M3 20.500h18"/></svg><span class="settings-row-title">What providers charge</span><span class="settings-row-value" id="setValRates"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatRatesBody" hidden>
         <h3 class="mp-heading">Moniepoint rates</h3>
         <div class="row2">
@@ -729,32 +749,22 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         </div>
        </div>
       </section>
-
-      <section class="perf-section settings-cat" id="setCatFees">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatFeesBody"><span class="perf-section-title">What you charge customers<span class="settings-cat-desc">Your service fee tables</span></span><span class="perf-caret">▶</span></button>
-       <div class="perf-section-body settings-cat-body" id="setCatFeesBody" hidden>
-        <h3>Service Fee Table <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers)</span></h3>
-        <div class="hint">Set the fee you charge customers at each amount tier. Edit any box. The table also shows as a quick reference in Educational &amp; Safety Tips.</div>
-        <div class="row2" id="serviceFeeInputs"></div>
-        <div class="field"><label>Above ₦20,000 — fee per ₦10,000 (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="serviceFeeAboveInput" /></div>
-
-        <h3>Withdraw+Transfer Service Fees <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers, by amount range)</span></h3>
-        <div class="row2" id="comboFeeInputs"></div>
-       </div>
-      </section>
-
+      </div>
+      </div>
+      <div class="settings-group">
+      <h2 class="settings-group-title">More</h2>
+      <div class="settings-rows">
       <section class="perf-section settings-cat" id="setCatTips">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatTipsBody"><span class="perf-section-title">Educational & safety tips<span class="settings-cat-desc">Edit the tips your team sees</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.500 2.500v6c0 4.600-3.200 8-7.500 9.500-4.300-1.500-7.500-4.900-7.500-9.500v-6z"/><path d="M9 12l2.200 2.200L15.200 10"/></svg><span class="settings-row-title">Safety tips</span><span class="settings-row-value" id="setValTips"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatTipsBody" hidden>
-        <h3>Educational &amp; Safety Tips</h3>
+        <h3 class="same-title">Educational &amp; Safety Tips</h3>
         <div class="hint">Edit any tip below, remove one, or add a new one. Changes show straight away on the Educational &amp; Safety Tips card.</div>
         <div id="safetyTipsEditor"></div>
         <button class="pdfbtn" id="addTipBtn" type="button" style="margin-top:8px;">+ Add tip</button>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatBackup">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatBackupBody"><span class="perf-section-title">Backup & old records<span class="settings-cat-desc">Download all your records and copy over old ones</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500v11.500M7.500 10.500L12 15l4.500-4.500"/><path d="M4 16v3a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-3"/></svg><span class="settings-row-title">Backup and old records</span><span class="settings-row-value" id="setValBackup"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatBackupBody" hidden>
         <h3>Backup</h3>
         <div class="hint">Downloads every transaction this business has ever logged — everyone's, including deleted ones (marked) — as a spreadsheet that opens in Excel or Google Sheets. Keep a copy somewhere safe, e.g. once a week.</div>
@@ -779,9 +789,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         </div>
        </div>
       </section>
-
       <section class="perf-section settings-cat" id="setCatAdmin" style="display:none;">
-       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatAdminBody"><span class="perf-section-title">Master admin<span class="settings-cat-desc">Approve sign-ups, remove access or suspend a business</span></span><span class="perf-caret">▶</span></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4.500"/><path d="M11.200 11.800L20 3M16.500 6.500L19 9"/></svg><span class="settings-row-title">Master admin</span><span class="settings-row-value" id="setValAdmin"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatAdminBody" hidden>
         <div id="adminSection" style="display:none;">
           <h3>Master admin · all businesses</h3>
@@ -792,6 +801,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         </div>
        </div>
       </section>
+      </div>
+      </div>
 
       </div>
     </div>
@@ -884,6 +895,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=afe88cf8"></script>
+<script src="app.js?v=ece344b7"></script>
 </body>
 </html>

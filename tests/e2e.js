@@ -49,6 +49,22 @@ const leaveSettings = async p =>{
   await until(async()=> !(await p.isVisible('#sideDrawer')));
 };
 
+// Settings is a list, and each row opens its own page: like a person would, go to the page that
+// holds something (or back to the list) before using it.
+async function reachSettings(p, realClick, sel){
+  if(typeof sel !== 'string' || /^#settings(Back|Page)/.test(sel)) return;
+  const go = await p.locator(sel).first().evaluate(el => {
+    if(!document.querySelector('#settingsCard.settings-full')) return null;
+    const cat = el.closest('.settings-cat'), inPage = document.getElementById('settingsContent').classList.contains('in-page');
+    if(!cat || cat.style.display === 'none') return null;
+    if(!el.closest('.settings-cat-body')) return inPage ? { back: true } : null;
+    return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
+  }, null, { timeout: 2000 }).catch(()=> null);
+  if(!go) return;
+  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
+}
+
 // Owners reach Tips and Settings through the side menu: like a person would, open it before
 // tapping something inside it, and close it before tapping something on the page.
 function sideAware(p){
@@ -66,17 +82,21 @@ function sideAware(p){
       if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
       if(st && !st.inSide && st.open && !st.full){ if(await p.isVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
+    await reachSettings(p, realClick, sel);
     return realClick(sel, opts);
   };
   // The Filter lives in the side menu: typing into it opens the menu first, and checking
   // something on the page closes the menu first (on a phone it covers the page).
   const realFill = p.fill.bind(p), realIsVisible = p.isVisible.bind(p);
+  // (Something looked up to be used: only what is on another Settings page is gone to.)
+  for(const find of ['$', '$$']){ const real = p[find].bind(p); p[find] = async sel => { await reachSettings(p, realClick, sel); return real(sel); }; }
   const menuState = sel => p.locator(sel).first().evaluate(el => { const d = document.getElementById('sideDrawer');
     return { inSide: !!el.closest('#sideDrawer'), open: d.classList.contains('open'), menu: document.body.classList.contains('has-side-menu'),
       full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full, #calcCard.calc-full') }; }, null, { timeout: 2000 }).catch(()=> null);
   p.fill = async (sel, value, opts) => {
     const st = await menuState(sel);
     if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+    await reachSettings(p, realClick, sel);
     return realFill(sel, value, opts);
   };
   p.isVisible = async (sel, opts) => {
@@ -84,6 +104,7 @@ function sideAware(p){
       const st = await menuState(sel);
       if(st && !st.inSide && st.open && !st.full){ if(await realIsVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
+    await reachSettings(p, realClick, sel);
     return realIsVisible(sel, opts);
   };
   return p;
@@ -127,7 +148,7 @@ function sideAware(p){
   check('...tapping the Ledger logo opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
   const drawerBox = () => op.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
   check('...and on a phone it fills the screen', await until(async()=>{ const d = await drawerBox(); return d.left === 0 && d.width === d.vw && d.height >= d.vh; }), JSON.stringify(await drawerBox()));
-  const pageBehindHidden = () => op.evaluate(()=> ['.top', '.dashboard-row', '.legal-footer'].every(c => getComputedStyle(document.querySelector('#appWrap > ' + c)).visibility === 'hidden'));
+  const pageBehindHidden = () => op.evaluate(()=> ['.top-bar', '.top-context', '.dashboard-row', '.legal-footer'].every(c => getComputedStyle(document.querySelector('#appWrap ' + c)).visibility === 'hidden'));
   check('...with the page behind it hidden once it has slid in (nothing shows through after an iPhone back swipe)', await until(pageBehindHidden));
   await op.goBack();
   check("...so does the phone's back button", await until(async()=> !(await op.isVisible('#sideDrawer')) && await op.isVisible('#appWrap')));
@@ -719,13 +740,24 @@ function sideAware(p){
     const settingsFull = () => pc.evaluate(()=> document.getElementById('settingsCard').classList.contains('settings-full'));
     await pc.click('#settingsToggle');
     check('on a computer settings open full screen, with an X and no full-screen button', await until(settingsFull) && await pc.isVisible('#settingsBackBtn') && !(await pc.isVisible('#settingsExpandBtn')));
-    await pc.click('#setCatRates .perf-section-toggle');
+    const shows = sel => pc.locator(sel).first().isVisible(), title = () => pc.textContent('#settingsTitle');
+    check('settings is a list in four groups, with every page closed', (await pc.$$eval('.settings-group-title', l => l.map(e => e.textContent).join())) === 'Your shop,Money and reports,Fees,More' && await pc.$$eval('.settings-cat-body', l => l.every(e => !e.offsetParent)));
+    check('...each row showing what is set now', await pc.$$eval('.settings-cat:not([style*="none"]) .settings-row-value', l => l.length >= 10 && l.every(e => e.textContent.trim())), await pc.$$eval('.settings-row-value', l => l.map(e => e.textContent).join(' | ')));
+    await pc.click('#setCatTips .settings-row');
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
-    check('a Settings category closes from its heading', await until(async()=> !(await pc.isVisible('#billFee'))));
-    await pc.click('#setCatRates .perf-section-toggle');
-    check('...and opens again', await until(()=> pc.isVisible('#billFee')));
+    await pc.keyboard.press('Escape'); await until(async()=> (await title()) === 'Settings');
+    await pc.click('#setCatRates .settings-row');
+    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsPageBack') && await shows('#settingsBackBtn'), await title());
     await pc.keyboard.press('Escape');
-    check('...Esc closes settings and leaves the menu open', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await pc.isVisible('#sideDrawer'));
+    check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee')) && !(await shows('#settingsPageBack'))) && await settingsFull());
+    await pc.click('#setCatRates .settings-row'); await wait(300); await pc.goBack();
+    check('...so does the browser\'s back button', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam')) && await settingsFull());
+    await pc.goForward(); check('...and forward opens it again', await until(()=> shows('#billFee')));
+    await pc.locator('#settingsPageBack').click(); check('...and the arrow', await until(()=> shows('#setCatTeam')) && await settingsFull());
+    await wait(300); await pc.keyboard.press('Escape');
+    check('...Esc from the list closes settings and leaves the menu open', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await pc.isVisible('#sideDrawer'));
+    await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn');
+    check('the X closes settings from a page too', await until(async()=> !(await settingsFull())) && await pc.isVisible('#sideDrawer') && await until(()=> pc.evaluate(()=> !!(history.state && history.state.ledgerSide))), await pc.evaluate(()=> JSON.stringify(history.state)));
     await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#settingsBackBtn');
     check('...so does Back', await until(async()=> !(await settingsFull())) && await pc.isVisible('#sideDrawer'));
     // Educational & Safety Tips open full screen too.
@@ -1202,7 +1234,7 @@ function sideAware(p){
     const before = await all();
     if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#sideMenuBtn'); await wait(400);
     if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#settingsToggle'); await wait(400);
-    if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#setCatBusiness .perf-section-toggle');
+    if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#setCatBusiness .settings-row');
     await op.click('#emailChangeBtn');
     const ask = async (email, pw) =>{ await op.fill('#newEmailInput', email); await op.fill('#emailPassword', pw); await op.click('#emailSendBtn'); };
     const says = re => until(async()=> re.test(await op.textContent('#ownerEmailStatus')));
