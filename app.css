@@ -765,12 +765,24 @@
   .count-line.later{ width: 100%; margin: 0; padding: 0 0 8px 12px; border: 0; background: none; font: 500 12px 'Inter', sans-serif; color: var(--muted-strong); text-align: left; }
   .count-line.later span{ position: relative; }
   .count-line.later span::before{ content: ''; position: absolute; left: -12px; top: -3px; width: 7px; height: 11px; border-left: 1.5px solid var(--line-soft); border-bottom: 1.5px solid var(--line-soft); border-bottom-left-radius: 4px; }
-  .count-line.later strong{ font-weight: 600; color: var(--muted-strong); }
+  .count-line.later strong{ font-size: 13px; font-weight: 700; color: var(--muted-strong); }
   button.count-line.later{ cursor: pointer; }
   button.count-line.later span, button.count-line.later strong{ color: var(--theme-soft); }
   button.count-line.capital-line{ padding-top: 2px; }
   button.count-line.capital-line span, button.count-line.capital-line strong{ color: var(--profit); }
   button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
+  button.count-line.capital-line span{ font-size: 13px; }
+  .money i, .money b, .money em{ font: inherit; }
+  .money{ position: relative; }
+  .money em{ position: absolute; right: 100%; margin-right: 1px; }
+  /* One column for the amounts: every naira sign on the same line, and every last figure too. */
+  @supports (grid-template-columns: subgrid){
+    .count-box{ display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+    .count-box > *{ grid-column: 1 / -1; min-width: 0; }
+    .count-box > .count-line:has(> .money){ display: grid; grid-template-columns: subgrid; }
+    .count-box .money{ display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 2px; }
+    .count-box .money small{ flex: 0 0 100%; }
+  }
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
   /* Settings: changing the owner's email. */
   .email-change .hint{ margin-top: 12px; }

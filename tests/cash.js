@@ -487,7 +487,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await report('afternoon', { 'cash:0': 1400 });
   check('counted before anything is logged, the Afternoon looks over', await until(async()=> (await verdict(op)) === 'Over by +₦400'), await result(op));
   for(let i = 0; i < 4; i++) await sale(sp);
-  check('logging asks nothing, and the report says what came after it', await until(async()=> /Profit since Morning₦04 logged later, not included₦800 ›/.test(await result(op))) && (await verdict(op)) === 'Over by +₦400', await result(op));
+  check('logging asks nothing, and the report says what came after it', await until(async()=> /Profit since Morning₦04 logged later, not included ›₦800/.test(await result(op))) && (await verdict(op)) === 'Over by +₦400', await result(op));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-note.png') });
   await op.click('#lateMoveBtn');
   check('its button opens the right place in Settings', await until(()=> op.isVisible('#moveList')) && await until(async()=> /Not in a report yet4 · ₦800Withdrawal ₦20,000Helper · \d{1,2}:\d{2} [ap]m₦200[\s\S]*Morning\d+ · /.test(await text(op, '#moveList'))), await text(op, '#moveList'));
@@ -511,7 +511,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
   await op.setViewportSize(pc); await wait(500); await op.screenshot({ path: path.join(OUT, 'moves-pc.png') }); await op.setViewportSize({ width: 390, height: 844 }); await wait(500);
   await leaveSettings(op);
-  check('the Afternoon picks them up', await until(async()=> /^Balanced/.test(await verdict(op)) && /Profit since Morning₦400/.test(await result(op)) && /Includes 2 logged later₦4002 logged later, not included₦400 ›/.test(await result(op))), await result(op));
+  check('the Afternoon picks them up', await until(async()=> /^Balanced/.test(await verdict(op)) && /Profit since Morning₦400/.test(await result(op)) && /Includes 2 logged later₦4002 logged later, not included ›₦400/.test(await result(op))), await result(op));
   check('...in the heading and Past reports too', await until(async()=> /Afternoon: Balanced/.test(await text(op, '#countSub')) && /Afternoon[\s\S]*?₦95,200Balanced/.test(await history())), await text(op, '#countSub'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-after.png') });
   await sp.click('#countPart button[data-val="afternoon"]');
@@ -557,7 +557,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('the owner sets the capital and sees what is above it', await until(async()=> /In profitTotal so far₦600Last counted Night, .*Includes ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000' && /^In profitTotal so far₦600Last counted Night, /.test(await text(op, '#settingsCapital'))), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
     check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
   });
-  check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600In profit₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
+  check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600In profit ›₦600/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
   const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#settingsCapital strong')), want]; });
   check('what is above the capital is green, on the report and in Settings', green[0] === green[2] && green[1] === green[2], green.join(' / '));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await until(()=> op.isVisible('#settingsCapital')); await wait(400);
@@ -609,11 +609,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
   await leaveSettings(op);
-  check('a report from before the money was added keeps its own profit', /Night total₦95,600In profit₦600 ›/.test(await result(op)), await result(op));
+  check('a report from before the money was added keeps its own profit', /Night total₦95,600In profit ›₦600/.test(await result(op)), await result(op));
   check('the report it was taken after does not change', /^Short by ₦200/.test(await verdict(op)) && !/Taken out/.test(await result(op)), await result(op));
   await sp.click('#countPart button[data-val="closing"]'); await until(()=> sp.isVisible('#handoverBtn')); await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 2400 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('the next one expects what was taken out less, and what was added more, for staff too', await until(async()=> /Matches the handover[\s\S]*Taken out by the owner−₦400Added by the owner\+₦1,000Should have₦96,200/.test(await result(sp)) && !/Rent/.test(await result(sp))), await result(sp));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'capital-report.png') });
+  const columns = await op.evaluate(()=> [...document.querySelectorAll('#countResult .count-box')].map(box =>{ const at = (q, side) => [...new Set([...box.querySelectorAll('.money ' + q)].map(e => Math.round(e.getBoundingClientRect()[side])))]; return [at('i', 'left').length, at('b', 'right').length, box.querySelectorAll('.money').length]; }));
+  check('in a report the naira signs line up, and so do the figures', columns.length > 1 && columns.every(c => c[0] === 1 && c[1] === 1 && c[2] > 1), JSON.stringify(columns));
   await inSettings('setCatCapital', async()=>{ await twice(op, '#takeList button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('#takeList .took-item'))) && /₦200Last counted Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
   check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   await inSettings('setCatCapital', async()=>{ await twice(op, '#addList button'); check('added money entered by mistake can be removed too, and the capital goes back', await until(async()=> !(await text(op, '#addList')) && (await text(op, '#capitalDesc')) === '₦95,000'), await text(op, '#capitalDesc')); });

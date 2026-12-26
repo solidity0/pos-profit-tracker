@@ -6,6 +6,9 @@
   // call, which adds up fast when rendering thousands of log rows on a phone.
   const nairaNumberFormat = new Intl.NumberFormat('en-NG', {maximumFractionDigits: 2});
   const fmt = (n) => '₦' + nairaNumberFormat.format(Math.round(n * 100) / 100);
+  // In a column of amounts: the ₦ signs line up on the left and the figures on the right, with
+  // any + or − just outside. `value` is what fmt gives, and may have a small note after it.
+  const inColumn = value => { const m = /^([−+]?)₦([\d,.]+)([^]*)$/.exec(value); return m ? `<strong class="money">${m[1] ? `<em>${m[1]}</em>` : ''}<i>₦</i><b>${m[2]}</b>${m[3]}</strong>` : `<strong>${value}</strong>`; };
   const fmtPdf = (n) => 'NGN ' + nairaNumberFormat.format(Math.round(n * 100) / 100);
   const numVal = (sel) => { const v = ($(sel).value || '').replace(/,/g,''); return parseFloat(v) || 0; };
 
@@ -4589,8 +4592,8 @@
     const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
     // Already sorted by the owner, and the rest count in a later saved report: nothing left to ask.
     const settled = into.length && next;
-    return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span><strong>${profitOf(into)}</strong></div>` : '')
-      + (late.length && !settled && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included</span><strong>${profitOf(late)} ›</strong></button>` : '');
+    return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span>${inColumn(profitOf(into))}</div>` : '')
+      + (late.length && !settled && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included ›</span>${inColumn(profitOf(late))}</button>` : '');
   }
   function openReportMoves(day){
     $('#moveDay').value = day; moveTicked.clear(); cashStatus('#moveStatus', '');
@@ -4617,7 +4620,7 @@
   const capitalLine = (total, x) =>{
     if(role !== 'owner' || !settings.capital) return '';
     const above = money2(total + putInBetween(profitTakenAt(x), Infinity) - settings.capital);
-    return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)}</span><strong>${fmt(Math.abs(above))} ›</strong></button>`;
+    return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)} ›</span>${inColumn(fmt(Math.abs(above)))}</button>`;
   };
   function openSettingsAt(cat){
     // Straight to the section, without the menu sliding in first.
@@ -5027,7 +5030,7 @@
     const day = countDay(), c = counts[day] || {}, saved = c[countPart];
     if(!saved || countEditing){ root.innerHTML = ''; return; }
     const cashLine = c => `<div class="owed-meta">${cashPartsOf(c).map(fmt).join(' + ')}</div>`;
-    const line = (label, value, cls) => `<div class="count-line${cls ? ' ' + cls : ''}"><span>${escapeHtml(label)}</span><strong>${value}</strong></div>`;
+    const line = (label, value, cls) => `<div class="count-line${cls ? ' ' + cls : ''}"><span>${escapeHtml(label)}</span>${inColumn(value)}</div>`;
     const small = d => d ? `<small>${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</small>` : '';
     const loanLine = l => l && l.amount ? line(l.name, '−' + fmt(l.amount), 'minus') : '';
     const tookLine = n => n ? line('Taken out by the owner', '−' + fmt(n), 'minus') : '';
