@@ -4194,7 +4194,10 @@
     if(root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // don't take a name away while it's typed
     const saved = (Array.isArray(settings.terminals) ? settings.terminals : []).filter(t => t.name);
     const list = saved.concat(Object.keys(terminalDrafts).filter(id => !saved.some(t => t.id === id)).map(id => ({ id, name: '' })));
-    root.innerHTML = list.map(t => `<div class="terminal-row${t.id in terminalDrafts ? ' unsaved' : ''}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.id in terminalDrafts ? terminalDrafts[t.id] : t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
+    const html = list.map(t => `<div class="terminal-row${t.id in terminalDrafts ? ' unsaved' : ''}" data-id="${escapeHtml(t.id)}"><div class="field"><input type="text" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Terminal name" placeholder="e.g. Kuda" value="${escapeHtml(t.id in terminalDrafts ? terminalDrafts[t.id] : t.name)}" /></div><button type="button" class="terminal-save" aria-label="Save ${escapeHtml(t.name || 'terminal')}" title="Save">✓</button><button type="button" class="terminal-remove" aria-label="Remove ${escapeHtml(t.name || 'terminal')}" title="Remove">✕</button></div>`).join('');
+    // Drawn again only when something changed, so a save coming back doesn't cancel "Remove?" on another one.
+    if(root._html === html && Array.from(root.querySelectorAll('input')).every(i => i.value === i.defaultValue)) return;
+    root._html = html; root.innerHTML = html;
     root.querySelectorAll('.terminal-row').forEach(el =>{
       const id = el.dataset.id, input = el.querySelector('input');
       const savedName = () => ((settings.terminals || []).find(x => x.id === id) || {}).name || '';
@@ -4683,9 +4686,7 @@
     const prev = lastReportBefore(day), before = partBefore(c, countPart), after = partAfter(c, countPart), name = PART_NAMES[countPart];
     const handed = countPart === 'opening' && !saved ? handedFrom(day) : null;
     renderHandover(day, c);
-    const taken = isHandover(countPart) ? noLoan : loanIn(day, countPart, saved ? comparedWith(c, countPart) : before);
-    const ownerTook = before ? tookBetween(profitTakenAt(c[before]), saved ? profitTakenAt(saved) : Infinity) : 0;
-    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before, taken, ownerTook]);
+    const key = JSON.stringify([bizId, day, countPart, showForm, terminals, countPart === 'opening' && prev ? prev.day : '', before]);
     if(key !== countFormKey){
       const kept = {};
       const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
@@ -4699,15 +4700,13 @@
       cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : 0, boxesFor || CASH_BOXES_START);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
-      if(saved){ start.added = saved.added || ''; start.takenOut = saved.takenOut || ''; }
       const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
       const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
       // Each kind of money in its own group, with what it comes to so far.
-      const group = (title, inside, sumId) => `<div class="count-group" role="group" aria-label="${title}"><div class="count-group-head"><span>${title}</span>${sumId ? `<strong id="${sumId}">₦0</strong>` : '<small>Optional</small>'}</div>${inside}</div>`;
+      const group = (title, inside, sumId) => `<div class="count-group" role="group" aria-label="${title}"><div class="count-group-head"><span>${title}</span><strong id="${sumId}">₦0</strong></div>${inside}</div>`;
       $('#countFields').innerHTML = group('Terminals', `<div class="row2">${terminals.map(t => box('t:' + t.id, t.name)).join('')}</div>`, 'countTerminalsSum')
         + group('Cash at hand', `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
-        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`, 'countCashSum')
-        + (before && !isHandover(countPart) ? group('Your own money', `<div class="hint">Only if you added your own money since ${PART_NAMES[before]}, or took some out (rent, fuel, personal use).${taken.amount ? ` ${escapeHtml(taken.name)} (${fmt(taken.amount)}) is already deducted, so don't include it here.` : ''}${ownerTook ? ` The ${fmt(ownerTook)} the owner took out is already deducted too.` : ''}</div><div class="row2">${box('added', 'Added')}${box('takenOut', 'Taken out')}</div>`) : '');
+        <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`, 'countCashSum');
       const addCash = $('#addCashBoxBtn');
       const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
       // The ✕ is hidden while only one box is left.
@@ -4936,7 +4935,7 @@
     Object.assign(data, base);
     // A Morning's pending is worked out from what it stands on, until a later report settles it.
     if(part !== 'opening') data.pending = reportPending(day, part, base);
-    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: countVal('added'), takenOut: countVal('takenOut') });
+    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
     const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
     if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
     else if(c[part] && c[part].from) data.from = c[part].from;

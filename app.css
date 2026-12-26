@@ -669,14 +669,12 @@
   .cash-box .field{ margin-bottom: 0; }
   .cash-box-x{ position: absolute; right: 1px; bottom: 1px; width: 32px; height: 42px; padding: 0; border: none; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
   .cash-box-x:hover{ color: var(--loss); }
-  /* Daily report: Terminals, Cash at hand and Your own money, each in a box with its own total. */
+  /* Daily report: Terminals and Cash at hand, each in a box with its own total. */
   .count-group{ margin-bottom: 12px; padding: 0 12px 14px; border: 1px solid var(--line-soft); border-radius: 16px; }
   .count-group-head{ display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 -12px 14px; padding: 12px; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-weight: 600; color: var(--text); }
   .count-group-head strong{ font-weight: 700; font-variant-numeric: tabular-nums; }
-  .count-group-head small{ font-size: 12px; font-weight: 500; color: var(--muted); }
   .count-group .field{ margin-bottom: 0; }
   .count-group .row2{ row-gap: 14px; margin-bottom: 0; }
-  .count-group .hint{ margin-top: 0; }
   #countFields .add-transfer{ margin: 14px 0 0; }
   #cashBoxes.only-one .cash-box-x{ display: none; }
   .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }

@@ -29,6 +29,12 @@ function adminWrite(path, fields){
   return fetch(`${DB}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
 }
 
+// Change one field and leave the rest of the document as it is, e.g. adminPatch(path, 'closing.takenOut', { integerValue: '1000' }).
+function adminPatch(path, field, value){
+  const fields = field.split('.').reduceRight((v, k, i) => i ? { mapValue: { fields: { [k]: v } } } : { [k]: v }, value);
+  return fetch(`${DB}/v1/projects/${PROJECT}/databases/(default)/documents/${path}?updateMask.fieldPaths=${field}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
+}
+
 // Open the "confirm your email" link the emulator would have emailed to this address.
 async function verifyEmail(email){
   const { oobCodes = [] } = await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/oobCodes`)).json();
@@ -44,4 +50,4 @@ const TEST_ACCOUNTS = [
   { uid: 'strangerUid000000000000000001', email: 'stranger@test.com' } // a login with no business
 ];
 
-module.exports = { PROJECT, AUTH, DB, WEB, DB_PORT, usePorts, ADMIN, reset, adminWrite, verifyEmail, TEST_ACCOUNTS };
+module.exports = { PROJECT, AUTH, DB, WEB, DB_PORT, usePorts, ADMIN, reset, adminWrite, adminPatch, verifyEmail, TEST_ACCOUNTS };

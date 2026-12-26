@@ -250,8 +250,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- the owner corrects it ----------
   await op.click('#countPart button[data-val="closing"]');
   check('the owner sees the same result', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦1,000'));
-  await op.click('#countEditBtn'); await fillCount(op, { takenOut: 1000 }); await twice(op, '#countSaveBtn');
-  check('money taken out is allowed for: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
+  await op.click('#countEditBtn'); check('a report has two groups only: money added or taken out is in Settings', (await op.$$eval('.count-group-head span', e => e.map(x => x.textContent).join())) === 'Terminals,Cash at hand' && !(await op.$('#countFields input[data-key="takenOut"]')));
+  await op.click('#countPart button[data-val="closing"]');
+  await emu.adminPatch(`businesses/${OWNER}/counts/${ymd(0)}`, 'closing.takenOut', n(1000)); // as an older report has it
+  await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))); await op.click('#countEditBtn'); await twice(op, '#countSaveBtn'); await wait(600);
+  check('money taken out on an older report still counts, and stays when it is edited: balanced', await until(async()=> /Balanced/.test(await text(op, '.count-verdict'))), await text(op, '#countResult'));
   check('the heading and Past counts say so', /Night: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
@@ -284,7 +287,6 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...only once something is changed', changed && !(await canSave()));
   await op.fill('#loanName', 'Loan'); check('...such as the name', await canSave()); await op.fill('#loanName', 'Loan repayment');
   await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
-  await sp.click('#countEditBtn'); check('...and staff are told not to add it themselves', /Loan repayment \(₦500\) is already deducted/.test(await text(sp, '#countFields')), await text(sp, '#countFields'));
   await sp.click('#countPart button[data-val="closing"]');
   await loan('500', ymd(0), 'Ajo <b>');
   check('the owner can call it anything', await until(async()=> /Ajo <b>−₦500/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
