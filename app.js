@@ -897,6 +897,20 @@
     const names = PROVIDERS.filter(p => inUse(p) || list.some(t => t.provider === p)).map(providerDisplay);
     return names.length > 2 ? many : names.join(between);
   };
+  // In Settings the ones in use come first. A row that changes place slides there, with what was
+  // said under it.
+  function sortTerminalsInUse(){
+    const list = $('#usesList'), rows = [...list.querySelectorAll('.uses-row')], rowOf = p => $('#use' + p).closest('.uses-row');
+    const order = PROVIDERS.filter(inUse).concat(PROVIDERS.filter(p => !inUse(p))).map(rowOf);
+    if(rows.every((r, i) => r === order[i])) return;
+    const note = $('#usesStatus'), noted = list.contains(note) ? note.previousElementSibling : null;
+    const from = new Map(rows.map(r => [r, r.offsetTop])), focused = list.contains(document.activeElement) ? document.activeElement : null;
+    list.append(...order);
+    if(noted) noted.after(note);
+    if(focused) focused.focus({ preventScroll: true });
+    if(!list.offsetHeight || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    order.forEach(r =>{ const by = from.get(r) - r.offsetTop; if(by) r.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.22,.8,.3,1)' }); });
+  }
   // A terminal the shop doesn't use goes from logging, the filter, Daily Reports and the fees, for everyone.
   function applyTerminalsInUse(){
     const n = settings.providers.length, one = n === 1;
@@ -908,6 +922,7 @@
       b.innerHTML = `<span>Withdrawal ${r.pct || 0}%, ${fmt(r.flat || 0)} above ${fmt(r.threshold || 0)}<br>Transfer ${fmt(r.transfer || 0)}</span><strong>Edit ›</strong>`;
       const sec = $(`[data-rates="${p}"]`); if(sec) sec.style.display = inUse(p) ? '' : 'none';
     });
+    sortTerminalsInUse();
     $('#providerSeg').style.display = one ? 'none' : '';
     $('#providerSeg').style.gridTemplateColumns = `repeat(${n === 2 || n === 4 ? 2 : 3}, minmax(0, 1fr))`;
     $('#providerFilter').closest('.filter-group').style.display = one ? 'none' : '';
@@ -4292,6 +4307,10 @@
     else if(on && (settings.terminals || []).some(t => t.name && t.name.toLowerCase().replace(/\s+/g, '') === name.toLowerCase()))
       cashStatus('#usesStatus', `${name} is on. It's also under Other terminals: remove it there if it's the same one, or it's counted twice.`, 'error');
     else cashStatus('#usesStatus', on ? `${name} is on ✓ Check what it takes, and tap Edit if yours differs.` : `${name} is off ✓`, 'deepgreen');
+    // It may have moved off the screen: the page follows it.
+    const page = $('#settingsContent').getBoundingClientRect(), top = $(sel).closest('.uses-row').getBoundingClientRect().top, end = $('#usesStatus').getBoundingClientRect().bottom;
+    const by = top < page.top ? top - page.top - 8 : end > page.bottom ? end - page.bottom + 8 : 0;
+    if(by) $('#settingsContent').scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }));
 
   // --- Other terminals (Settings)

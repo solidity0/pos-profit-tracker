@@ -642,6 +642,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('its switch is in its own colour', await until(()=> op.$eval('#useOpay', e => getComputedStyle(e).backgroundColor === 'rgb(23, 196, 160)')));
     await op.locator('#usePalmPay').click();
     check('another company can be switched on, with what it takes', await until(async()=> /^PalmPay is on/.test(await text(op, '#usesStatus'))) && /Withdrawal 0\.5%, ₦100 above ₦20,000Transfer ₦20/.test(await text(op, '.uses-charges[data-p="PalmPay"]')), await text(op, '.uses-charges[data-p="PalmPay"]'));
+    const listed = () => op.$$eval('#usesList .uses-row label', e => e.map(x => x.textContent.trim().replace(/^[A-Z](?=[A-Z])/, '')).join());
+    await op.locator('#useKolomoni').click(); await until(async()=> /^Kolomoni is on/.test(await text(op, '#usesStatus')));
+    check('the ones in use come first, a new one right under them', /^Moniepoint,OPay,PalmPay,Kolomoni,Nomba,FirstMonie,/.test(await listed()), await listed());
+    check('...with what was said about it still under it, on the screen', await until(()=> op.evaluate(()=>{ const n = document.getElementById('usesStatus'), r = n.getBoundingClientRect(); return n.previousElementSibling.contains(document.getElementById('useKolomoni')) && r.bottom <= innerHeight && document.getElementById('useKolomoni').getBoundingClientRect().top > 0; })));
+    await op.locator('#useKolomoni').click(); await until(async()=> /^Kolomoni is off/.test(await text(op, '#usesStatus')));
+    check('...and one switched off goes back among the rest', /^Moniepoint,OPay,PalmPay,Nomba,FirstMonie,Baxi,Kolomoni,/.test(await listed()), await listed());
     await op.click('.uses-charges[data-p="PalmPay"]');
     check('...Edit goes straight to its charges', await until(()=> op.isVisible('#palmpay_transfer')) && await op.evaluate(()=>{ const y = document.querySelector('[data-rates="PalmPay"]').getBoundingClientRect().top; return y > 0 && y < 300; }));
     await op.fill('#palmpay_transfer', '15'); await op.press('#palmpay_transfer', 'Tab'); });
