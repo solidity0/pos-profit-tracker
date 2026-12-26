@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=55bac505" />
+<link rel="stylesheet" href="app.css?v=62548c8c" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -705,7 +705,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <section class="perf-section settings-cat" id="setCatRates">
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.500L12 4l9 5.500z"/><path d="M5.500 10v7M10 10v7M14 10v7M18.500 10v7M3 20.500h18"/></svg><span class="settings-row-title">What providers charge</span><span class="settings-row-value" id="setValRates"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatRatesBody" hidden>
-        <h3 class="mp-heading">Moniepoint rates</h3>
+        <h3 class="mp-heading" data-term="Moniepoint">Moniepoint</h3>
         <div class="row2">
           <div class="field"><label>Withdrawal % (up to threshold)</label><input type="number" id="mp_pct" step="0.01" /></div>
           <div class="field"><label>Flat fee above threshold (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="mp_flat" /></div>
@@ -903,6 +903,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=1c127e40"></script>
+<script src="app.js?v=4acb2760"></script>
 </body>
 </html>
