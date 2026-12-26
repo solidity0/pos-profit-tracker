@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=eca9497e" />
+<link rel="stylesheet" href="app.css?v=46093855" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -464,11 +464,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <span class="calc-topbar-title">Educational &amp; Safety Tips</span>
       <span></span>
     </div>
-    <button class="log-toggle" id="safetyToggle">
-      <span class="log-caret" id="safetyCaret" data-heading-caret>▶︎</span>
-      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8.5v4M12 15.5h.01"/></svg>
-      <span>Educational &amp; Safety Tips</span>
-    </button>
+    <button class="log-toggle menu-row" id="safetyToggle">
+          <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8.5v4M12 15.5h.01"/></svg>
+          <span class="settings-row-title">Educational &amp; Safety Tips</span><span class="settings-row-value" id="menuValTips"></span>
+          <span class="menu-caret" id="safetyCaret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+        </button>
     <div id="safetyContent" class="scroll-panel" style="display:none; margin-top:14px;">
       <ul id="safetyTipsList" style="margin:0; padding-left:18px; color:var(--muted); font-size:12.5px; line-height:1.9;"></ul>
       <div class="fee-table-wrap" style="margin-top:14px;">
@@ -534,7 +534,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <div class="settings-gate">
-      <button class="settings-toggle" id="settingsToggle"><span id="settingsCaret" data-heading-caret>▶︎</span> <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> <span>Settings &amp; rate table</span></button>
+      <button class="settings-toggle menu-row" id="settingsToggle"><svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="settings-row-title">Settings</span><span class="settings-row-value" id="menuValSettings"></span><span class="menu-caret" id="settingsCaret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></button>
 
       <div class="settings-content settings scroll-panel" id="settingsContent" style="display:none;">
 
@@ -545,28 +545,29 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <section class="perf-section settings-cat" id="setCatBusiness">
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg><span class="settings-row-title">My business</span><span class="settings-row-value" id="setValBusiness"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatBusinessBody" hidden>
-        <h3 class="same-title">Business</h3>
-        <div class="field"><label>Business name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
+        <h3>Business</h3>
+        <div class="field"><label for="bizNameInput">Name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
         <div class="hint edit-limit" id="bizNameLimit">Can be changed once every 30 days.</div>
-        <div class="field"><label>Your phone number</label><input type="tel" id="ownerPhoneInput" autocomplete="tel" inputmode="tel" placeholder="e.g. 0803 123 4567" /></div>
-        <button class="pdfbtn" id="ownerPhoneBtn" type="button" style="margin-top:0;">Save phone number</button>
-        <div class="status" id="ownerPhoneStatus"></div>
+        <div class="field"><label for="ownerPhoneInput">Phone number</label><input type="tel" id="ownerPhoneInput" autocomplete="tel" inputmode="tel" placeholder="e.g. 0803 123 4567" /></div>
         <div class="hint edit-limit" id="ownerPhoneLimit">Can be changed once every 3 months.</div>
-        <div class="field"><label>Your email</label><input type="email" id="ownerEmailShown" disabled /></div>
-        <button class="pdfbtn" id="emailChangeBtn" type="button" style="margin-top:0;">Change email</button>
+        <button class="pdfbtn main-btn" id="ownerPhoneBtn" type="button" hidden>Save phone number</button>
+        <div class="status" id="ownerPhoneStatus" role="status"></div>
+        <h3>How you sign in</h3>
+        <div class="field"><label for="ownerEmailShown">Email</label><input type="email" id="ownerEmailShown" disabled /></div>
+        <div class="hint edit-limit" id="ownerEmailLimit">Can be changed once a year.</div>
+        <button class="pdfbtn" id="emailChangeBtn" type="button">Change email</button>
         <form class="email-change" id="emailChangeForm" style="display:none;">
           <div class="field"><label for="newEmailInput">New email</label><input type="email" id="newEmailInput" autocomplete="off" inputmode="email" autocapitalize="none" placeholder="e.g. ada@gmail.com" /></div>
-          <div class="field"><label for="emailPassword">Your password</label><input type="password" id="emailPassword" autocomplete="current-password" /></div>
+          <div class="field"><label for="emailPassword">Your password</label><input type="password" id="emailPassword" autocomplete="current-password" placeholder="Ledger password" /></div>
           <div class="hint centered">We'll send a link to the new email. Nothing changes until you open it. Your transactions, reports, staff and password stay the same.</div>
-          <div class="email-change-actions"><button class="pdfbtn" id="emailCancelBtn" type="button">Cancel</button><button class="pdfbtn" id="emailSendBtn" type="submit">Send link</button></div>
+          <div class="email-change-actions"><button class="pdfbtn" id="emailCancelBtn" type="button">Cancel</button><button class="pdfbtn main-btn" id="emailSendBtn" type="submit">Send link</button></div>
         </form>
         <div class="status" id="ownerEmailStatus" role="status"></div>
         <div class="email-waiting" id="emailWaiting" style="display:none;"></div>
-        <div class="hint edit-limit" id="ownerEmailLimit">Can be changed once a year.</div>
-        <div class="field"><label>Your username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
-        <button class="pdfbtn" id="ownerUsernameBtn" type="button" style="margin-top:0;">Save username</button>
-        <div class="status" id="ownerUsernameStatus"></div>
-        <div class="hint" style="text-align:center;">Sign in with this or your email. Type it exactly as you save it here, capital and small letters included. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
+        <div class="field"><label for="ownerUsernameInput">Username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
+        <div class="hint">Sign in with this or your email. Type it exactly as you save it here, capital and small letters included. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
+        <button class="pdfbtn main-btn" id="ownerUsernameBtn" type="button" hidden>Save username</button>
+        <div class="status" id="ownerUsernameStatus" role="status"></div>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatTeam">
@@ -575,23 +576,21 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <h3 class="same-title">Team</h3>
         <div class="hint">Everyone who can sign in to this ledger. Names show next to each transaction. Removing someone blocks them straight away; their past entries keep their name. After removing someone you can delete them permanently, which takes them off this list for good.</div>
         <div id="teamInputs"></div>
-        <div class="team-add">
-          <div class="team-add-title">Add staff</div>
+        <h3>Add staff</h3>
           <div class="field"><label>Name</label><input type="text" id="newStaffName" autocomplete="off" placeholder="e.g. Ada Obi" /></div>
           <div class="field"><label>Username</label><input type="text" id="newStaffUsername" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. ada" /></div>
           <div class="field"><label>Email</label><input type="email" id="newStaffEmail" autocomplete="off" inputmode="email" autocapitalize="none" placeholder="e.g. ada@gmail.com" /></div>
-          <div class="field"><label>Password (6+ characters)</label><input type="text" id="newStaffPassword" autocomplete="off" placeholder="Tell them this password" /></div>
-          <div class="hint" style="text-align:center; margin:-4px 0 10px;">They can sign in with the username or the email. Password reset links go to the email. Usernames are 3–30 letters, numbers, dots, dashes or underscores, and can't already be used on Ledger.</div>
-          <button class="addbtn" id="addStaffBtn" type="button">Add staff</button>
+          <div class="field"><label>Password</label><input type="text" id="newStaffPassword" autocomplete="off" placeholder="6+ characters" /></div>
+          <div class="hint">Tell them the password yourself. They can sign in with the username or the email. Password reset links go to the email. Usernames are 3–30 letters, numbers, dots, dashes or underscores, and can't already be used on Ledger.</div>
+          <button class="pdfbtn main-btn" id="addStaffBtn" type="button">Add staff</button>
           <div class="status" id="addStaffStatus"></div>
           <button class="pdfbtn" id="addStaffResetBtn" type="button" style="display:none; margin-top:6px;">Send them a password reset email</button>
           <details style="margin-top:8px;">
-            <summary class="hint" style="cursor:pointer; text-align:center;">Do they already have a login?</summary>
+            <summary class="hint" style="cursor:pointer;">Do they already have a login?</summary>
             <div class="hint">Find their <strong>User UID</strong> in Firebase → Authentication → Users, and paste it here with their name above.</div>
             <div class="field" style="margin-top:8px;"><label>User UID</label><input type="text" id="newStaffUid" autocomplete="off" placeholder="e.g. LDtRV9smFf…" /></div>
             <button class="pdfbtn" id="addStaffByUidBtn" type="button" style="margin-top:0;">Add by UID</button>
           </details>
-        </div>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatTerminals">
@@ -617,7 +616,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="field"><label for="capitalAmount">Capital (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="capitalAmount" placeholder="e.g. 500,000" /></div>
         <div class="hint centered">What the shop should always hold: cash, terminals and money customers owe you. Your staff don't see it.</div>
         <div class="status" id="capitalStatus" role="status"></div>
-        <button class="pdfbtn" id="capitalSaveBtn" type="button" style="margin-top:8px;">Save</button>
+        <button class="pdfbtn main-btn" id="capitalSaveBtn" type="button">Save</button>
         <h3>Take money out</h3>
         <div class="field"><label for="takeAmount">Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="takeAmount" placeholder="0" /></div>
         <div class="hint centered" id="takeLeaves" aria-live="polite"></div>
@@ -625,7 +624,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="field"><label for="takeWhen">When</label><input type="datetime-local" id="takeWhen" /></div>
         <div class="hint centered">The next report expects this much less, so the shop doesn't look short. Your team sees the amount, not what it's for.</div>
         <div class="status" id="takeStatus" role="status"></div>
-        <button class="pdfbtn" id="takeBtn" type="button" style="margin-top:8px;">Take out</button>
+        <button class="pdfbtn main-btn" id="takeBtn" type="button">Take out</button>
         <div id="takeList"></div>
        </div>
       </section>
@@ -651,7 +650,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         </div>
         <div class="hint centered">Leave the end date empty to keep it going. If the amount changes later, set the start date to the first day of the new amount. Earlier days stay as they were.</div>
         <div class="status" id="loanStatus" role="status"></div>
-        <button class="pdfbtn" id="loanSaveBtn" type="button" style="margin-top:8px;">Save</button>
+        <button class="pdfbtn main-btn" id="loanSaveBtn" type="button">Save</button>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatMoves">
@@ -680,12 +679,12 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <section class="perf-section settings-cat" id="setCatFees">
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4.5A1.5 1.5 0 0 1 6.500 3h11A1.500 1.500 0 0 1 19 4.500V21l-2.300-1.500L14.300 21 12 19.500 9.700 21l-2.400-1.500z"/><path d="M9 8h6M9 12h6"/></svg><span class="settings-row-title">What you charge</span><span class="settings-row-value" id="setValFees"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatFeesBody" hidden>
-        <h3>Service Fee Table <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers)</span></h3>
-        <div class="hint">Set the fee you charge customers at each amount tier. Edit any box. The table also shows as a quick reference in Educational &amp; Safety Tips.</div>
+        <h3>Service Fee Table <span class="h3-note">(what you charge customers)</span></h3>
+        <div class="hint">Set the fee you charge customers for each amount. Tap a fee to change it. The table also shows as a quick reference in Educational &amp; Safety Tips.</div>
         <div class="row2" id="serviceFeeInputs"></div>
-        <div class="field"><label>Above ₦20,000 — fee per ₦10,000 (₦)</label><input type="text" inputmode="numeric" autocomplete="off" id="serviceFeeAboveInput" /></div>
+        <div class="field"><label>Above ₦20,000, for each ₦10,000</label><input type="text" inputmode="numeric" autocomplete="off" id="serviceFeeAboveInput" /></div>
 
-        <h3>Withdraw+Transfer Service Fees <span style="display:block; font-size:9px;color:var(--muted);text-transform:none;letter-spacing:0;">(what you charge customers, by amount range)</span></h3>
+        <h3>Withdraw+Transfer Service Fees <span class="h3-note">(what you charge customers, by amount range)</span></h3>
         <div class="row2" id="comboFeeInputs"></div>
        </div>
       </section>
@@ -820,7 +819,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="side-head">
       <span class="brand-mark sm side-logo" aria-hidden="true"></span>
       <span class="side-title">Control Center</span>
-      <button type="button" class="side-close" id="sideCloseBtn" aria-label="Close menu">×</button>
+      <button type="button" class="side-close" id="sideCloseBtn" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="side-cards" id="sideCards">
       <!-- Filter (everyone): period, provider and person for the log and Performance Overview. -->
@@ -861,10 +860,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
           <span class="calc-topbar-title">Activity</span>
           <span></span>
         </div>
-        <button class="log-toggle" id="activityToggle">
-          <span class="log-caret" id="activityCaret" data-heading-caret>▶︎</span>
+        <button class="log-toggle menu-row" id="activityToggle">
           <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>
-          <span>Activity</span>
+          <span class="settings-row-title">Activity</span><span class="settings-row-value" id="menuValActivity"></span>
+          <span class="menu-caret" id="activityCaret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <div id="activityContent" style="display:none; margin-top:14px;">
           <div class="activity-head">Team</div>
@@ -895,6 +894,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=a23c9801"></script>
+<script src="app.js?v=7ea5d5dd"></script>
 </body>
 </html>

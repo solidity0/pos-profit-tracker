@@ -301,7 +301,7 @@
     if(!el) return;
     el.innerHTML = feeTiers.map(tier => `
       <div class="field">
-        <label>${serviceFeeLabel(tier)} (₦)</label>
+        <label>${serviceFeeLabel(tier)}</label>
         <input type="text" inputmode="numeric" autocomplete="off" class="svcfee-input" data-tier="${tier}" />
       </div>
     `).join('');
@@ -1428,9 +1428,17 @@
     row.focus({ preventScroll: true });
     if(fromHistory !== true && history.state && history.state.page){ try{ history.back(); }catch(e){} }
   }
+  // What's on the right of the menu's own rows.
+  function renderMenuValues(){
+    const online = staffUids().filter(uid => uid !== bizId && isLive(uid)).length;
+    $('#menuValActivity').textContent = online ? `${online} staff online` : 'No staff online';
+    $('#menuValActivity').classList.toggle('live', online > 0);
+    $('#menuValSettings').textContent = bizName;
+  }
   // What's set now, on the right of each row. (Capital and Deductions write their own.)
   function renderSettingsValues(){
     if(role !== 'owner') return;
+    renderMenuValues();
     const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
       Terminals: (settings.terminals || []).filter(t => t.name).map(t => t.name).join(', ') || 'None added',
@@ -1472,10 +1480,24 @@
       }
       if(box) box.appendChild(el);
     });
+    // Like the list: the title and what it's about sit above, and only the rows are in the box.
+    root.querySelectorAll('.settings-section').forEach(sec =>{
+      const rows = Array.from(sec.children).slice(1), above = '.hint, .capital-now', below = '.fee-table-wrap, .disclaimer';
+      while(rows.length && rows[0].matches(above)) rows.shift();
+      while(rows.length && rows[rows.length - 1].matches(below)) rows.pop();
+      if(!rows.length) return;
+      const inner = document.createElement('div');
+      inner.className = 'settings-box';
+      sec.insertBefore(inner, rows[0]);
+      inner.append(...rows);
+    });
   });
   document.addEventListener('keydown', (e)=>{
     if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
+
+  // Ledger always opens at the top, not part-way down where a reload left it.
+  try{ history.scrollRestoration = 'manual'; }catch(e){}
 
   // ---------- Side menu ----------
   // Tapping the Ledger logo (or, on a computer, pointing at it) slides out a menu holding
@@ -1505,7 +1527,7 @@
     $('#sideDrawer .side-title').textContent = title;
     $('#sideDrawer').setAttribute('aria-label', title);
     $('#sideMenuBtn').title = title;
-    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Educational & Safety Tips, Settings & rate table' : 'Filter & Tips: Filter, Educational & Safety Tips');
+    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Educational & Safety Tips, Settings' : 'Filter & Tips: Filter, Educational & Safety Tips');
     if(!on) closeSide(true);
   }
   // The phone's back button closes it: a history step is added when it's opened by a tap or
@@ -5014,7 +5036,7 @@
           ${m.email && !isUsernameLogin(m.email) ? `<button type="button" class="team-reset" data-uid="${uid}">Send password reset email</button>` : ''}
           ${m.active ? `<button type="button" class="team-remove danger" data-uid="${uid}">Remove access</button>` : `<button type="button" class="team-restore" data-uid="${uid}">Restore access</button><button type="button" class="team-delete danger" data-uid="${uid}">Delete permanently</button>`}
         </div>`;
-      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (OWNER)' : (m.trainee ? 'TRAINEE STAFF' : 'STAFF')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
+      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (owner)' : (m.trainee ? 'Trainee staff' : 'Staff')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
     }).join('');
     el.querySelectorAll('.team-name-input').forEach(inp=>{
       inp.value = teamNames[inp.dataset.uid] || '';
@@ -5225,6 +5247,7 @@
   });
 
   function renderLoggedByFilter(){
+    renderMenuValues();
     const el = $('#loggedByFilter');
     // People whose access was removed drop out of the filter; their entries still count
     // under Everyone.
@@ -5746,7 +5769,7 @@
     // Staff open on their own figures ("how am I doing today?"); Everyone is one tap away.
     state.loggedByFilter = role === 'staff' && currentUser ? currentUser.uid : 'All';
     $('#authGate').style.display = 'none';
-    $('#appWrap').style.display = '';
+    if($('#appWrap').style.display === 'none'){ $('#appWrap').style.display = ''; window.scrollTo(0, 0); }
     updateWhoLabel();
     updateSyncBadge();
     renderTeamUI();
@@ -6231,6 +6254,7 @@
       : phoneNext ? `Changed recently — you can change it again on ${longDate(phoneNext)}.` : 'Can be changed once every 3 months.';
     const phoneInput = $('#ownerPhoneInput');
     if(document.activeElement !== phoneInput) phoneInput.value = formatPhone(bizMeta.ownerPhone || '');
+    showSaveButtons();
     $('#ownerEmailShown').value = (currentUser && currentUser.email) || bizMeta.ownerEmail || '';
     const emailNext = nextEmailDate(), left = 3 - emailTimes().length;
     $('#emailChangeBtn').disabled = !!emailNext;
@@ -6331,6 +6355,13 @@
     batch.set(bdoc('staff', bizId), { name: v }, { merge: true });
     batch.commit().then(()=> logActivity('profile', `Name: ${current || 'blank'} → ${v}`)).catch(err => { input.value = current; setStatus('Name not saved: ' + err.message, 'error'); });
   }
+  // Each Save shows only once there's something to save.
+  function showSaveButtons(){
+    $('#ownerPhoneBtn').hidden = normalizePhone($('#ownerPhoneInput').value) === normalizePhone(bizMeta.ownerPhone || '');
+    $('#ownerUsernameBtn').hidden = $('#ownerUsernameInput').value.trim() === ownerUsername;
+  }
+  [['#ownerPhoneInput', '#ownerPhoneStatus'], ['#ownerUsernameInput', '#ownerUsernameStatus']].forEach(([input, status]) =>
+    $(input).addEventListener('input', ()=>{ $(status).textContent = ''; showSaveButtons(); }));
   $('#ownerPhoneBtn').addEventListener('click', async ()=>{
     if(!fb || role !== 'owner') return;
     const st = $('#ownerPhoneStatus'); const input = $('#ownerPhoneInput');
@@ -6364,6 +6395,7 @@
       await saveOwnerUsername(u);
       logActivity('profile', u ? 'Username' : 'Username removed');
       st.className = 'status deepgreen';
+      showSaveButtons();
       st.textContent = u ? `Saved ✓ You can now sign in with "${u}" or your email.` : 'Username removed. Sign in with your email.';
     }catch(err){
       st.className = 'status error';

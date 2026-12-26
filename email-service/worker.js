@@ -94,11 +94,15 @@ function ledgerLink(env, mode, code){
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
+// No email addresses in the text of a link email: mail filters read those as phishing.
 function emailHtml(heading, intro, link, buttonText, outro){
   return `<!doctype html><html><body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr>
+<td width="40" height="40" align="center" bgcolor="#2563EB" style="border-radius:11px;color:#ffffff;font-size:21px;font-weight:bold;">L</td>
+<td style="padding-left:11px;font-size:20px;font-weight:bold;">Ledger</td></tr></table>
 <h2 style="margin:0 0 16px;">${esc(heading)}</h2>
 <p style="margin:0 0 16px;line-height:1.5;">${esc(intro)}</p>
-<p style="margin:0 0 16px;"><a href="${esc(link)}">${esc(buttonText)}</a></p>
+<p style="margin:0 0 20px;"><a href="${esc(link)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#2563EB;color:#ffffff;font-weight:bold;text-decoration:none;">${esc(buttonText)}</a></p>
 <p style="margin:0;line-height:1.5;">${esc(outro)}</p>
 </body></html>`;
 }
@@ -120,7 +124,7 @@ const sendReset = (env, email) => withMail(env, async send => {
   const code = await createCode(env, 'PASSWORD_RESET', email);
   if(!code) return;
   const link = ledgerLink(env, 'resetPassword', code);
-  const intro = `We received a request to reset the password for your Ledger account (${email}). Follow the link below to choose a new one.`;
+  const intro = `We received a request to reset the password for your Ledger account. Follow the link below to choose a new one.`;
   const outro = "If you didn't request this, you can safely ignore this email.";
   await send(email, 'Reset your Ledger password',
     emailHtml('Reset your password', intro, link, 'Reset password', outro),
@@ -143,11 +147,11 @@ const sendChange = (env, email, newEmail, later) => withMail(env, async send => 
   const code = await createCode(env, 'VERIFY_AND_CHANGE_EMAIL', email, { newEmail });
   if(!code) throw new Error('change: no code');
   const link = ledgerLink(env, 'verifyAndChangeEmail', code);
-  const intro = `Follow the link below to sign in to Ledger with this email (${newEmail}) instead of ${email}. Your records, staff and password stay the same.`;
+  const intro = `You asked in Ledger's settings to sign in with this email instead of your old one. Follow the link below to switch. Your records, staff and password stay the same.`;
   const outro = "If you didn't ask for this, you can safely ignore this email. Nothing changes unless the link is opened.";
-  await send(newEmail, 'Confirm your new email for Ledger',
-    emailHtml('Confirm your new email', intro, link, 'Use this email', outro),
-    `Confirm your new email\n\n${intro}\n\n${link}\n\n${outro}`);
+  await send(newEmail, 'Sign in to Ledger with this email',
+    emailHtml('Switch to this email', intro, link, 'Use this email', outro),
+    `Switch to this email\n\n${intro}\n\n${link}\n\n${outro}`);
   // The change can go ahead without this one, so a failure here isn't reported as one, and
   // the person isn't kept waiting for it.
   return async ()=>{ try{

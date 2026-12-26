@@ -295,7 +295,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatLoan', async()=>{
     const g = await op.evaluate(()=> ['loanName', 'loanAmount', 'loanFrom', 'loanTo', 'loanSaveBtn', 'loanPart'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.height].map(Math.round); }));
     const [nm, am, fr, to, sv, pt] = g, near = (a, b) => Math.abs(a - b) <= 1;
-    check('the boxes line up', near(nm[0], am[0]) && near(nm[1], am[1]) && near(fr[0], nm[0]) && near(to[1], nm[1]) && near(sv[0], nm[0]) && near(sv[1], nm[1]) && near(fr[2], to[2]) && near(fr[3], to[3]) && near(fr[1] - fr[0], to[1] - to[0]) && near(pt[0], nm[0]) && near(pt[1], nm[1]), JSON.stringify(g));
+    check('every row ends at the same edge, and the reports and Save fill the width', [am, fr, to, sv, pt].every(x => near(x[1], nm[1])) && near(sv[0], pt[0]) && [am, fr, to].every(x => near(x[3], nm[3])), JSON.stringify(g));
     await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
   // Not everyone's leaves at night. Afternoon was skipped here, so it comes off the next one saved.
   await inSettings('setCatLoan', async()=>{ await op.click('#loanPart button[data-val="afternoon"]'); await op.click('#loanSaveBtn'); });
@@ -595,5 +595,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  // ---------- opening again ----------
+  await op.evaluate(()=> scrollTo(0, 40)); await wait(300);
+  await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(1200);
+  check('Ledger opens at the top after a reload, not part-way down', await op.evaluate(()=> scrollY === 0), String(await op.evaluate(()=> scrollY)));
   await b.close(); process.exit(failures ? 1 : 0);
 })().catch(e=>{ console.error('CRASH', e); process.exit(2); });
