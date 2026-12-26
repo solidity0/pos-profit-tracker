@@ -4764,9 +4764,10 @@
     $('#countPending').textContent = fmt(pending);
     $('#countTotal').textContent = fmt(sum + pending);
   }
+  // How much a report is over by is for the owner: staff are only told it's in profit.
   function countVerdict(diff){
     return Math.abs(diff) < 1 ? { cls: 'ok', text: 'Balanced ✓' }
-      : diff < 0 ? { cls: 'short', text: `Short by ${fmt(-diff)}` } : { cls: 'over', text: `Over by +${fmt(diff)}` };
+      : diff < 0 ? { cls: 'short', text: `Short by ${fmt(-diff)}` } : { cls: 'over', text: role === 'owner' ? `Over by +${fmt(diff)}` : 'In profit' };
   }
   // Someone else saved the latest report: offer to take over from them.
   function renderHandover(day, c){

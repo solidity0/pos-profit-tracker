@@ -261,7 +261,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatLoan', async()=>{ await op.fill('#loanAmount', '500'); await op.click('#loanSaveBtn');
     check('the deduction needs a name', /Enter a name/.test(await text(op, '#loanStatus')), await text(op, '#loanStatus')); await op.locator('#setCatLoan').screenshot({ path: path.join(OUT, 'deductions.png') }); });
   await loan('500', ymd(0));
-  check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /Over by \+₦500[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by \+₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
+  check('a saved Night takes off the loan repayment, for staff too', await until(async()=> /^In profit[\s\S]*Loan repayment−₦500[\s\S]*Should have/.test(await text(sp, '#countResult')) && /Over by \+₦500/.test(await text(op, '#countResult'))), await text(sp, '#countResult'));
   check('...shown in red', await sp.evaluate(()=>{ const s = getComputedStyle(document.querySelector('#countResult .count-line.minus strong')).color, p = getComputedStyle(document.querySelector('#countResult .count-line.owed strong')).color; return s === p; }));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'loan-night.png') });
   await sp.evaluate(()=>{ document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); }); }); await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'deduction-dark.png') }); await sp.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
@@ -518,6 +518,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await inSettings('setCatMoves', async()=>{ await tick('afternoon', 2); await move('evening'); await until(async()=> /1 moved/.test(await text(op, '#moveStatus'))); });
   check('...and can be put back', await until(async()=> /Afternoon[\s\S]*?₦95,200Balanced[\s\S]*?Evening[\s\S]*?₦95,600Balanced/.test(await history())), await history());
   await inSettings('setCatMoves', async()=>{ await tick('evening', 0); await move('closing'); await until(async()=> /1 moved/.test(await text(op, '#moveStatus'))); });
+  await sp.evaluate(()=>{ const d = document.querySelector('#countHistory details, #countHistory'); if(d && 'open' in d) d.open = true; });
+  const cardOf = p => p.evaluate(()=> document.getElementById('countCard').textContent);
+  check('staff see "In profit" where the owner sees how much it is over by, past reports too', await until(async()=>{ const s = await cardOf(sp); return /In profit/.test(s) && !/Over by/.test(s); }) && /Over by \+₦200/.test(await cardOf(op)) && !/In profit/.test(await cardOf(op)), (await cardOf(sp)).slice(-400));
   check('moved on to the Night, it leaves the Evening', await until(async()=> /Evening[\s\S]*?₦95,600Over by \+₦200/.test(await history())), await history());
   await report('closing', { 'cash:0': 1800 });
   check('...and the Night has it once saved', await until(async()=> (await verdict(op)) === 'Short by ₦200' && /Profit since Evening₦200/.test(await result(op))), await result(op));
