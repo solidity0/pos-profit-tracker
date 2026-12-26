@@ -1,7 +1,7 @@
 # Ledger's email service
 
-A small Cloudflare Worker that sends Ledger's password reset and "confirm your email" emails
-through Brevo. Firebase still creates the one-time codes, but the emails and links are Ledger's.
+A small Cloudflare Worker that sends Ledger's password reset, "confirm your email" and
+change-of-email emails through Brevo. Firebase still creates the one-time codes, but the emails and links are Ledger's.
 If this service is down or Brevo refuses an email, the app falls back to Firebase's own email.
 
 Tests: `tests/run.sh email` (runs `worker.js` against the Auth emulator).

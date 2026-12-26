@@ -1,5 +1,5 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
+import { initializeApp, getApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, serverTimestamp, Timestamp, writeBatch, setLogLevel } from 'firebase/firestore';
 import emu from './emulator.cjs';
 const T = () => ({ termsAcceptedAt: serverTimestamp(), termsVersion: '2026-10-27' });
@@ -281,7 +281,7 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect("another owner reads A's counts", false, ()=>getDocs(collection(db.B,'businesses',A,'counts')));
 }
 
-console.log('--- edit limits (name and own name every 30 days, phone every 90; email fixed)');
+console.log('--- edit limits (name and own name every 30 days, phone every 90, email every 365)');
 await expect('B renames its business again straight away', false, ()=>updateDoc(biz('B', B), { name:'B Stores 2', nameChangedAt: serverTimestamp() }));
 await expect('B fakes an old change time to rename', false, ()=>updateDoc(biz('B', B), { name:'B Stores 2', nameChangedAt: Timestamp.fromDate(new Date(Date.now() - 40*86400e3)) }));
 await backdate('businesses/' + B, { nameChangedAt: daysAgo(31) });
@@ -296,7 +296,43 @@ await expect('B changes its phone again 40 days later', false, ()=>updateDoc(biz
 await backdate('businesses/' + B, { phoneChangedAt: daysAgo(91) });
 await expect('B changes its phone to a badly formatted number', false, ()=>updateDoc(biz('B', B), { ownerPhone:'0803-000', phoneChangedAt: serverTimestamp() }));
 await expect('B changes its phone again 91 days later', true, ()=>updateDoc(biz('B', B), { ownerPhone:'08030000002', phoneChangedAt: serverTimestamp() }));
-await expect('B changes its email', false, ()=>updateDoc(biz('B', B), { ownerEmail:'new@mt.test' }));
+await expect("B changes its email to one it isn't signed in with", false, ()=>updateDoc(biz('B', B), { ownerEmail:'new@mt.test', previousEmail:'b@mt.test', emailChangedAt: serverTimestamp(), emailChangedAt2:null, emailChangedAt3:null }));
+{
+  // Changes the login itself, as opening the emailed link does, then signs in with it.
+  const auths = Object.fromEntries(['A', 'B'].map(k => [k, getAuth(getApp(k))]));
+  const login = async (k, uid, email, verified = true) =>{
+    await fetch(`${emu.AUTH}/identitytoolkit.googleapis.com/v1/projects/${emu.PROJECT}/accounts:update`, { method:'POST', headers: emu.ADMIN, body: JSON.stringify({ localId: uid, email, emailVerified: verified }) });
+    await signOut(auths[k]); await signInWithEmailAndPassword(auths[k], email, 'secret123');
+  };
+  const change = (k, uid, to, from, two = null, three = null, extra = {}) => ()=> updateDoc(biz(k, uid), { ownerEmail: to, previousEmail: from, emailChangedAt: serverTimestamp(), emailChangedAt2: two, emailChangedAt3: three, ...extra });
+  const times = async (k, uid) =>{ const d = (await getDoc(biz(k, uid))).data(); return [d.emailChangedAt || null, d.emailChangedAt2 || null]; };
+  await login('B', B, 'b2@mt.test', false);
+  await expect('B moves to an email it has not confirmed', false, change('B', B, 'b2@mt.test', 'b@mt.test'));
+  await login('B', B, 'b2@mt.test');
+  await expect('B changes its email without recording when', false, ()=>updateDoc(biz('B', B), { ownerEmail:'b2@mt.test' }));
+  await expect('B records the wrong old email', false, change('B', B, 'b2@mt.test', 'x@mt.test'));
+  await expect('B changes its email (first change)', true, change('B', B, 'b2@mt.test', 'b@mt.test'));
+  await expect('B clears the change time', false, ()=>updateDoc(biz('B', B), { emailChangedAt: null }));
+  await expect('B still reads its own business after it', true, ()=>getDoc(biz('B', B)));
+  await login('B', B, 'b@mt.test');
+  await expect('B undoes the change', true, ()=>updateDoc(biz('B', B), { ownerEmail:'b@mt.test', previousEmail: null }));
+  await login('B', B, 'b3@mt.test');
+  let [t1, t2] = await times('B', B);
+  await expect('B changes its email again the same year', false, change('B', B, 'b3@mt.test', 'b@mt.test', t1, t2));
+  await backdate('businesses/' + B, { emailChangedAt: daysAgo(366) }); [t1, t2] = await times('B', B);
+  await expect('B changes its email again a year later', true, change('B', B, 'b3@mt.test', 'b@mt.test', t1, t2));
+  await login('B', B, 'b@mt.test');
+  await expect('B undoes that one too', true, ()=>updateDoc(biz('B', B), { ownerEmail:'b@mt.test', previousEmail: null }));
+  await login('A', A, 'a@mt.test');
+  await expect('the admin records their email for the first time', true, ()=>updateDoc(biz('A', A), { ownerEmail:'a@mt.test' }));
+  for(const [n, allow] of [[1, true], [2, true], [3, true], [4, false]]){
+    const from = n === 1 ? 'a@mt.test' : `a${n - 1}@mt.test`;
+    await login('A', A, `a${n}@mt.test`); [t1, t2] = await times('A', A);
+    await expect(`the admin's change number ${n} in a year`, allow, change('A', A, `a${n}@mt.test`, from, t1, t2));
+  }
+  await backdate('businesses/' + A, { emailChangedAt3: daysAgo(366) }); [t1, t2] = await times('A', A);
+  await expect('...allowed once the first of the three is a year old', true, change('A', A, 'a4@mt.test', 'a3@mt.test', t1, t2));
+}
 await expect('the admin renames their own business as often as they like', true, async ()=>{ await updateDoc(biz('A', A), { name:'A one' }); await updateDoc(biz('A', A), { name:'A two' }); });
 
 console.log('--- remove access for 3 months, then apply again');

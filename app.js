@@ -5299,6 +5299,7 @@
     try{
       res = await fetch(EMAIL_SERVICE + path, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     }catch(e){ return false; }
+    if(res.status === 409) throw Object.assign(new Error('Email in use'), { code:'auth/email-already-in-use' });
     if(res.status === 429) throw Object.assign(new Error('Too many tries'), { code:'auth/too-many-requests' });
     return res.ok;
   }
@@ -5309,19 +5310,24 @@
     if(!await postEmailService('/verify', { idToken: await user.getIdToken() })) await fb.sendEmailVerification(user);
   }
 
+  async function sendChangeEmail(user, email){
+    if(!await postEmailService('/change-email', { idToken: await user.getIdToken(true), email })) await fb.verifyBeforeUpdateEmail(user, email);
+  }
+
   // Links in the app's emails open here rather than on the sign-in provider's own page.
   // The email templates' action URL has to point at this page for that to happen.
-  const EMAIL_ACTION_MODES = ['resetPassword', 'verifyEmail', 'recoverEmail'];
+  const EMAIL_ACTION_MODES = ['resetPassword', 'verifyEmail', 'recoverEmail', 'verifyAndChangeEmail'];
   function showActionResult(message){
     $('#authStatus').textContent = '';
     $('#actionMsg').textContent = message;
     showGate('action');
   }
-  function emailActionFailed(err){
+  function emailActionFailed(err, mode){
     if((err && err.code) === 'auth/network-request-failed'){
       showGate('loading', 'No internet connection — connect, then reload this page.');
       return;
     }
+    if(mode === 'verifyAndChangeEmail'){ showActionResult('This link has expired or was already used. If your email hasn\'t changed, sign in and ask for a new link in Settings → My business.'); return; }
     showActionResult('This link has expired or was already used. Go to sign in and tap "Forgot password?" to get a new one.');
   }
   async function handleEmailAction(authMod, mode, code){
@@ -5335,6 +5341,13 @@
       if(mode === 'verifyEmail'){
         await authMod.applyActionCode(fb.auth, code);
         showActionResult('Your email is verified. You can now sign in to Ledger.');
+      }else if(mode === 'verifyAndChangeEmail'){
+        const info = await authMod.checkActionCode(fb.auth, code), old = (info.data.previousEmail || '').toLowerCase();
+        await authMod.applyActionCode(fb.auth, code);
+        // The old sign-in on this phone has just stopped working, so it's closed properly.
+        await fb.auth.authStateReady();
+        if(fb.auth.currentUser && (fb.auth.currentUser.email || '').toLowerCase() === old) await authMod.signOut(fb.auth);
+        showActionResult(`Your email is now ${info.data.email}. Sign in with it and your usual password. If you have a username, it works again after that.`);
       }else if(mode === 'recoverEmail'){
         const info = await authMod.checkActionCode(fb.auth, code);
         await authMod.applyActionCode(fb.auth, code);
@@ -5362,7 +5375,7 @@
           }finally{ btn.disabled = false; }
         });
       }
-    }catch(err){ emailActionFailed(err); }
+    }catch(err){ emailActionFailed(err, mode); }
   }
 
   function onAuthChange(user){
@@ -5372,6 +5385,7 @@
     recentTx = []; olderTx = []; olderState = 'idle'; olderGen++; transactions = [];
     teamNames = {}; teamMembers = {}; pendingUploads = 0;
     hideSettingsPanels();
+    closeEmailForm(); $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = '';
     if(!user){
       role = null; settingsUnlocked = false; placeSideCards();
       delete document.body.dataset.role;
@@ -5429,6 +5443,7 @@
         if(document.activeElement !== $('#ownerUsernameInput')) $('#ownerUsernameInput').value = ownerUsername;
         if(role !== 'owner') enterApp('owner'); else updateWhoLabel();
         renderEditLimits();
+        if(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) syncOwnerEmail();
         return;
       }
       if(decided) return;
@@ -6095,7 +6110,8 @@
 
   // Owners can change their business name and their own name once every 30 days, and their
   // phone number once every 90 days (the rules enforce it too); the master admin is exempt.
-  const NAME_EDIT_DAYS = 30, PHONE_EDIT_DAYS = 90;
+  // Their email changes once in 365 days, the master admin's 3 times.
+  const NAME_EDIT_DAYS = 30, PHONE_EDIT_DAYS = 90, EMAIL_EDIT_DAYS = 365;
   const isMasterAdmin = () => !!currentUser && currentUser.uid === PLATFORM_ADMIN_UID;
   function nextEditDate(atField, days){
     if(isMasterAdmin()) return null;
@@ -6115,7 +6131,82 @@
       : phoneNext ? `Changed recently — you can change it again on ${longDate(phoneNext)}.` : 'Can be changed once every 3 months.';
     const phoneInput = $('#ownerPhoneInput');
     if(document.activeElement !== phoneInput) phoneInput.value = formatPhone(bizMeta.ownerPhone || '');
-    $('#ownerEmailShown').value = bizMeta.ownerEmail || (currentUser && currentUser.email) || '';
+    $('#ownerEmailShown').value = (currentUser && currentUser.email) || bizMeta.ownerEmail || '';
+    const emailNext = nextEmailDate(), left = 3 - emailTimes().length;
+    $('#emailChangeBtn').disabled = !!emailNext;
+    if(emailNext) closeEmailForm();
+    $('#ownerEmailLimit').textContent = emailNext ? `${isMasterAdmin() ? 'Changed 3 times this year' : 'Changed recently'} — you can change it again on ${longDate(emailNext)}.`
+      : isMasterAdmin() ? `Can be changed 3 times a year. ${left === 3 ? 'None used yet.' : `${left} left.`}` : 'Can be changed once a year.';
+  }
+  // The changes made in the last 365 days, newest first.
+  const emailTimes = () => ['emailChangedAt', 'emailChangedAt2', 'emailChangedAt3'].map(k => bizMeta[k] && bizMeta[k].toDate ? bizMeta[k].toDate().getTime() : 0).filter(t => t > Date.now() - EMAIL_EDIT_DAYS * 86400e3);
+  function nextEmailDate(){
+    const t = emailTimes(), allowed = isMasterAdmin() ? 3 : 1;
+    return t.length < allowed ? null : new Date(t[allowed - 1] + EMAIL_EDIT_DAYS * 86400e3);
+  }
+  function closeEmailForm(){
+    $('#emailChangeForm').style.display = 'none'; $('#emailChangeBtn').style.display = '';
+    $('#newEmailInput').value = ''; $('#emailPassword').value = '';
+  }
+  $('#emailChangeBtn').addEventListener('click', ()=>{
+    $('#emailChangeForm').style.display = ''; $('#emailChangeBtn').style.display = 'none';
+    $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = '';
+    $('#newEmailInput').focus();
+  });
+  $('#emailCancelBtn').addEventListener('click', ()=>{ closeEmailForm(); $('#ownerEmailStatus').textContent = ''; });
+  $('#emailChangeForm').addEventListener('submit', async e =>{
+    e.preventDefault();
+    if(!fb || role !== 'owner' || !currentUser) return;
+    const st = $('#ownerEmailStatus'), btn = $('#emailSendBtn'), user = currentUser, email = $('#newEmailInput').value.trim().toLowerCase(), password = $('#emailPassword').value;
+    st.className = 'status error';
+    const next = nextEmailDate();
+    if(next){ st.textContent = `You can change your email again on ${longDate(next)}.`; return; }
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ st.textContent = 'Enter a valid email, e.g. ada@gmail.com.'; return; }
+    if(email === (user.email || '').toLowerCase()){ st.textContent = "That's already your email."; return; }
+    if(!password){ st.textContent = 'Enter your password.'; return; }
+    if(offlineBlock(st)) return;
+    // Opening the link signs every phone out, so nothing may still be waiting to upload.
+    if(pendingUploads > 0){ st.textContent = `${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet. Wait a moment, then try again.`; return; }
+    btn.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
+    try{
+      await fb.checkPassword(user, password);
+      if(await activeBlock(blockKeyEmail(email))){ st.className = 'status error'; st.textContent = "That email can't be used on Ledger."; return; }
+      await sendChangeEmail(user, email);
+      closeEmailForm();
+      st.textContent = '';
+      $('#emailWaiting').innerHTML = `We sent a link to <strong>${escapeHtml(email)}</strong>. Open it to finish (check spam too).<br>Until then, keep signing in with ${escapeHtml(user.email)}. After you open it, every phone you're signed in on will ask you to sign in with the new email.`;
+      $('#emailWaiting').style.display = '';
+    }catch(err){
+      const code = (err && err.code) || '';
+      st.className = 'status error';
+      st.textContent = /wrong-password|invalid-credential|invalid-login/.test(code) ? "That password isn't right."
+        : code === 'auth/email-already-in-use' ? 'That email already has a Ledger login. Use a different one.'
+        : code === 'auth/too-many-requests' ? 'Too many tries — wait a minute, then try again.'
+        : code === 'auth/network-request-failed' ? 'No internet connection — connect and try again.' : "Couldn't send the link. Try again in a moment.";
+    }finally{ btn.disabled = false; }
+  });
+  // After the link is opened and the owner signs in, the business, their Team row and their
+  // username follow the new email. Nothing else is stored under an email.
+  let emailSyncTried = '';
+  async function syncOwnerEmail(){
+    const user = currentUser, low = v => (v || '').toLowerCase();
+    if(!fb || role !== 'owner' || !user || !user.email || low(bizMeta.ownerEmail) === low(user.email) || emailSyncTried === user.uid + user.email) return;
+    emailSyncTried = user.uid + user.email;
+    try{
+      // A phone still on the old sign-in fails here, so it can't put the old email back.
+      await fb.reloadUser(user); await user.getIdToken(true);
+      if(currentUser !== user || role !== 'owner' || low(bizMeta.ownerEmail) === low(user.email)) return;
+      const was = bizMeta.ownerEmail, email = user.email, change = { ownerEmail: email };
+      if(was && low(bizMeta.previousEmail) === low(email)) change.previousEmail = null;
+      else if(was) Object.assign(change, { previousEmail: was, emailChangedAt: fb.serverTimestamp(), emailChangedAt2: bizMeta.emailChangedAt || null, emailChangedAt3: bizMeta.emailChangedAt2 || null });
+      const batch = fb.writeBatch(fb.db);
+      batch.update(fb.doc(fb.db, 'businesses', user.uid), change);
+      batch.set(fb.doc(fb.db, 'businesses', user.uid, 'staff', user.uid), { email }, { merge: true });
+      if(ownerUsername) batch.set(fb.doc(fb.db, 'usernames', ownerUsername), { email, businessId: user.uid });
+      await batch.commit();
+      $('#emailWaiting').style.display = 'none';
+      if(was) logActivity('profile', `Email: ${was} → ${email}`);
+    }catch(e){} // tried again the next time Ledger opens
   }
   $('#bizNameInput').addEventListener('change', ()=>{
     const input = $('#bizNameInput');
@@ -6256,6 +6347,8 @@
         sendEmailVerification: authMod.sendEmailVerification,
         reloadUser: authMod.reload,
         sendPasswordResetEmail: authMod.sendPasswordResetEmail,
+        verifyBeforeUpdateEmail: authMod.verifyBeforeUpdateEmail,
+        checkPassword: (user, password) => authMod.reauthenticateWithCredential(user, authMod.EmailAuthProvider.credential(user.email, password)),
         // Creates a login on a throwaway in-memory instance and returns its UID.
         createLogin: async (email, password)=>{
           const spare = appMod.getApps().find(a => a.name === 'create-login') || appMod.initializeApp(FIREBASE_CONFIG, 'create-login');

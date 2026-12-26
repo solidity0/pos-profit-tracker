@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Triumph Enterprise. All rights reserved. See LICENSE.
-// Ledger's email service (a Cloudflare Worker): sends the password reset and "confirm your
-// email" emails through Brevo, in Ledger's own words, with links that open Ledger's own page.
+// Ledger's email service (a Cloudflare Worker): sends the password reset, "confirm your
+// email" and change-of-email emails through Brevo, in Ledger's own words, with links that open Ledger's own page.
 // Firebase still creates the one-time codes; it just no longer writes or sends the emails.
 // Deploy steps are in README.md. The two keys are Cloudflare secrets, never in this file.
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
@@ -39,11 +39,11 @@ async function googleToken(env){
 const identityBase = (env) => env.IDENTITY_BASE || 'https://identitytoolkit.googleapis.com';
 
 // Returns the one-time code, or null when no login has that email.
-async function createCode(env, requestType, email){
+async function createCode(env, requestType, email, extra = {}){
   const res = await fetch(`${identityBase(env)}/v1/projects/${env.PROJECT_ID}/accounts:sendOobCode`, {
     method: 'POST',
     headers: { 'Content-Type':'application/json', Authorization: 'Bearer ' + await googleToken(env) },
-    body: JSON.stringify({ requestType, email, returnOobLink: true })
+    body: JSON.stringify({ requestType, email, returnOobLink: true, ...extra })
   });
   const data = await res.json().catch(()=>({}));
   if(!res.ok){
@@ -64,6 +64,23 @@ async function lookupUser(env, idToken){
   if(!res.ok) return null;
   const data = await res.json().catch(()=>({}));
   return (data.users && data.users[0]) || null;
+}
+
+// Whether some login already uses this email.
+async function emailInUse(env, email){
+  const res = await fetch(`${identityBase(env)}/v1/projects/${env.PROJECT_ID}/accounts:lookup`, {
+    method: 'POST',
+    headers: { 'Content-Type':'application/json', Authorization: 'Bearer ' + await googleToken(env) },
+    body: JSON.stringify({ email: [email] })
+  });
+  if(!res.ok) throw new Error('lookup ' + res.status);
+  const data = await res.json();
+  return !!(data.users && data.users.length);
+}
+
+// When the person last typed their password. Only read from a token Google has just accepted.
+function signedInAt(idToken){
+  try{ return JSON.parse(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).auth_time * 1000 || 0; }catch(e){ return 0; }
 }
 
 function ledgerLink(env, mode, code){
@@ -120,6 +137,26 @@ async function sendVerify(env, email){
     `Confirm your email address\n\n${intro}\n\n${link}\n\n${outro}`, 'verify-email');
 }
 
+// The link goes to the new email, and nothing changes until it's opened. The old one is told.
+async function sendChange(env, email, newEmail){
+  const code = await createCode(env, 'VERIFY_AND_CHANGE_EMAIL', email, { newEmail });
+  if(!code) throw new Error('change: no code');
+  const link = ledgerLink(env, 'verifyAndChangeEmail', code);
+  const intro = `Follow the link below to sign in to Ledger with this email (${newEmail}) instead of ${email}. Your records, staff and password stay the same.`;
+  const outro = "If you didn't ask for this, you can safely ignore this email. Nothing changes unless the link is opened.";
+  await sendEmail(env, newEmail, 'Confirm your new email for Ledger',
+    emailHtml('Confirm your new email', intro, link, 'Use this email', outro),
+    `Confirm your new email\n\n${intro}\n\n${link}\n\n${outro}`, 'change-email');
+  // The change can go ahead without this one, so a failure here isn't reported as one.
+  try{
+    const told = `Someone signed in to your Ledger account asked to change its email from ${email} to ${newEmail}. It changes when the link sent to the new email is opened.`;
+    const act = "If this was you, there's nothing to do here. If it wasn't, open Ledger now, tap \"Forgot password?\" and choose a new password.";
+    await sendEmail(env, email, 'Your Ledger email is being changed',
+      emailHtml('Your email is being changed', told, env.APP_URL, 'Open Ledger', act),
+      `Your email is being changed\n\n${told}\n\n${env.APP_URL}\n\n${act}`, 'change-email-notice');
+  }catch(err){ console.error('notice failed: ' + (err && err.message)); }
+}
+
 // Limits are off only where the binding doesn't exist (they're set in wrangler.toml).
 async function allowed(limiter, key){
   if(!limiter) return true;
@@ -142,7 +179,7 @@ export default {
     if(request.method === 'OPTIONS') return new Response(null, { status:204, headers:cors });
     if(request.method !== 'POST') return reply(405, { error:'method' });
     const path = new URL(request.url).pathname;
-    if(path !== '/reset' && path !== '/verify') return reply(404, { error:'not_found' });
+    if(!['/reset', '/verify', '/change-email'].includes(path)) return reply(404, { error:'not_found' });
 
     const raw = await request.text();
     if(raw.length > MAX_BODY) return reply(413, { error:'too_large' });
@@ -164,6 +201,16 @@ export default {
       if(typeof body.idToken !== 'string' || !body.idToken) return reply(400, { error:'bad_token' });
       const user = await lookupUser(env, body.idToken);
       if(!user || !user.email) return reply(401, { error:'bad_token' });
+      if(path === '/change-email'){
+        const newEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        if(newEmail.length > 254 || !EMAIL_RE.test(newEmail) || newEmail === user.email.toLowerCase()) return reply(400, { error:'bad_email' });
+        // An open phone isn't enough: the password must have been typed in the last few minutes.
+        if(Date.now() - signedInAt(body.idToken) > 10 * 60000) return reply(401, { error:'sign_in_again' });
+        if(await emailInUse(env, newEmail)) return reply(409, { error:'email_in_use' });
+        if(!await allowed(env.ADDRESS_LIMIT, newEmail)) return reply(429, { error:'slow_down' });
+        await sendChange(env, user.email, newEmail);
+        return reply(200, { ok:true });
+      }
       if(!user.emailVerified && await allowed(env.ADDRESS_LIMIT, user.email.toLowerCase())) await sendVerify(env, user.email);
       return reply(200, { ok:true });
     }catch(err){

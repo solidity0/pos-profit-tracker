@@ -64,6 +64,31 @@ res = await post('/verify', { idToken:'not-a-token' });
 check('a made-up token is refused', res.status === 401, String(res.status));
 check('...and sends nothing', svc.state.sent.length === again);
 
+// ---------- change of email ----------
+const mover = await auth('accounts:signUp', { email:'mover@test.com', password:'secret123', returnSecureToken:true });
+const sentThen = svc.state.sent.length;
+res = await post('/change-email', { idToken: mover.idToken, email:'new-owner@test.com' });
+check('an email that already has a login is refused', res.status === 409, String(res.status));
+res = await post('/change-email', { idToken: mover.idToken, email:'mover@test.com' });
+check('...and so is their own', res.status === 400, String(res.status));
+res = await post('/change-email', { idToken: mover.idToken, email:'nope' });
+check('...and a bad one', res.status === 400, String(res.status));
+res = await post('/change-email', { idToken:'not-a-token', email:'moved@test.com' });
+check('...and anyone not signed in', res.status === 401, String(res.status));
+const parts = mover.idToken.split('.'), old = JSON.parse(Buffer.from(parts[1], 'base64url')); old.auth_time -= 3600;
+res = await post('/change-email', { idToken: [parts[0], Buffer.from(JSON.stringify(old)).toString('base64url'), parts[2]].join('.'), email:'moved@test.com' });
+check('...and a password typed an hour ago', res.status === 401 && (await res.json()).error === 'sign_in_again', String(res.status));
+check('none of those sent anything', svc.state.sent.length === sentThen);
+res = await post('/change-email', { idToken: mover.idToken, email:' Moved@test.com ' });
+const [linkMail, noticeMail] = svc.state.sent.slice(sentThen);
+check('the link goes to the new email and a notice to the old one', res.status === 200 && svc.state.sent.length === sentThen + 2 && linkMail.to[0].email === 'moved@test.com' && noticeMail.to[0].email === 'mover@test.com', String(res.status));
+check('neither names the provider, and the notice holds no code', !/firebase|ledger-3c7f0/i.test(linkMail.htmlContent + linkMail.textContent + noticeMail.htmlContent + noticeMail.textContent) && !/oobCode/.test(noticeMail.htmlContent + noticeMail.textContent));
+const signInAs = (email) => auth('accounts:signInWithPassword', { email, password:'secret123', returnSecureToken:true });
+check('nothing changes until the link is opened', !!(await signInAs('mover@test.com')).idToken && !(await signInAs('moved@test.com')).idToken);
+await auth('accounts:update', { oobCode: codeIn(linkMail.htmlContent) });
+const moved = await signInAs('moved@test.com');
+check('opening it moves the same login to the new email', moved.localId === mover.localId && !(await signInAs('mover@test.com')).idToken, JSON.stringify(moved).slice(0, 80));
+
 // ---------- bad requests ----------
 const count = svc.state.sent.length;
 res = await post('/reset', { email:'reset-me@test.com' }, { Origin:'https://evil.example' });
