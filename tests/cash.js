@@ -519,6 +519,37 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await report('closing', { 'cash:0': 1800 });
   check('...and the Night has it once saved', await until(async()=> (await verdict(op)) === 'Short by ₦200' && /Profit since Evening₦200/.test(await result(op))), await result(op));
   check('Activity notes the changes', /2 transactions counted in Afternoon/.test(await op.evaluate(()=> document.getElementById('activityList').textContent)) || await (async()=>{ await op.click('#sideMenuBtn'); await op.click('#activityToggle'); const ok = await until(async()=> /2 transactions counted in Afternoon/.test(await text(op, '#activityList'))); return ok; })());
+  // ---------- capital, and money the owner takes out ----------
+  if(await op.isVisible('#activityBackBtn')) await op.click('#activityBackBtn'); await wait(400);
+  if(await op.isVisible('#sideCloseBtn')) await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
+  check('with no capital set, reports say nothing about it', !(await op.$('.capital-line')));
+  await inSettings('setCatCapital', async()=>{
+    check('...nor does Settings', !(await op.isVisible('#capitalNow')) && !(await op.isEnabled('#capitalSaveBtn')));
+    await op.fill('#capitalAmount', '95000'); await op.click('#capitalSaveBtn');
+    check('the owner sets the capital and sees what is above it', await until(async()=> /Above capital₦600From Night, .*Counts ₦93,800 pending\./.test(await text(op, '#capitalNow')) && (await text(op, '#capitalDesc')) === '₦95,000 · ₦600 above'), await text(op, '#capitalNow') + await text(op, '#capitalDesc'));
+    check('the same capital cannot be saved twice', !(await op.isEnabled('#capitalSaveBtn')));
+  });
+  check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600Above capital₦600 ›/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
+  await op.click('.capital-line');
+  check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
+  await op.fill('#takeAmount', '700'); check('it warns before going below the capital', /takes you ₦100 below your capital/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
+  await op.fill('#takeAmount', '5000'); check('...or past what the shop has', /more than the ₦1,800 the shop has/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
+  await op.fill('#takeAmount', '400'); await op.fill('#takeNote', 'Rent'); check('...and says what would be left', /Leaves ₦200 above your capital/.test(await text(op, '#takeLeaves')));
+  await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital.png') });
+  const inside = await op.evaluate(()=>{ const s = document.getElementById('setCatCapital').getBoundingClientRect(); return [...document.querySelectorAll('#setCatCapital input, #setCatCapital button')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }); });
+  check('everything stays inside the card', inside);
+  await twice(op, '#takeBtn');
+  check('taken out, it comes off what is above the capital', await until(async()=> /Above capital₦200From Night, .*less ₦400 taken out since/.test(await text(op, '#capitalNow')) && /Taken out this month₦400Rent.*−₦400/.test(await text(op, '#takeList'))), await text(op, '#capitalNow') + await text(op, '#takeList'));
+  await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
+  await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital-dark.png') });
+  await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
+  await leaveSettings(op);
+  check('the report it was taken after does not change', /^Short by ₦200/.test(await verdict(op)) && !/Taken out/.test(await result(op)), await result(op));
+  await sp.click('#countPart button[data-val="closing"]'); await until(()=> sp.isVisible('#handoverBtn')); await sp.click('#handoverBtn'); await fillCount(sp, { 'cash:0': 1400 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
+  check('the next one expects that much less, for staff too', await until(async()=> /Matches the handover[\s\S]*Taken out by the owner−₦400Should have₦95,200/.test(await result(sp)) && !/Rent/.test(await result(sp))), await result(sp));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'capital-report.png') });
+  await inSettings('setCatCapital', async()=>{ await twice(op, '.took-item button'); check('one entered by mistake can be removed', await until(async()=> !(await op.$('.took-item'))) && /₦200From Night handover/.test(await text(op, '#capitalNow')), await text(op, '#capitalNow')); });
+  check('...and the report goes back', await until(async()=> /₦400 less than handed over/.test(await result(sp))), await result(sp));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);

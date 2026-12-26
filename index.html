@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="app.css?v=7ba9714c" />
+<link rel="stylesheet" href="app.css?v=53be9cbb" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -594,6 +594,27 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
 
+      <section class="perf-section settings-cat" id="setCatCapital">
+       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatCapitalBody"><span class="perf-section-title">Capital<span class="settings-cat-desc" id="capitalDesc">What the shop should hold, and money you take out</span></span><span class="perf-caret">▶</span></button>
+       <div class="perf-section-body settings-cat-body" id="setCatCapitalBody" hidden>
+        <h3>Your capital</h3>
+        <div class="capital-now" id="capitalNow" style="display:none;"></div>
+        <div class="field"><label for="capitalAmount">Capital (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="capitalAmount" placeholder="e.g. 500,000" /></div>
+        <div class="hint centered">What the shop should always hold: cash, terminals and money customers owe you. Your staff don't see it.</div>
+        <div class="status" id="capitalStatus" role="status"></div>
+        <button class="pdfbtn" id="capitalSaveBtn" type="button" style="margin-top:8px;">Save</button>
+        <h3>Take money out</h3>
+        <div class="field"><label for="takeAmount">Amount (₦)</label><input type="text" inputmode="decimal" autocomplete="off" id="takeAmount" placeholder="0" /></div>
+        <div class="hint centered" id="takeLeaves" aria-live="polite"></div>
+        <div class="field"><label for="takeNote">What it's for (optional)</label><input type="text" id="takeNote" maxlength="60" autocomplete="off" placeholder="e.g. Rent" /></div>
+        <div class="field"><label for="takeWhen">When</label><input type="datetime-local" id="takeWhen" /></div>
+        <div class="hint centered">The next report expects this much less, so the shop doesn't look short. Your team sees the amount, not what it's for.</div>
+        <div class="status" id="takeStatus" role="status"></div>
+        <button class="pdfbtn" id="takeBtn" type="button" style="margin-top:8px;">Take out</button>
+        <div id="takeList"></div>
+       </div>
+      </section>
+
       <section class="perf-section settings-cat" id="setCatLoan">
        <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="setCatLoanBody"><span class="perf-section-title">Deductions<span class="settings-cat-desc" id="loanDesc" role="status">Money that leaves your account every day</span></span><span class="perf-caret">▶</span></button>
        <div class="perf-section-body settings-cat-body" id="setCatLoanBody" hidden>
@@ -854,6 +875,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=163dcfdb"></script>
+<script src="app.js?v=b5e18ee1"></script>
 </body>
 </html>

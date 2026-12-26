@@ -610,6 +610,28 @@
   .count-line.later strong{ font-weight: 600; color: var(--muted-strong); }
   button.count-line.later{ cursor: pointer; }
   button.count-line.later span, button.count-line.later strong{ color: var(--theme-soft); }
+  button.count-line.capital-line{ padding-top: 2px; }
+  button.count-line.capital-line.below span, button.count-line.capital-line.below strong{ color: var(--loss); }
+  .count-box .owed-meta.logged-by{ margin-top: 6px; }
+  /* Settings: how the shop stands against its capital, and what was taken out. */
+  .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
+  .capital-now span{ display: block; font-size: 11.5px; font-weight: 600; color: var(--muted-strong); }
+  .capital-now strong{ display: block; margin: 3px 0 5px; font: 700 26px 'Space Grotesk', sans-serif; color: var(--profit); }
+  .capital-now.below strong{ color: var(--loss); }
+  .capital-now small{ display: block; font-size: 11px; line-height: 1.5; color: var(--muted); }
+  #takeLeaves:empty{ display: none; }
+  #takeLeaves{ font-weight: 600; color: var(--profit); }
+  #takeLeaves.warn{ color: var(--loss); }
+  #takeWhen{ min-width: 0; max-width: 100%; }
+  [data-theme="day"] #takeWhen{ color-scheme: light; }
+  #takeList:not(:empty){ margin-top: 18px; }
+  #takeList .count-line{ font-weight: 600; }
+  .took-item{ display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--text); }
+  .took-item span{ flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .took-item small{ display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .took-item strong{ font-weight: 600; font-variant-numeric: tabular-nums; }
+  .took-item button{ padding: 6px 2px; border: 0; background: none; color: var(--muted-strong); font: 600 11.5px 'Inter', sans-serif; cursor: pointer; }
+  .took-item button.armed{ color: var(--loss); }
   /* Settings: the day's transactions under the report each one counts in. */
   .move-list{ max-height: min(42vh, 440px); overflow-y: auto; overscroll-behavior: contain; margin-top: 12px; border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); }
   .move-list label{ display: flex; align-items: center; gap: 11px; margin: 0; padding: 10px 12px; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; text-align: left; color: var(--text); cursor: pointer; }
