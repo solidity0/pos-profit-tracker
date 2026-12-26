@@ -33,7 +33,7 @@ for(const [name, part] of [['message', mail.htmlContent], ['plain-text copy', ma
 }
 const link = new URL(mail.htmlContent.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
 check('the link opens Ledger\'s own page', link.origin === APP_ORIGIN && link.pathname === '/index.html' && link.searchParams.get('mode') === 'resetPassword', link.href);
-check('the email shows the L and the name Ledger on top', />L<\/td>\s*<td[^>]*>Ledger<\/td>/.test(mail.htmlContent));
+check('the email shows the logo and the name Ledger on top, with no picture that could be blocked', (mail.htmlContent.match(/#7CF0B8/g) || []).length === 2 && />Ledger<\/td>/.test(mail.htmlContent) && !/<img/i.test(mail.htmlContent));
 check('the plain-text copy has the same link', mail.textContent.includes(link.href));
 const done = await auth('accounts:resetPassword', { oobCode: link.searchParams.get('oobCode'), newPassword:'newpass1' });
 check('the code in the email really changes the password', done.email === 'reset-me@test.com', JSON.stringify(done));
