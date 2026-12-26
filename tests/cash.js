@@ -648,6 +648,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the charge set for it is what is taken off', await until(async()=> /₦16\.1/.test(await op.textContent('#entryCard'))), (await op.textContent('#entryCard')).match(/₦1\d[\d.]*/g)?.join() || '');
   check('staff can log with it too', await until(()=> shows(sp, '#providerSeg [data-val="PalmPay"]')));
   await op.fill('#amount', ''); await op.fill('#customerFee', ''); await op.click('#typeSeg [data-val="Withdrawal"]'); await op.click('#providerSeg [data-val="Moniepoint"]');
+  check('the filter has the same tiles, in full rows', await op.evaluate(()=>{ const f = document.querySelector('#providerFilter'), on = [...f.children].filter(b => b.style.display !== 'none'); return on.length === 4 && on.slice(1).every(b => b.querySelector('.provider-avatar')) && f.style.getPropertyValue('--across') === '4'; }));
   check('...and count it in Daily Reports', await until(async()=> /t:PalmPay/.test(await termBoxes(op))), await termBoxes(op));
   await inSettings('setCatTerminals', async()=>{ await op.locator('#usePalmPay').click(); await until(async()=> /^PalmPay is off/.test(await text(op, '#usesStatus'))); });
   check('...and is back for everyone', await shows(op, '#providerSeg') && await until(()=> shows(sp, '#providerSeg')));
