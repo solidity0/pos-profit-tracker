@@ -4452,6 +4452,7 @@
   let cashUnsubs = [], pendingReady = false, countsReady = false, cashError = false;
   let pendingEditId = null;      // the entry whose Edit boxes are open
   let pendingPartId = null;      // the entry whose "Part payment" box is open
+  let pendingAsk = null;         // a change that waits for an answer: { id, ask, note, yes, no, onYes, onNo }
   let pendingRemindId = null;    // the entry whose Call and WhatsApp buttons are open (owner)
   let countPart = 'opening', countFormKey = '', countEditing = false;
   let lastToday = dayKey(new Date());
@@ -4460,7 +4461,7 @@
     cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
     pendingOpen = []; pendingRecent = []; counts = {};
     pendingReady = countsReady = cashError = false;
-    pendingPartId = pendingEditId = pendingRemindId = null; countFormKey = ''; countEditing = false;
+    pendingPartId = pendingEditId = pendingRemindId = pendingAsk = null; countFormKey = ''; countEditing = false;
   }
   function startCashListeners(){
     stopCashListeners();
@@ -4531,6 +4532,11 @@
   }
   const phoneText = d => /^234\d{10}$/.test(d || '') ? `0${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : d ? '+' + d : '';
   const BAD_PHONE = "That phone number isn't right. Enter it like 0803 123 4567, or leave it empty.";
+  function addPending({ name, phone, amount, givenDay, dueDay }){
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    fb.setDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
+      loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => cashStatus('#pendingStatus', 'Not saved: ' + err.message, 'error'));
+  }
   $('#pendingAddBtn').addEventListener('click', ()=>{
     const name = $('#pendingName').value.trim(), amount = money2(numVal('#pendingAmount'));
     const today = dayKey(new Date()), givenDay = $('#pendingGiven').value || today, dueDay = $('#pendingDue').value || null;
@@ -4543,19 +4549,20 @@
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(givenDay > today) return fail("The date given can't be in the future.");
     if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
-    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    fb.setDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
-      loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => fail('Not saved: ' + err.message));
+    addPending({ name, phone, amount, givenDay, dueDay });
     $('#pendingPhone').value = ''; openPendingForm(false);
     $('#pendingName').value = ''; $('#pendingAmount').value = ''; $('#pendingDue').value = ''; $('#pendingGiven').value = today;
     cashStatus('#pendingStatus', 'Added ✓', 'deepgreen');
   });
   // Anyone on the team can correct an entry. What it said before is kept with it, for Activity.
-  function editPending(id){
+  // how: what was answered about a changed amount. 'fix' = only corrected; 'same' = money moved, so it's
+  // kept as it was and the difference is a new entry or a payment.
+  function editPending(id, how){
     const p = pendingOpen.find(x => x.id === id);
     if(!p) return;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
-    const name = $('#pendingEditName').value.trim(), amount = money2(numVal('#pendingEditAmount')), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
+    let amount = money2(numVal('#pendingEditAmount'));
+    const name = $('#pendingEditName').value.trim(), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
     const phoneTyped = $('#pendingEditPhone').value.trim(), phone = phoneFrom(phoneTyped);
     if(phoneTyped && !phone) return fail(BAD_PHONE);
     if(!name) return fail("Enter the customer's name.");
@@ -4564,6 +4571,16 @@
     if(!givenDay) return fail('Choose the date given.');
     if(givenDay > dayKey(new Date())) return fail("The date given can't be in the future.");
     if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
+    // The report needs to know whether money moved, so it's asked instead of guessed.
+    const diff = money2(amount - p.amount);
+    if(diff && how !== 'fix'){
+      pendingAsk = diff > 0
+        ? { id, ask: `Did ${p.name} collect the extra ${fmt(diff)} today?`, yes: 'Yes, today', no: 'No, correcting it', onYes: ()=>{ if(editPending(id, 'same')) addPending({ name, phone, amount: diff, givenDay: dayKey(new Date()), dueDay: dueDay && dueDay < dayKey(new Date()) ? null : dueDay }); }, onNo: ()=> editPending(id, 'fix') }
+        : { id, ask: `Did ${p.name} pay the ${fmt(-diff)} today?`, yes: 'Yes, paid today', no: 'No, correcting it', onYes: ()=>{ if(editPending(id, 'same')) payPending(id, -diff, false); }, onNo: ()=> editPending(id, 'fix') };
+      if(how !== 'same') return renderPending();
+    }
+    if(how === 'same') amount = p.amount;
+    pendingAsk = null;
     const what = [];
     if(name !== p.name) what.push(`${p.name} renamed ${name}`);
     if(amount !== p.amount) what.push(`${fmt(p.amount)} → ${fmt(amount)}`);
@@ -4578,18 +4595,27 @@
       cashStatus('#pendingStatus', 'Changes saved ✓', 'deepgreen');
     }
     renderPending();
+    return true;
   }
-  function payPending(id, amount){
+  // An older debt added today, or one raised today: a payment may only be bringing it up to date.
+  const broughtUp = p =>{ const on = ms => dayKey(new Date(ms)) === dayKey(new Date()); return (p.createdAt && on(p.createdAt.toMillis()) && p.givenDay < dayKey(new Date())) || (p.edits || []).some(x => x.to > x.from && on(x.atMs)); };
+  // old: written down now but paid before (asked when it could be either).
+  function payPending(id, amount, old){
     const p = pendingOpen.find(x => x.id === id);
     if(!p) return;
     const left = owedLeft(p);
     amount = money2(amount);
     if(!(amount > 0)) return cashStatus('#pendingStatus', 'Enter the amount paid back.', 'error');
     if(amount > left) return cashStatus('#pendingStatus', `Only ${fmt(left)} is left to pay.`, 'error');
+    if(old === undefined && broughtUp(p)){
+      pendingAsk = { id, ask: `Was the ${fmt(amount)} paid today?`, yes: 'Yes, today', no: 'No, before today', onYes: ()=> payPending(id, amount, false), onNo: ()=> payPending(id, amount, true) };
+      return renderPending();
+    }
+    pendingAsk = null;
     const paid = p.paid + amount;
     fb.updateDoc(bdoc('pending', id), {
       paid, settled: paid >= p.amount - 0.005, lastPaidAt: fb.serverTimestamp(),
-      payments: (p.payments || []).concat({ amount, day: dayKey(new Date()), by: currentUser.uid, atMs: Date.now() })
+      payments: (p.payments || []).concat({ amount, day: dayKey(new Date()), by: currentUser.uid, atMs: Date.now(), ...(old === undefined ? {} : { old }) })
     }).catch(err => cashStatus('#pendingStatus', 'Not saved: ' + err.message, 'error'));
     pendingPartId = null;
     renderPending();
@@ -4734,8 +4760,8 @@
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
           <div class="row2 cash-dates"><div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
           <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" required aria-required="false" /></div></div>
-          <div class="hint">For correcting a mistake. If they collected more cash, add it as a new entry instead.</div>
           <button type="button" class="addbtn owed-edit-save">Save changes</button></div>` : ''}
+        ${pendingAsk && pendingAsk.id === p.id ? `<div class="owed-question" role="group" aria-label="${escapeHtml(pendingAsk.ask)}"><b>${escapeHtml(pendingAsk.ask)}</b><small>So the next report knows whether money moved.</small><div><button type="button" data-answer="onYes">${pendingAsk.yes}</button><button type="button" data-answer="onNo">${pendingAsk.no}</button></div></div>` : ''}
       </div>`;
     }).join('');
     if(WA_PHONE && waChoice() && open.some(remindPhone)){
@@ -4748,10 +4774,11 @@
       const full = el.querySelector('.owed-full'), rm = el.querySelector('.owed-remove'), save = el.querySelector('.owed-save');
       full.addEventListener('click', ()=> tapPending('full:' + id, ()=> payPending(id, owedLeft(p))));
       el.querySelector('.owed-some').addEventListener('click', ()=>{
-        pendingPartId = pendingPartId === id ? null : id; pendingEditId = null;
+        pendingPartId = pendingPartId === id ? null : id; pendingEditId = pendingAsk = null;
         renderPending();
         const box = $('#pendingPartAmount'); if(box) box.focus();
       });
+      el.querySelectorAll('.owed-question button').forEach(b => b.addEventListener('click', ()=>{ const q = pendingAsk; if(q) q[b.dataset.answer](); }));
       const edit = el.querySelector('.owed-edit'), form = el.querySelector('.owed-edit-form');
       const ways = el.querySelector('.owed-ways');
       if(ways) ways.addEventListener('click', ()=>{
@@ -4780,7 +4807,7 @@
       // Redrawn a moment later, so the link that was tapped still opens.
       if(!waChoice()) el.querySelectorAll('.owed-reach .owed-wa').forEach(a => a.addEventListener('click', ()=>{ setWaChoice(a.dataset.wa); waAsking = false; setTimeout(renderPending, 400); }));
       if(edit) edit.addEventListener('click', ()=>{
-        pendingEditId = pendingEditId === id ? null : id; pendingPartId = null;
+        pendingEditId = pendingEditId === id ? null : id; pendingPartId = pendingAsk = null;
         renderPending();
         const box = $('#pendingEditAmount'); if(box) box.focus();
       });
@@ -5367,12 +5394,70 @@
     const corrected = p => (p.edits || []).filter(x => x.atMs > at).reduce((a, x)=> a + x.to - x.from, 0);
     return money2(allPending().reduce((sum, p)=> sum + (p.id in r.owed ? r.owed[p.id] + corrected(p) : p.givenDay < day ? p.amount : 0), 0));
   }
+  // Payments that were only being written down, not made that day: said so when they were recorded.
+  // Before that was asked: marked paid within minutes of the debt being raised (14,000 left becomes
+  // 20,000 with 6,000 paid), or of an older debt being added. No money came in, so none is expected.
+  const OLD_PAID_WITHIN = 10 * 60000;
+  function oldPaid(p, x){
+    if(x.old !== undefined) return x.old ? x.amount : 0;
+    const edits = p.edits || [], added = p.createdAt ? p.createdAt.toMillis() : 0;
+    const raised = edits.map(e => ({ at: e.atMs, by: e.to - e.from }));
+    if(added && p.givenDay < dayKey(new Date(added))) raised.unshift({ at: added, by: edits.length ? edits[0].from : p.amount });
+    const pays = (p.payments || []).map(y => ({ of: y, at: y.atMs, left: y.old === undefined ? y.amount : 0, was: 0 }));
+    raised.filter(e => e.by > 0).forEach(e => pays.filter(y => y.at >= e.at && y.at <= e.at + OLD_PAID_WITHIN).forEach(y =>{
+      const n = Math.min(e.by, y.left);
+      e.by -= n; y.left -= n; y.was += n;
+    }));
+    return pays.find(y => y.of === x).was;
+  }
+  // How Pending changed between a report (base, saved for baseDay) and the one being saved for day,
+  // leaving out what moved money: customers paying, and cash given to them. Those change the cash or
+  // a terminal by as much, so the total stays the same. What's left is debts corrected, older ones
+  // added, ones removed as mistakes and old payments written down: the total changes, but no money did.
+  function pendingFixed(base, baseDay, day, part, now){
+    if(!base.owed || savedPending(base) === undefined) return null;
+    const at = profitTakenAt(base), late = dayKey(new Date(at)) > baseDay; // a Night saved after midnight is still that day's
+    const since = x => (late ? x.day > baseDay : x.atMs > at) && (part !== 'closing' || x.day <= day);
+    let fixed = now - savedPending(base), old = 0;
+    allPending(true).forEach(p =>{
+      const known = p.id in base.owed && !(late && p.givenDay > baseDay);
+      if(!known && p.givenDay > day) return;
+      // Cash handed out since. (Dated an earlier day than it was added, it had gone by that report.)
+      if(!known && !p.deleted && p.givenDay >= baseDay && !(p.createdAt && p.givenDay < dayKey(new Date(p.createdAt.toMillis())))) fixed -= p.edits && p.edits.length ? p.edits[0].from : p.amount;
+      (p.payments || []).filter(since).forEach(x =>{ const o = oldPaid(p, x); old += o; fixed += x.amount - o; });
+    });
+    return { corrected: money2(fixed), oldPaid: money2(old) };
+  }
+  // The same for reports saved before that was kept with them.
+  function oldPaidBetween(base, to){
+    const from = profitTakenAt(base);
+    return !base.owed ? 0 : money2(allPending().reduce((sum, p)=> sum + (p.payments || []).filter(x => x.atMs > from && x.atMs <= to).reduce((a, x)=> a + oldPaid(p, x), 0), 0));
+  }
   // What a saved report said was owed. It stays as it was, whatever is corrected, removed or
   // written down again under Pending later. (Mornings used to keep only who owed what.)
   const savedPending = r => r.pending !== undefined ? r.pending : r.owed ? money2(Object.values(r.owed).reduce((a, n)=> a + n, 0)) : undefined;
   // The pending a report is about to be saved with. An edit that keeps its first moment keeps this too.
   const keepsMoment = (part, base, saved) => part !== 'closing' && !!saved && base.owedAtMs === profitTakenAt(saved);
   const pendingToSave = (day, part, base, saved) => keepsMoment(part, base, saved) && savedPending(saved) !== undefined ? savedPending(saved) : reportPending(day, part, base);
+  // Everything a report is saved with besides what was counted.
+  function fillReport(data, day, part, c, before){
+    const saved = c[part], base = reportBase(day, part, c), kept = keepsMoment(part, base, saved);
+    Object.assign(data, base);
+    data.pending = pendingToSave(day, part, base, saved);
+    if(before){
+      Object.assign(data, { basePart: before, basePending: kept && saved.basePending !== undefined ? saved.basePending : before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (saved || {}).added || 0, takenOut: (saved || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
+      const fixed = kept ? { corrected: saved.corrected, oldPaid: saved.oldPaid } : pendingFixed(c[before], day, day, part, data.pending);
+      if(fixed) ['corrected', 'oldPaid'].forEach(k =>{ if(fixed[k] !== undefined) data[k] = fixed[k]; });
+    }
+    const prev = part === 'opening' && !saved ? handedFrom(day) : null;
+    if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
+    else if(saved && saved.from) data.from = Object.assign({}, saved.from);
+    if(data.from && !kept){
+      const was = (counts[data.from.day] || {})[data.from.part], fixed = was && pendingFixed(was, data.from.day, day, part, data.pending);
+      if(fixed) data.from.corrected = fixed.corrected;
+    }
+    return data;
+  }
   // The report a saved one was compared with (Nights saved by earlier versions: the Morning).
   function comparedWith(c, part){
     const r = c[part], base = r.basePart || (r.openingPending !== undefined ? 'opening' : null);
@@ -5586,7 +5671,7 @@
   function diffOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
     if(r.base) return r.diff;
-    return from ? money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount + handedMoved(tookBetween, from, day) - handedMoved(putInBetween, from, day)) : null;
+    return from ? money2(r.total - from.total - (from.corrected || 0) - handedProfit(from, day) + loanBetween(from, day).amount + handedMoved(tookBetween, from, day) - handedMoved(putInBetween, from, day)) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -5597,12 +5682,13 @@
     if(!base) return { base, pending, total, diff: null };
     // A debt corrected between the two reports is not money made or lost, so it gets a line of its own.
     const was = savedPending(c[base]) !== undefined ? savedPending(c[base]) : basePendingOf(x);
-    const start = money2(balances(c[base]) + was), corrected = money2(basePendingOf(x) - was);
+    const oldOnes = base === 'closing' && x.oldPaid === undefined ? 0 : x.oldPaid !== undefined ? x.oldPaid : oldPaidBetween(c[base], profitTakenAt(x));
+    const start = money2(balances(c[base]) + was), corrected = x.corrected !== undefined ? x.corrected : money2(basePendingOf(x) - was - oldOnes);
     const profit = money2(x.profit + movedProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - movedProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
     const took = tookBetween(profitTakenAt(c[base]), profitTakenAt(x)), putIn = putInBetween(profitTakenAt(c[base]), profitTakenAt(x));
     const expected = money2(start + corrected + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
-    return { base, pending, total, start, corrected, profit, loan, took, putIn, expected, diff: money2(total - expected) };
+    return { base, pending, total, start, corrected, oldPaid: oldOnes, profit, loan, took, putIn, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
     const root = $('#countResult');
@@ -5621,7 +5707,7 @@
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, corrected: r.corrected, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, corrected: r.corrected, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, corrected: x.from.corrected, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
         html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + fixedLine(was.corrected) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + putInLine(was.putIn) + (was.profit || was.corrected || was.took || was.putIn || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + (was.corrected || 0) + was.profit - was.took + was.putIn - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
@@ -5639,6 +5725,7 @@
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
+        if(r.oldPaid) html += `<div class="hint">${fmt(r.oldPaid)} was marked paid, but written down as an old payment, so it isn't expected in the cash or terminals.</div>`;
         // An entry deleted or restored since, rather than one logged late (those are below).
         const then = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day && Date.parse(t.date) <= profitTakenAt(x)).length;
         if(part === 'closing' && !c.closingTo && reportOpen(x) && then < x.txCount) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
@@ -5704,13 +5791,7 @@
     // A correction keeps who logged it first, and when.
     if(c[part]) Object.assign(data, { firstBy: c[part].firstBy || c[part].by, firstAtMs: c[part].firstAtMs || c[part].atMs,
       changes: (c[part].changes || (c[part].firstBy ? [{ by: c[part].by, atMs: c[part].atMs, from: countCompare(day, part).total }] : [])).concat({ by: data.by, atMs: data.atMs, from: countCompare(day, part).total }) });
-    const base = reportBase(day, part, c);
-    Object.assign(data, base);
-    data.pending = pendingToSave(day, part, base, c[part]);
-    if(before) Object.assign(data, { basePart: before, basePending: keepsMoment(part, base, c[part]) && c[part].basePending !== undefined ? c[part].basePending : before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
-    const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
-    if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
-    else if(c[part] && c[part].from) data.from = c[part].from;
+    fillReport(data, day, part, c, before);
     armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
       if(part === 'closing') noteSummary(day);
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })

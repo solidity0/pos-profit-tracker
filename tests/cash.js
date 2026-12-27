@@ -208,8 +208,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('.owed-item:has-text("Ada") .owed-some'); await op.fill('#pendingPartAmount', '40000'); await op.click('.owed-save');
   check('more than is owed is refused', /Only ₦30,000 is left/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   await op.fill('#pendingPartAmount', '10000'); await op.click('.owed-save');
+  check('a debt from before, only added today: it asks when the money was paid', /Was the ₦10,000 paid today\?/.test(await op.textContent('.owed-question')));
+  await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-question.png') });
+  await op.click('.owed-question button:has-text("Yes, today")');
   check('a part payment leaves the rest', await until(async()=> /₦20,000[\s\S]*Paid ₦10,000 of ₦30,000/.test(await op.locator('.owed-item:has-text("Ada")').first().textContent())));
-  await twice(op, '.owed-item:has-text("Jim") .owed-full');
+  await twice(op, '.owed-item:has-text("Jim") .owed-full'); await op.click('.owed-question button:has-text("Yes, today")');
   check('paid in full moves it to Paid back', await until(async()=> !/Jim/.test(await text(op, '#pendingList')) && /Jim/.test(await text(op, '#pendingPaid'))));
   check('...with the date and time it was paid', /Paid back \d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]mRecorded by Boss/.test(await text(op, '#pendingPaid')), await text(op, '#pendingPaid'));
   // Tapping a paid-back entry shows everyone who touched it.
@@ -376,9 +379,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and the cursor stays where it was when a teammate adds one', await op.evaluate(()=>{ const i = document.activeElement; return i.id === 'pendingEditName' && i.selectionStart === 1 && i.selectionEnd === 3; }));
   check('...and keeps what is typed when a teammate adds one', (await op.inputValue('#pendingEditAmount')) === '1,250');
   await twice(op, '.owed-item:has-text("Zed") .owed-remove'); await until(async()=> !/Zed/.test(await text(op, '#pendingList')));
-  await op.fill('#pendingEditName', 'Tunde B'); await op.click('.owed-edit-save');
+  await op.fill('#pendingEditName', 'Tunde B'); await op.click('.owed-edit-save'); await op.click('.owed-question button:has-text("No, correcting it")');
   check('the new amount shows for everyone, with who edited it', await until(async()=> /Tunde B₦1,250[\s\S]*Edited by Boss/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
-  await sp.click('.owed-item:has-text("Tunde B") .owed-edit'); await sp.fill('#pendingEditAmount', '1300'); await sp.click('.owed-edit-save');
+  await sp.click('.owed-item:has-text("Tunde B") .owed-edit'); await sp.fill('#pendingEditAmount', '1300'); await sp.click('.owed-edit-save'); await sp.click('.owed-question button:has-text("No, correcting it")');
   check('staff can edit an entry too, and the owner sees who did', await until(async()=> /Tunde B₦1,300[\s\S]*Edited by Helper/.test(await text(op, '#pendingList'))), await text(sp, '#pendingStatus') + await text(op, '#pendingList'));
   await op.click('.owed-item:has-text("Ada") .owed-edit'); await op.fill('#pendingEditAmount', '9000'); await op.click('.owed-edit-save');
   check("it can't go below what is already paid", /₦10,000 is already paid back/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
@@ -410,7 +413,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await twice(op, '#countSaveBtn');
   check('...and includes everything owed', await until(async()=> /Pending₦93,800Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
   const report = async (part, v) => { await op.click(`#countPart button[data-val="${part}"]`); await fillCount(op, v); await zeros(op); await wait(400); await twice(op, '#countSaveBtn'); }; // (the button ignores a tap too soon after the last one)
-  const fix = async v => { await op.click('.owed-item:has-text("Bola") .owed-edit'); await op.fill('#pendingEditAmount', v); await op.click('.owed-edit-save'); };
+  const fix = async v => { await op.click('.owed-item:has-text("Bola") .owed-edit'); await op.fill('#pendingEditAmount', v); await op.click('.owed-edit-save'); await op.click('.owed-question button:has-text("No, correcting it")'); };
   await fix('4000');
   await owe(op, 'Written Again', '700', ymd(-3));
   await until(async()=> /₦93,500 owed/.test(await text(op, '#pendingTotal'))); await wait(300);
