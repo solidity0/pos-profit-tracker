@@ -5810,8 +5810,10 @@
   function findBusiness(user){
     stopAccessListeners();
     showGate('loading', 'Checking access…');
-    let decided = false;
+    let decided = false, answered;
+    const answer = new Promise(done => { answered = done; }); // Firebase itself has said whether they own a business
     accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'businesses', user.uid), { includeMetadataChanges: true }, (snap)=>{
+      if(!snap.metadata.fromCache) answered();
       if(snap.exists() && snap.data().suspended){
         // The phone's saved copy may be out of date (e.g. just restored): when online, wait
         // for Firebase's live answer before locking anyone out.
@@ -5849,8 +5851,8 @@
       if(snap.metadata.fromCache && !navigator.onLine){ showGate('loading', 'No internet connection — connect once to finish signing in.'); return; }
       if(pendingSignup) return; // their business is being created right now
       decided = true;
-      findStaffBusiness(user);
-    }, ()=> { if(!decided){ decided = true; findStaffBusiness(user); } }));
+      findStaffBusiness(user, answer);
+    }, ()=> { answered(); if(!decided){ decided = true; findStaffBusiness(user, answer); } }));
   }
 
   // Nothing saved on this phone about this login, and Firebase hasn't answered: that says nothing
@@ -5861,7 +5863,7 @@
     return true;
   }
 
-  function findStaffBusiness(user){
+  function findStaffBusiness(user, answer){
     let known = null; // what was last acted on, since an answer from Firebase can repeat the phone's own copy
     const notAddedMsg = `This account (${displayLogin(user.email) || user.uid}) doesn't have access to a ledger. Ask your business owner to add it in Settings → Team.`;
     accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'users', user.uid), { includeMetadataChanges: true }, async (snap)=>{
@@ -5870,13 +5872,16 @@
       if(now === known) return;
       known = now;
       if(!snap.exists()){
+        // Not on anyone's team. Never offered a new business before it's sure they don't own one already.
+        await answer;
+        if(role || currentUser !== user) return;
         if(user.uid === LEGACY_OWNER_UID){ if(!rejectLoginMismatch('owner')) showSetup(true); return; }
         // Someone on the original ledger whose owner hasn't moved it across yet.
         try{
           const legacy = await fb.getDoc(fb.doc(fb.db, 'staff', user.uid));
           if(legacy.exists()){ lockOut('Your business is moving to the new version of the ledger. Ask the owner to sign in once to finish, then sign in again.'); return; }
         }catch(e){}
-        if(role) return; // their own business was found meanwhile
+        if(role || currentUser !== user) return; // their own business was found meanwhile
         if(loginIntent === 'staff'){ lockOut(notAddedMsg); return; }
         showSetup(false); // an owner whose sign-up didn't finish
         return;

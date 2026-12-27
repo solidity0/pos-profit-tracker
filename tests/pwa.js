@@ -183,7 +183,9 @@ function sideAware(p){
   await q.click('#authRole button[data-val="owner"]'); await q.fill('#authEmail', 'owner@test.com'); await q.fill('#authPassword', 'secret123'); await q.click('#authSubmit');
   check('a new phone on a weak connection says so, not that the login has no access', await until(async()=> /internet is weak/.test(await q.evaluate(()=> document.body.innerText)), 25000), (await q.evaluate(()=> document.body.innerText)).slice(0, 160).replace(/\s+/g, ' '));
   await c2.unrouteAll({ behavior: 'ignoreErrors' }); await letGo(); await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  await q.evaluate(()=>{ window.__asked = false; new MutationObserver(()=>{ if(document.getElementById('setupForm').offsetParent) window.__asked = true; }).observe(document.body, { subtree: true, childList: true, attributes: true }); });
   check('...and the ledger opens by itself when it gets through', await until(()=> q.isVisible('#appWrap'), 75000), (await q.evaluate(()=> document.body.innerText)).slice(0, 120).replace(/\s+/g, ' '));
+  await wait(2500); check('...without ever asking an owner to set up a new business', !(await q.evaluate(()=> window.__asked)) && await q.isVisible('#appWrap'));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);
