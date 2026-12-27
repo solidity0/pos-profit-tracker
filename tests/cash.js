@@ -751,14 +751,16 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
   const wa = async name => { const item = op.locator(`.owed-item:has-text("${name}")`), a = item.locator('.owed-wa'); if(!(await a.count())) await item.locator('.owed-ways').click({ timeout: 2000 }); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
   const late = await wa('Late & Co');
-  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You were given ₦4,500 on \d{1,2} \w{3,4} \d{4}\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
+  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^\*PAYMENT REMINDER\*\nTest Shop\n\nHello Late & Co,\n\nThis is a reminder of the money you have left to pay back\.\n\n\*Date given:\* \w+day, \d{1,2} [A-Z][a-z]+ \d{4}\n\*Amount given:\* ₦4,500\n\*Balance left:\* ₦4,500\n\*Pay back by:\* \w+day, \d{1,2} [A-Z][a-z]+ \d{4} \(OVERDUE\)\n\nThank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
   check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
   await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'No Phone'); await op.fill('#pendingAmount', '100');
   for(const bad of ['0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /That phone number isn't right/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
   await op.fill('#pendingPhone', '+234 0805-555 0000'); await op.click('#pendingAddBtn');
   check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
   const saidNow = (await wa('No Phone')).to.searchParams.get('text');
-  check('one added on the day it was given says the time too', /You were given ₦100 on \d{1,2} \w{3,4} \d{4} at \d{1,2}:\d{2} [ap]m\. You have ₦100 left to pay back\./i.test(saidNow), saidNow);
+  check('one added on the day it was given says the time too', /\*Date given:\* \w+day, \d{1,2} [A-Z][a-z]+ \d{4} at \d{1,2}:\d{2}\s[AP]M\n\*Amount given:\* ₦100\n\*Balance left:\* ₦100\n\nThank you\.$/.test(saidNow), saidNow);
+  const partly = op.locator('.owed-item:has-text("No Phone")'); await partly.locator('.owed-some').click(); await op.fill('#pendingPartAmount', '40'); await partly.locator('.owed-save').click();
+  check('...and what has been paid so far', await until(async()=> /\*Amount given:\* ₦100\n\*Paid so far:\* ₦40\n\*Balance left:\* ₦60\n/.test((await wa('No Phone')).to.searchParams.get('text'))), (await wa('No Phone')).to.searchParams.get('text'));
   await emu.adminWrite(`businesses/${OWNER}/pending/old`, Object.assign(F({ name: 'Old One', amount: 700, givenDay: ymd(-1), paid: 0, loggedBy: OWNER }), { payments: { arrayValue: {} }, settled: { booleanValue: false }, deleted: { booleanValue: false }, dueDay: { nullValue: null }, lastPaidAt: { nullValue: null }, createdAt: { timestampValue: new Date().toISOString() } }));
   const oldOne = sp.locator('.owed-item:has-text("Old One")');
   check('one added before has no number yet, so there is no Remind', await until(async()=> /Old One/.test(await text(op, '#pendingList'))) && (await op.locator('.owed-item:has-text("Old One") .owed-remind').count()) === 0 && !/Add number/.test(await text(op, '#pendingList')));
@@ -794,20 +796,21 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check("staff's Remind goes to the business owner, or can be copied", await until(async()=> (await staffWays()) === 'Copy message,WhatsApp' && /^https:\/\/wa\.me\/2348099990000\?/.test(await lateStaff.locator('.owed-wa').getAttribute('href'))), await staffWays());
   check('their buttons line up in the same two columns', (await cols('.owed-actions button')) === [await cols('.owed-reach > *'), await cols('.owed-reach > *')].join() && (await lateStaff.locator('.owed-actions button').allTextContents()).join() === 'Paid in full,Part payment,Edit,Remind owner', await cols('.owed-actions button') + ' / ' + await cols('.owed-reach > *'));
   const told = new URL(await lateStaff.locator('.owed-wa').getAttribute('href')).searchParams.get('text');
-  check('...saying who owes, how much and when it was due', /^Hello Boss, this is a reminder that Late & Co \(0803 123 4567\) was given ₦4,500 on \d{1,2} \w{3,4} \d{4} by Test Shop, and has ₦4,500 left to pay back\. It was due on .+\.$/.test(told), told);
+  check('...saying who owes, how much and when it was due', /^\*PENDING PAYMENT REMINDER\*\nTest Shop\n\nHello Boss,\n\nThis customer still has money left to pay back\.\n\n\*Customer:\* Late & Co\n\*Phone number:\* 0803 123 4567\n\*Date given:\* \w+day, \d{1,2} [A-Z][a-z]+ \d{4}\n\*Amount given:\* ₦4,500\n\*Balance left:\* ₦4,500\n\*Pay back by:\* \w+day, \d{1,2} [A-Z][a-z]+ \d{4} \(OVERDUE\)\n\nThank you\.$/.test(told), told);
   await lateStaff.locator('.owed-copy').click();
   check('Copy message says it is copied', await until(async()=> /^Copied ✓/.test(await staffWays())), await staffWays());
-  check('...and it is the same message, ready to paste', (await sp.evaluate(()=> navigator.clipboard.readText())) === told);
+  const plain = told.replace(/\*/g, ''), same = x => x.replace(/\r/g, '') === plain;
+  check('...and it is the same message, ready to paste, without the marks for bold', same(await sp.evaluate(()=> navigator.clipboard.readText())));
   check('...then the button is ready again', await until(async()=> /^Copy message/.test(await staffWays()), 5000), await staffWays());
   await sp.evaluate(()=>{ navigator.clipboard.writeText = ()=> Promise.reject(new Error('blocked')); document.addEventListener('copy', ()=>{ window.oldWay = document.activeElement.value; }); });
   await lateStaff.locator('.owed-copy').click();
-  check('...on an older phone too', await until(async()=> /^Copied ✓/.test(await staffWays())) && (await sp.evaluate(()=> window.oldWay)) === told, await staffWays());
+  check('...on an older phone too', await until(async()=> /^Copied ✓/.test(await staffWays())) && same(await sp.evaluate(()=> window.oldWay)), await staffWays());
   const to = await sp.$$eval('.owed-item a', a => a.map(x => x.href));
   check('...and nothing on a staff phone writes to or calls a customer', to.length === 1 && to.every(h => h.startsWith('https://wa.me/2348099990000?')), String(to.length));
   // A phone with WhatsApp Business: chosen once, then remembered.
   for(const [phone, ua, right] of [
-    ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', h => h.startsWith('whatsapp-smb://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C')],
-    ['an Android phone', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36', h => h.startsWith('intent://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C') && /#Intent;scheme=whatsapp;package=com\.whatsapp\.w4b;S\.browser_fallback_url=https%3A%2F%2Fwa\.me%2F2348031234567[^;]*;end$/.test(h)]]){
+    ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', h => h.startsWith('whatsapp-smb://send?phone=2348031234567&text=*PAYMENT%20REMINDER*%0ATest%20Shop%0A%0AHello%20Late%20%26%20Co%2C')],
+    ['an Android phone', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36', h => h.startsWith('intent://send?phone=2348031234567&text=*PAYMENT%20REMINDER*%0ATest%20Shop%0A%0AHello%20Late%20%26%20Co%2C') && /#Intent;scheme=whatsapp;package=com\.whatsapp\.w4b;S\.browser_fallback_url=https%3A%2F%2Fwa\.me%2F2348031234567[^;]*;end$/.test(h)]]){
     const cdp = await op.context().newCDPSession(op); await cdp.send('Emulation.setUserAgentOverride', { userAgent: ua });
     await op.evaluate(()=> localStorage.removeItem('ledger_whichWhatsApp'));
     const openIt = async ()=>{ await op.goto(PAGE); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await op.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); }); await lateOne.locator('.owed-ways').click(); };
