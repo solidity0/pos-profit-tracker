@@ -5219,6 +5219,12 @@
     const corrected = p => (p.edits || []).filter(x => x.atMs > at).reduce((a, x)=> a + x.to - x.from, 0);
     return money2(allPending().reduce((sum, p)=> sum + (p.id in r.owed ? r.owed[p.id] + corrected(p) : p.givenDay < day ? p.amount : 0), 0));
   }
+  // What a saved report said was owed. It stays as it was, whatever is corrected, removed or
+  // written down again under Pending later. (Mornings used to keep only who owed what.)
+  const savedPending = r => r.pending !== undefined ? r.pending : r.owed ? money2(Object.values(r.owed).reduce((a, n)=> a + n, 0)) : undefined;
+  // The pending a report is about to be saved with. An edit that keeps its first moment keeps this too.
+  const keepsMoment = (part, base, saved) => part !== 'closing' && !!saved && base.owedAtMs === profitTakenAt(saved);
+  const pendingToSave = (day, part, base, saved) => keepsMoment(part, base, saved) && savedPending(saved) !== undefined ? savedPending(saved) : reportPending(day, part, base);
   // The report a saved one was compared with (Nights saved by earlier versions: the Morning).
   function comparedWith(c, part){
     const r = c[part], base = r.basePart || (r.openingPending !== undefined ? 'opening' : null);
@@ -5386,7 +5392,7 @@
     root._html = html; root.innerHTML = html;
   }
   function renderCountTotals(){
-    const day = countDay(), pending = reportPending(day, countPart, reportBase(day, countPart, counts[day] || {}));
+    const day = countDay(), c = counts[day] || {}, pending = pendingToSave(day, countPart, reportBase(day, countPart, c), c[countPart]);
     const cash = cashEntered().reduce((a, n)=> a + n, 0);
     let inTerminals = 0;
     document.querySelectorAll('#countFields input[data-key^="t:"]').forEach(i => { inTerminals += countVal(i.dataset.key); });
@@ -5436,15 +5442,17 @@
   function countCompare(day, part){
     const c = counts[day], x = c[part], base = comparedWith(c, part), next = PARTS.find(p => c[p] && comparedWith(c, p) === part);
     const basePendingOf = r => r.basePending !== undefined ? r.basePending : r.openingPending;
-    const pending = x.pending !== undefined ? x.pending : next ? basePendingOf(c[next]) : reportPending(day, part, x);
+    const pending = savedPending(x) !== undefined ? savedPending(x) : next ? basePendingOf(c[next]) : reportPending(day, part, x);
     const total = money2(balances(x) + pending);
     if(!base) return { base, pending, total, diff: null };
-    const start = money2(balances(c[base]) + basePendingOf(x));
+    // A debt corrected between the two reports is not money made or lost, so it gets a line of its own.
+    const was = savedPending(c[base]) !== undefined ? savedPending(c[base]) : basePendingOf(x);
+    const start = money2(balances(c[base]) + was), corrected = money2(basePendingOf(x) - was);
     const profit = money2(x.profit + movedProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - movedProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
     const took = tookBetween(profitTakenAt(c[base]), profitTakenAt(x)), putIn = putInBetween(profitTakenAt(c[base]), profitTakenAt(x));
-    const expected = money2(start + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
-    return { base, pending, total, start, profit, loan, took, putIn, expected, diff: money2(total - expected) };
+    const expected = money2(start + corrected + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
+    return { base, pending, total, start, corrected, profit, loan, took, putIn, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
     const root = $('#countResult');
@@ -5457,13 +5465,14 @@
     const loanLine = l => l && l.amount ? line(l.name, '−' + fmt(l.amount), 'minus') : '';
     const tookLine = n => n ? line('Taken out by the owner', '−' + fmt(n), 'minus') : '';
     const putInLine = n => n ? line('Added by the owner', '+' + fmt(n)) : '';
+    const fixedLine = n => n ? line('Pending corrected', signedFmt(n), n < 0 ? 'minus' : '') : '';
     const reportHtml = part =>{
       const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
-        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
-        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + putInLine(was.putIn) + (was.profit || was.took || was.putIn || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + was.profit - was.took + was.putIn - (was.loan ? was.loan.amount : 0)))) : '')
+        const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, corrected: r.corrected, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
+        html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + fixedLine(was.corrected) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + putInLine(was.putIn) + (was.profit || was.corrected || was.took || was.putIn || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + (was.corrected || 0) + was.profit - was.took + was.putIn - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
         // With all the day's reports in, how the whole day came out too.
@@ -5476,7 +5485,7 @@
           const made = list => money2(list.reduce((a, d)=> a + d.profit + d.diff, 0)), n = made([r]), all = made(diffs);
           html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day ${signedFmt(all)}` : ''}</small></div>`;
         }
-        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)
+        html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + fixedLine(r.corrected) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
@@ -5547,9 +5556,8 @@
       changes: (c[part].changes || (c[part].firstBy ? [{ by: c[part].by, atMs: c[part].atMs, from: countCompare(day, part).total }] : [])).concat({ by: data.by, atMs: data.atMs, from: countCompare(day, part).total }) });
     const base = reportBase(day, part, c);
     Object.assign(data, base);
-    // A Morning's pending is worked out from what it stands on, until a later report settles it.
-    if(part !== 'opening') data.pending = reportPending(day, part, base);
-    if(before) Object.assign(data, { basePart: before, basePending: before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
+    data.pending = pendingToSave(day, part, base, c[part]);
+    if(before) Object.assign(data, { basePart: before, basePending: keepsMoment(part, base, c[part]) && c[part].basePending !== undefined ? c[part].basePending : before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
     const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
     if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
     else if(c[part] && c[part].from) data.from = c[part].from;
