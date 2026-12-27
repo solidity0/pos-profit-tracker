@@ -107,8 +107,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
 
   // ---------- pending, given before today ----------
   await card(op, 'pending');
-  const owe = async (p, name, amount, given, due) => { await p.fill('#pendingName', name); await p.fill('#pendingAmount', amount); await p.fill('#pendingGiven', given); if(due) await p.fill('#pendingDue', due); await p.click('#pendingAddBtn'); };
-  await op.click('#pendingAddBtn');
+  const owe = async (p, name, amount, given, due) => { if(!(await p.isVisible('#pendingForm'))) await p.click('#pendingNewBtn'); await p.fill('#pendingName', name); await p.fill('#pendingPhone', '0803 123 4567'); await p.fill('#pendingAmount', amount); await p.fill('#pendingGiven', given); if(due) await p.fill('#pendingDue', due); await p.click('#pendingAddBtn'); };
+  check('Pending opens on who owes, with the form for adding one closed', !(await op.isVisible('#pendingForm')) && await op.isVisible('#pendingNewBtn') && await op.isVisible('#pendingList'));
+  await op.click('#pendingNewBtn'); await op.click('#pendingAddBtn');
   check('pending needs a name', /customer's name/.test(await text(op, '#pendingStatus')));
   await owe(op, 'Ada', '30000', ymd(-3), ymd(-1)); await owe(op, 'Jim', '1500', ymd(-3)); await owe(op, 'Chidi', '39800', ymd(-3));
   await owe(op, 'Amaka', '27000', ymd(-3), ymd(2)); await owe(op, 'Anita <b>', '2000', ymd(-3));
@@ -743,10 +744,23 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('tapping one opens that report', await until(()=> op.evaluate(d => document.getElementById('countDay').value === d, ymd(-20))));
   // ---------- a reminder on WhatsApp ----------
   await op.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); });
-  await op.fill('#pendingDue', ''); await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
+  await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
   const wa = async name => { const a = op.locator(`.owed-item:has-text("${name}") .owed-remind`); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
   const late = await wa('Late & Co');
-  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
+  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
+  check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
+  await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'No Phone'); await op.fill('#pendingAmount', '100');
+  for(const bad of ['', '0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /Enter the customer's phone number/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
+  await op.fill('#pendingPhone', '+234 0805-555 0000'); await op.click('#pendingAddBtn');
+  check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
+  await emu.adminWrite(`businesses/${OWNER}/pending/old`, Object.assign(F({ name: 'Old One', amount: 700, givenDay: ymd(-1), paid: 0, loggedBy: OWNER }), { payments: { arrayValue: {} }, settled: { booleanValue: false }, deleted: { booleanValue: false }, dueDay: { nullValue: null }, lastPaidAt: { nullValue: null }, createdAt: { timestampValue: new Date().toISOString() } }));
+  const oldOne = sp.locator('.owed-item:has-text("Old One")');
+  check('one added before has no number yet, and asks for it', await until(async()=> /Add number/.test(await oldOne.textContent())));
+  await oldOne.locator('.owed-number').click();
+  check('...opening its details at the number', await sp.evaluate(()=> document.activeElement.id === 'pendingEditPhone'));
+  await sp.keyboard.type('08077778888'); await sp.click('.owed-edit-save');
+  check('...and staff can then remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
+  check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
   check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
   check('staff can remind a customer too', await until(async()=> (await sp.locator('.owed-remind').count()) > 0));
   // ---------- the emails to the owner (the email service itself has its own tests) ----------
@@ -769,6 +783,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await wait(4000); check('...only once', mails('/backup').length === 1, String(mails('/backup').length));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await op.click('#setCatBackup .settings-row');
   check('Settings says when it went', await until(async()=> /Last sent .+, with \d+ transactions?\.$/.test(await text(op, '#autoBackupHint'))), await text(op, '#autoBackupHint'));
+  const knob = () => op.evaluate(()=>{ const i = document.getElementById('autoBackup'); i.style.transition = 'none'; return getComputedStyle(i).backgroundColor + ' ' + getComputedStyle(i, '::after').backgroundColor; });
+  check('a switch that is on is black with a white knob in day mode', (await knob()) === 'rgb(0, 0, 0) rgb(255, 255, 255)', await knob());
   await op.click('#autoBackup'); await week(9); await wait(4000);
   check('switched off, none goes', mails('/backup').length === 1, String(mails('/backup').length));
   await op.click('#mailBackupBtn');

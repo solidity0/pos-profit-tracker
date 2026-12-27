@@ -4249,18 +4249,44 @@
   const NOT_READY_MSG = "This isn't available yet. Check your connection and reload, or try again later.";
 
   // --- Pending
+  function openPendingForm(open){
+    $('#pendingForm').hidden = !open;
+    $('#pendingNewBtn').setAttribute('aria-expanded', String(open));
+    $('#pendingNewBtn').lastElementChild.textContent = open ? 'Close' : 'Add a customer who owes';
+  }
+  $('#pendingNewBtn').addEventListener('click', ()=>{
+    const open = $('#pendingForm').hidden;
+    openPendingForm(open);
+    if(open) $('#pendingName').focus({ preventScroll: true });
+  });
+  // Kept with the country code and no spaces, as WhatsApp needs it: 0803 123 4567 is 2348031234567.
+  // Nothing back means it isn't a phone number.
+  function phoneFrom(text){
+    let d = text.replace(/\D/g, '');
+    if(!d || /[^\d\s()+.-]/.test(text)) return '';
+    if(d.startsWith('00')) d = d.slice(2);
+    if(d.startsWith('2340')) d = '234' + d.slice(4);
+    if(/^0\d{10}$/.test(d)) d = '234' + d.slice(1);
+    else if(/^[789]\d{9}$/.test(d)) d = '234' + d;
+    return (d.startsWith('234') ? /^234[789]\d{9}$/ : /^[1-9]\d{9,14}$/).test(d) ? d : '';
+  }
+  const phoneText = d => /^234\d{10}$/.test(d || '') ? `0${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : d ? '+' + d : '';
+  const BAD_PHONE = "Enter the customer's phone number, e.g. 0803 123 4567.";
   $('#pendingAddBtn').addEventListener('click', ()=>{
     const name = $('#pendingName').value.trim(), amount = money2(numVal('#pendingAmount'));
     const today = dayKey(new Date()), givenDay = $('#pendingGiven').value || today, dueDay = $('#pendingDue').value || null;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     if(cashError || !pendingReady) return fail(NOT_READY_MSG);
+    const phone = phoneFrom($('#pendingPhone').value);
     if(!name) return fail("Enter the customer's name.");
+    if(!phone) return fail(BAD_PHONE);
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(givenDay > today) return fail("The date given can't be in the future.");
     if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    fb.setDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
+    fb.setDoc(bdoc('pending', id), { name, phone, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
       loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => fail('Not saved: ' + err.message));
+    $('#pendingPhone').value = ''; openPendingForm(false);
     $('#pendingName').value = ''; $('#pendingAmount').value = ''; $('#pendingDue').value = ''; $('#pendingGiven').value = today;
     cashStatus('#pendingStatus', 'Added ✓', 'deepgreen');
   });
@@ -4270,6 +4296,9 @@
     if(!p) return;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     const name = $('#pendingEditName').value.trim(), amount = money2(numVal('#pendingEditAmount')), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
+    // One added before numbers were kept can stay without one.
+    const phoneTyped = $('#pendingEditPhone').value.trim(), phone = phoneFrom(phoneTyped);
+    if(phoneTyped ? !phone : p.phone) return fail(BAD_PHONE);
     if(!name) return fail("Enter the customer's name.");
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(amount < p.paid) return fail(`${fmt(p.paid)} is already paid back, so the amount can't be less than that.`);
@@ -4281,9 +4310,10 @@
     if(amount !== p.amount) what.push(`${fmt(p.amount)} → ${fmt(amount)}`);
     if(givenDay !== p.givenDay) what.push(`date given ${dayText(p.givenDay)} → ${dayText(givenDay)}`);
     if(dueDay !== (p.dueDay || null)) what.push(dueDay ? `pay back by ${dayText(dueDay)}` : 'pay-back date removed');
+    if(phone !== (p.phone || '')) what.push(p.phone ? 'phone number changed' : 'phone number added');
     pendingEditId = null;
     if(what.length){
-      fb.updateDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
+      fb.updateDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
         edits: (p.edits || []).concat({ by: currentUser.uid, atMs: Date.now(), from: p.amount, to: amount, name: p.name, what: (name === p.name ? name + ' · ' : '') + what.join(' · ') }) })
         .catch(err => fail('Not saved: ' + err.message));
       cashStatus('#pendingStatus', 'Changes saved ✓', 'deepgreen');
@@ -4327,10 +4357,10 @@
   const stampText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ' · ' + logTimeFormat.format(d); };
   // Everything that happened to an entry, in order, and who did it.
   const WHATSAPP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 20.500l1.300-4.200A8.500 8.500 0 1 1 8 19.400z"/><path d="M9 8.500c-.3 3.500 3 6.700 6.500 6.500l.6-1.700-2.100-1-1 .9c-1-.5-1.700-1.200-2.200-2.200l.9-1-1-2.100z"/></svg>';
-  // Opens WhatsApp with the message written; the person picks the customer there and sends it.
+  // Opens the customer's WhatsApp chat with the message written; the person sends it.
   function remindLink(p, today){
     const due = !p.dueDay ? '' : p.dueDay < today ? ` It was due on ${dayText(p.dueDay)}.` : p.dueDay === today ? ' It is due today.' : ` It is due on ${dayText(p.dueDay)}.`;
-    return 'https://wa.me/?text=' + encodeURIComponent(`Hello ${p.name}, this is a reminder${bizName ? ' from ' + bizName : ''}. You have ${fmt(owedLeft(p))} left to pay back.${due} Thank you.`);
+    return `https://wa.me/${p.phone}?text=` + encodeURIComponent(`Hello ${p.name}, this is a reminder${bizName ? ' from ' + bizName : ''}. You have ${fmt(owedLeft(p))} left to pay back.${due} Thank you.`);
   }
   const paidOpen = new Set(); // paid-back entries opened by a tap
   function pendingHistory(p){
@@ -4372,15 +4402,16 @@
       const due = p.dueDay ? ` · <span class="due${late ? ' late' : ''}">${late ? 'overdue since' : p.dueDay === today ? 'due today,' : 'due'} ${dayText(p.dueDay)}</span>` : '';
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
-        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
-        <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div><a class="owed-remind" href="${escapeHtml(remindLink(p, today))}" target="_blank" rel="noopener" aria-label="Remind ${escapeHtml(p.name)} on WhatsApp">${WHATSAPP_ICON}Remind</a></div>
+        <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
+        <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${p.phone ? `<a class="owed-remind" href="${escapeHtml(remindLink(p, today))}" target="_blank" rel="noopener" aria-label="Remind ${escapeHtml(p.name)} on WhatsApp">${WHATSAPP_ICON}Remind</a>` : `<button type="button" class="owed-remind owed-number" aria-label="Add a phone number for ${escapeHtml(p.name)}">Add number</button>`}</div>
         <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
           <div class="field"><label>Customer name</label><input type="text" id="pendingEditName" maxlength="40" autocomplete="off" /></div>
+          <div class="field"><label>Phone number</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
-          <div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
-          <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" /></div></div>
+          <div class="row2 cash-dates"><div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
+          <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" required aria-required="false" /></div></div>
           <div class="hint">For correcting a mistake. If they collected more cash, add it as a new entry instead.</div>
           <button type="button" class="addbtn owed-edit-save">Save changes</button></div>` : ''}
       </div>`;
@@ -4395,13 +4426,19 @@
         const box = $('#pendingPartAmount'); if(box) box.focus();
       });
       const edit = el.querySelector('.owed-edit'), form = el.querySelector('.owed-edit-form');
+      const number = el.querySelector('.owed-number');
+      if(number) number.addEventListener('click', ()=>{
+        pendingEditId = id; pendingPartId = null;
+        renderPending();
+        $('#pendingEditPhone').focus();
+      });
       if(edit) edit.addEventListener('click', ()=>{
         pendingEditId = pendingEditId === id ? null : id; pendingPartId = null;
         renderPending();
         const box = $('#pendingEditAmount'); if(box) box.focus();
       });
       if(form){
-        const start = { pendingEditName: p.name, pendingEditAmount: p.amount.toLocaleString('en-US'), pendingEditGiven: p.givenDay, pendingEditDue: p.dueDay || '' };
+        const start = { pendingEditName: p.name, pendingEditPhone: phoneText(p.phone), pendingEditAmount: p.amount.toLocaleString('en-US'), pendingEditGiven: p.givenDay, pendingEditDue: p.dueDay || '' };
         form.querySelectorAll('input').forEach(i =>{
           i.value = i.id in editTyped ? editTyped[i.id] : start[i.id];
           i.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); editPending(id); } });
