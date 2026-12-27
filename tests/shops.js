@@ -184,7 +184,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'First Shop · Big Boss · OWNER'); await openShop(op, 'Second Shop'); await isShop(op, 'Second Shop · Big Boss · OWNER');
   await settingsPage(op, 'setCatTeam'); await addStaff('Helper', 'helper@test.com', 'helper');
   check('they can then be added to the second', await until(async()=> /Helper added back ✓/.test(await op.textContent('#addStaffStatus'))) && (await doc(`users/${HELP}`)).businessId.stringValue === SECOND, await op.textContent('#addStaffStatus'));
-  await hp.click('#authBlockedSignOut'); await signIn(hp, 'helper', 'staff');
+  await hp.click('#authBlockedSignOut'); await hp.waitForSelector('#authForm', { state: 'visible' }); await signIn(hp, 'helper', 'staff');
   check('...and their login opens it', await isShop(hp, 'Second Shop · Helper · STAFF'), await label(hp));
   await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'Second Shop · Big Boss · OWNER'); await openShop(op, 'First Shop'); await isShop(op, 'First Shop · Big Boss · OWNER');
   await settingsPage(op, 'setCatTeam'); await op.click(`.team-restore[data-uid="${HELP}"]`); await wait(1500);
@@ -208,14 +208,24 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   for(const i of await rp.$$('#countFields input[data-key^="t:"]')) await i.fill('0');
   await rp.locator('#countFields input:not([data-key^="t:"])').first().fill('36000');
   await rp.click('#countSaveBtn'); await wait(500); await rp.click('#countSaveBtn');
-  const result = () => rp.textContent('#countResult'), balanced = async ()=> /Balanced/.test(await result()) && !/Pending corrected/.test(await result()) && /₦6,000 was marked paid just after/.test(await result());
+  const result = () => rp.textContent('#countResult'), balanced = async ()=> /Balanced/.test(await result()) && !/Pending corrected/.test(await result()) && /₦6,000 was marked paid, but written down as an old payment/.test(await result());
   check('a debt raised and part paid at once is not money the report expects', await until(balanced), (await rp.textContent('#countStatus')) + (await result()));
   const day0 = await until(async()=> !!(await doc(`businesses/${RIVAL}/counts/${ymd(0)}`)).evening) && (await doc(`businesses/${RIVAL}/counts/${ymd(0)}`)), eve = day0.evening.mapValue.fields;
   check('...and that is saved with it', Number(eve.oldPaid.integerValue ?? eve.oldPaid.doubleValue) === 6000, JSON.stringify(eve.oldPaid));
-  delete eve.oldPaid; await emu.adminWrite(`businesses/${RIVAL}/counts/${ymd(0)}`, day0); await rp.goto('about:blank'); await rp.goto(PAGE); await opened(rp); await card(rp, 'count'); await rp.click('#countPart button[data-val="evening"]');
+  delete eve.oldPaid; delete eve.corrected; await emu.adminWrite(`businesses/${RIVAL}/counts/${ymd(0)}`, day0); await rp.goto('about:blank'); await rp.goto(PAGE); await opened(rp); await card(rp, 'count'); await rp.click('#countPart button[data-val="evening"]');
   check('...a report saved before this comes right too', await until(balanced), await result());
   await emu.adminWrite(`businesses/${RIVAL}/pending/old1`, debt({ amount: 20000, paid: 6000, edits: [{ by: RIVAL, atMs: base + 60e3, from: 14000, to: 20000, what: '' }], payments: [{ amount: 6000, day: ymd(0), by: RIVAL, atMs: base + 1200e3 }] }));
   check('...but money paid later on is still expected', await until(async()=> /Short by ₦6,000/.test(await result())), await result());
+  // A changed amount or payment that could mean either is asked about, not guessed.
+  await card(rp, 'pending'); const mama = rp.locator('.owed-item[data-id="old1"]'), old1 = async ()=> (await doc(`businesses/${RIVAL}/pending/old1`)), nums = f => Number(f.integerValue ?? f.doubleValue);
+  const change = async (to, words, answer) =>{ await mama.locator('.owed-edit').click(); await rp.fill('#pendingEditAmount', to); await rp.click('.owed-edit-save'); const asked = await rp.textContent('.owed-question b'); await rp.click(`.owed-question button:has-text("${answer}")`); return asked === words; };
+  check('a raised debt asks if more was collected today', await change('21000', 'Did Mama Old collect the extra ₦1,000 today?', 'Yes, today'));
+  check('...yes: the extra is an entry of its own, given today', await until(async()=> /Mama Old₦1,000/.test(await rp.textContent('#pendingList')) && /Mama Old₦14,000/.test(await rp.textContent('#pendingList'))) && nums((await old1()).amount) === 20000, await rp.textContent('#pendingList'));
+  check('a lowered debt asks if it was paid today', await change('19000', 'Did Mama Old pay the ₦1,000 today?', 'Yes, paid today'));
+  check('...yes: it is a payment, and the debt stays as it was', await until(async()=>{ const d = await old1(), last = d.payments.arrayValue.values.at(-1).mapValue.fields; return nums(d.paid) === 7000 && nums(d.amount) === 20000 && last.old.booleanValue === false; }));
+  await mama.locator('.owed-some').click(); await rp.fill('#pendingPartAmount', '500'); await rp.click('.owed-save'); await rp.click('.owed-question button:has-text("No, before today")');
+  check('a payment on a debt raised today can be marked as an old one', await until(async()=>{ const d = await old1(), last = d.payments.arrayValue.values.at(-1).mapValue.fields; return nums(d.paid) === 7500 && last.old.booleanValue === true; }));
+  check('...and no other question is left open', (await rp.locator('.owed-question').count()) === 0);
 
   // ---------- the platform admin ----------
   const ap = await page(); await signIn(ap, 'owner@test.com', 'owner'); await opened(ap);
