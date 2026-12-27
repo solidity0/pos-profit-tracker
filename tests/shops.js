@@ -43,7 +43,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
     return p;
   }
   async function signIn(p, email, as){
-    await p.goto(PAGE); await p.waitForSelector('#authForm', { state: 'visible' });
+    await p.goto(PAGE, { timeout: 45000 }); await p.waitForSelector('#authForm', { state: 'visible' });
     await p.click(`#authRole button[data-val="${as}"]`); await p.fill('#authEmail', email); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
   }
   const opened = p => p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });

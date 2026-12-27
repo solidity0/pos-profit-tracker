@@ -5850,7 +5850,7 @@
         // who aren't told how much a report is over by.
         if(role === 'owner'){
           const made = list => money2(list.reduce((a, d)=> a + d.profit + d.diff, 0)), n = made([r]), all = made(diffs);
-          html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day ${signedFmt(all)}` : ''}</small></div>`;
+          html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day <b class="count-${all < 0 ? 'short' : 'over'}">${signedFmt(all)}</b>` : ''}</small></div>`;
         }
         html += whyHtml(day, part);
         html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + fixedLine(r.corrected) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)

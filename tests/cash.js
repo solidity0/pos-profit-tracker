@@ -426,6 +426,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await report('evening', { 'cash:0': 877, 'cash:1': 0, 'cash:2': 0, 'cash:3': 0, 'cash:4': 0, 't:Opay': 888 });
   check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,065Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('under it, what was made between the two totals, and so far today', (await text(op, '.count-made')) === 'Total profit made ₦200Afternoon to Evening · Whole day ₦100', await text(op, '.count-made'));
+  check('...the whole day in the same green', await op.evaluate(()=> getComputedStyle(document.querySelector('.count-made small b')).color === getComputedStyle(document.querySelector('.count-made strong')).color));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'profit-made.png') });
   await op.click('#countPart button[data-val="closing"]'); await wait(200);
   check('a report opens with as many cash boxes as the one before used, when that was more than four', (await op.$$('#cashBoxes input')).length === 5 && await op.$$eval('#cashBoxes input', e => e.every(i => !i.value)), String((await op.$$('#cashBoxes input')).length));

@@ -962,6 +962,7 @@
   .count-made{ padding: 0 0 8px; text-align: center; font-size: 14px; font-weight: 600; color: var(--text); }
   .count-made strong{ font: 700 16px 'Space Grotesk', sans-serif; color: var(--profit); }
   .count-made.loss strong{ color: var(--loss); }
+  .count-made small b{ font-weight: 700; }
   .count-made small{ display: block; margin-top: 3px; font-size: 11.5px; font-weight: 500; color: var(--muted-strong); }
   .think{ margin-top: 10px; padding: 12px 14px; border: 1.5px solid var(--text); border-radius: var(--radius-sm); color: var(--text); }
   #countDoubt{ margin-bottom: 14px; }
