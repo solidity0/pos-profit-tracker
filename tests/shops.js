@@ -237,7 +237,17 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...with what Ledger asked, and that it was changed', /Ledger asked Rival: “Check Cash at hand: ₦3,600\. A zero may be missing\.” They changed it before saving\./.test(await story()), await story());
   await rp.locator('#sheetBody').screenshot({ path: path.join(OUT, 'think-story.png') });
   await rp.click('[data-story]:has-text("Yesterday")'); check('...for yesterday too', await until(async()=> /None logged\.[\s\S]*None saved\./.test(await story())), await story());
-  await rp.goBack(); await wait(200); await rp.goBack(); await until(async()=> !(await rp.isVisible('#sheet')));
+  await rp.goBack(); await rp.click('[data-sheet="ask"]'); const said1 = () => rp.innerText('#askLog');
+  check('Ask Ledger opens with questions to tap', await until(async()=> (await rp.locator('.ask-next button').count()) >= 5));
+  await rp.click('.ask-next button:has-text("Who owes me?")'); check('...tapping one answers it', await until(async()=> /customers? owes? you ₦14,000\./.test(await said1())), await said1());
+  await rp.fill('#askBox', 'how much does mama old owe'); await rp.press('#askBox', 'Enter');
+  check('...and so does typing one', await until(async()=> /Mama Old owes ₦14,000\.[\s\S]*₦6,000 was an old payment, written down on/.test(await said1())) && (await rp.inputValue('#askBox')) === '', await said1());
+  await rp.fill('#askBox', '<b>were we short today</b>'); await rp.click('#askForm button'); await until(async()=> /short/i.test(await said1()) && (await rp.locator('.ask-it').count()) === 3);
+  check('what is typed is only ever text', (await rp.locator('#askLog .ask-me b').count()) === 0);
+  const fitAsk = await rp.evaluate(()=>{ const f = document.querySelector('#askForm').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight + 1 && f.top > 0, small: Math.min(...[...document.querySelectorAll('.ask-next button, #askForm button')].map(b => b.getBoundingClientRect().height)) }; });
+  check('the question box stays in view and nothing runs off', fitAsk.wide && fitAsk.seen && fitAsk.small >= 40, JSON.stringify(fitAsk));
+  await rp.screenshot({ path: path.join(OUT, 'ask.png') });
+  await rp.goBack(); await until(()=> rp.isVisible('[data-sheet="ask"]')); await rp.screenshot({ path: path.join(OUT, 'ask-bell.png') }); await rp.goBack(); await until(async()=> !(await rp.isVisible('#sheet')));
   check('...then saves as usual', await until(async()=> /Balanced/.test(await result())) && (await rp.locator('.think', { hasText: 'may have happened' }).count()) === 0, await result());
   // A changed amount or payment that could mean either is asked about, not guessed.
   await card(rp, 'pending'); const mama = rp.locator('.owed-item[data-id="old1"]'), old1 = async ()=> (await doc(`businesses/${RIVAL}/pending/old1`)), nums = f => Number(f.integerValue ?? f.doubleValue);
