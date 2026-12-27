@@ -140,6 +140,50 @@ function sideAware(p){
   // and the owner's data really reached the server
   const n = await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/transactions`, { headers:{ Authorization:'Bearer owner' } }).then(r=>r.json());
   check('...both entries are on the server', (n.documents || []).length === 2, String((n.documents || []).length));
+
+  // ---------- a signal, but nothing gets through ----------
+  // The phone says it's online, while every request hangs: the page, the libraries and Firebase.
+  await wait(1500);
+  const stuck = [], hang = r => { stuck.push(r); }, letGo = ()=> Promise.all(stuck.splice(0).map(r => r.abort().catch(()=>{}))); // (they fail once the connection changes, as on a phone)
+  await c.route('**/*', hang); let t0 = Date.now();
+  await p.goto(PAGE, { waitUntil: 'commit', timeout: 20000 }).catch(e => console.log('goto', e.message.slice(0, 200)));
+  check('on a connection where nothing loads, the app opens from its saved copy', await until(async()=> await p.isVisible('#appWrap') && /^Offline Shop · /.test(await p.textContent('#whoLabel')), 15000), ((Date.now() - t0) / 1000).toFixed(1) + 's');
+  check('...within a few seconds', Date.now() - t0 < 9000, ((Date.now() - t0) / 1000).toFixed(1) + 's');
+  check('...it is not online in name only: the status says the internet is weak', await until(async()=> (await p.textContent('#syncBadge')) === 'Weak internet', 15000), await p.textContent('#syncBadge'));
+  if(!(await p.isVisible('#logContent'))) await p.click('#logToggle');
+  check('...with the saved entries', await until(async()=> /4,321/.test(await p.textContent('#logList'))));
+  await p.fill('#amount', '3300'); await p.fill('#customerFee', '100'); await p.click('#addBtn');
+  check('...and a new entry is logged, waiting to upload', await until(async()=> /3,300/.test(await p.textContent('#logList')) && /⏳ 1 to upload/.test(await p.textContent('#syncBadge'))), await p.textContent('#syncBadge'));
+  // Money owed and a daily report are kept on the phone too.
+  await p.click('#pendingToggle'); await p.fill('#pendingName', 'Weak Net'); await p.fill('#pendingAmount', '1500'); await p.click('#pendingAddBtn');
+  check('...money owed is added', await until(async()=> /Weak Net/.test(await p.textContent('#pendingList'))), (await p.textContent('#pendingStatus')));
+  await p.click('#countToggle'); await until(async()=> !(await p.isDisabled('#countSaveBtn')), 15000);
+  await p.click('#countPart button[data-val="afternoon"]');
+  for(const i of await p.$$('#countFields input[data-key]')) await i.fill('1000');
+  await p.click('#countSaveBtn'); await wait(500); await p.click('#countSaveBtn');
+  check('...and a daily report is saved', await until(async()=> /Afternoon total/.test(await p.textContent('#countResult')), 15000), (await p.textContent('#countStatus')) + ' ' + (await p.textContent('#countResult')).slice(0, 80));
+  await c.unroute('**/*', hang); await letGo();
+  check('...it uploads by itself once the internet is good again', await until(async()=> (await p.textContent('#syncBadge')) === 'Connected', 75000), await p.textContent('#syncBadge'));
+  const onServer = async what => { const r = await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${emu.TEST_ACCOUNTS[0].uid}/${what}`, { headers:{ Authorization:'Bearer owner' } }).then(r => r.json()); return (r.documents || []).length; };
+  check('...along with the money owed and the report', await until(async()=> await onServer('transactions') === 3 && await onServer('pending') === 1 && await onServer('counts') === 1, 20000), [await onServer('transactions'), await onServer('pending'), await onServer('counts')].join());
+  // An update that only half arrives isn't used; the next good load brings it.
+  const html = await (await fetch(emu.WEB + '/index.html')).text(), title = () => p.evaluate(()=> document.title);
+  const newer = r => r.fulfill({ body: html.replace(/<title>[^<]*/, '<title>Newer').replace(/app\.js\?v=\w{8}/, 'app.js?v=00000000'), contentType: 'text/html' }), isPage = u => /\/index\.html/.test(u.pathname);
+  const wasTitle = await title(); await c.route(isPage, newer); await p.reload();
+  check('a new page whose app.js has not arrived yet is left for later, and the app still opens', await until(()=> p.isVisible('#appWrap'), 20000) && (await title()) === wasTitle, await title());
+  await c.unroute(isPage, newer);
+  const good = r => r.fulfill({ body: html.replace(/<title>[^<]*/, '<title>Newer'), contentType: 'text/html' }); await c.route(isPage, good); await p.reload();
+  check('...and a whole one is used at once', await until(async()=> (await title()) === 'Newer' && await p.isVisible('#appWrap'), 20000), await title());
+  await c.unroute(isPage, good);
+  // A phone that has never opened this shop can't tell whether the login has access until Firebase answers.
+  const c2 = await b.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+  await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  await c2.route(u => u.port === '8080', hang); const q = await c2.newPage(); q.on('pageerror', e => errs.push(e.message));
+  await q.goto(PAGE, { waitUntil: 'commit' }); await q.waitForSelector('#authForm', { state:'visible' });
+  await q.click('#authRole button[data-val="owner"]'); await q.fill('#authEmail', 'owner@test.com'); await q.fill('#authPassword', 'secret123'); await q.click('#authSubmit');
+  check('a new phone on a weak connection says so, not that the login has no access', await until(async()=> /internet is weak/.test(await q.evaluate(()=> document.body.innerText)), 25000), (await q.evaluate(()=> document.body.innerText)).slice(0, 160).replace(/\s+/g, ' '));
+  await c2.unrouteAll({ behavior: 'ignoreErrors' }); await letGo(); await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  check('...and the ledger opens by itself when it gets through', await until(()=> q.isVisible('#appWrap'), 75000), (await q.evaluate(()=> document.body.innerText)).slice(0, 120).replace(/\s+/g, ' '));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);

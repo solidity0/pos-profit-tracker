@@ -856,7 +856,7 @@ function sideAware(p){
     await dp.click('#importIgnoreBtn');
     check('Ignore hides the old-records box', !(await dp.isVisible('#importSection')));
     await dp.reload(); await until(()=> dp.isVisible('#appWrap'), 20000);
-    await dp.click('#settingsToggle'); await wait(3000);
+    check('...a refresh keeps Settings open', await until(()=> dp.evaluate(()=> document.getElementById('settingsCard').classList.contains('settings-full')))); await wait(3000);
     check('...and it stays hidden on that device', !(await dp.isVisible('#importSection')));
     await D2.c.close();
   }
@@ -872,7 +872,8 @@ function sideAware(p){
     await pp.click('#perfTotals .perf-section-toggle');
     check('tapping Summary closes it', !(await pp.isVisible('#netProfit')));
     await pp.click('#perfReports .perf-section-toggle');
-    await pp.reload(); await until(()=> pp.isVisible('#appWrap'), 20000); await pp.click('#summaryToggle');
+    await pp.reload(); await until(()=> pp.isVisible('#appWrap'), 20000);
+    check('a refresh keeps Performance Overview open', await until(()=> pp.isVisible('#summaryContent')));
     check('the phone remembers which panels were open (Summary closed, Reports open)', await until(()=> pp.isVisible('#csvBtn')) && !(await pp.isVisible('#netProfit')));
     await pp.click('#perfTotals .perf-section-toggle');
     check('tapping Summary again opens it', await until(()=> pp.isVisible('#netProfit')));

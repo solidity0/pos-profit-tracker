@@ -1459,6 +1459,55 @@
   // just means "signed in as the owner".
   let settingsUnlocked = false;
 
+  // ---------- After a refresh ----------
+  // A refresh comes back to the page it was done on. The browser keeps the step it was at (Settings,
+  // one of its pages, the menu, Activity, Tips or the calculator) and the ones before it, so Back
+  // still works; which cards were open on the main screen, and how far down, are noted on leaving.
+  let returning = false, refreshedFrom = null;
+  const addStep = step =>{ if(!returning) try{ history.pushState(step, ''); }catch(e){} };
+  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'summary', 'pending', 'count'];
+  const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
+  try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
+  window.addEventListener('pagehide', ()=>{
+    if(!role || !currentUser) return;
+    try{
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
+        panels: PLACE_PANELS.map(p => $(p).scrollTop) }));
+    }catch(e){}
+  });
+  // Moves to where it was once enough has loaded to reach it, unless the person has moved first.
+  function returnTo(top, reached, move){
+    const until = Date.now() + 6000, stop = new AbortController();
+    ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(ev => window.addEventListener(ev, ()=> stop.abort(), { passive: true, signal: stop.signal }));
+    (function go(){
+      if(stop.signal.aborted) return;
+      if(reached(top) || Date.now() > until){ move(top); return stop.abort(); }
+      setTimeout(go, 100);
+    })();
+  }
+  function returnAfterRefresh(){
+    const from = refreshedFrom;
+    refreshedFrom = null;
+    if(!from) return;
+    const { step, at } = from, mine = at.uid === currentUser.uid, owner = role === 'owner';
+    if(at.uid && !mine) return; // someone else has signed in on this phone
+    returning = true;
+    try{
+      if(mine) PLACE_CARDS.forEach(id =>{ if((at.open || []).includes(id) && $(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
+      if(step.ledgerCalc) openCalculator(false);
+      else if(step.ledgerSide || step.ledgerSettings || step.ledgerTips || step.ledgerActivity){
+        openSide(true);
+        if(step.ledgerTips) $('#safetyToggle').click();
+        else if(step.ledgerActivity && owner) $('#activityToggle').click();
+        else if(step.ledgerSettings && owner){ showSettingsContent(); if(step.page && document.getElementById(step.page).style.display !== 'none') openSettingsPage(step.page); }
+        const panel = PLACE_PANELS.map(p => $(p)).findIndex(p => p.offsetParent), top = mine && at.panels ? at.panels[panel] : 0;
+        if(top) returnTo(top, y => $(PLACE_PANELS[panel]).scrollHeight - $(PLACE_PANELS[panel]).clientHeight >= y, y =>{ $(PLACE_PANELS[panel]).scrollTop = y; });
+      }
+    }finally{ returning = false; }
+    // With every card closed, or barely moved, the main screen opens at the top.
+    if(mine && (at.open || []).length && at.y > 120) returnTo(at.y, y => document.documentElement.scrollHeight - innerHeight >= y, y => window.scrollTo(0, y));
+  }
+
   // On a phone, settings open full screen with a Back button; the phone's own back gesture
   // or button closes them too. On a PC they open as a dropdown with a full-screen button,
   // and Back or Esc from full screen returns to the dropdown.
@@ -1476,7 +1525,7 @@
     if(card.classList.contains('settings-full')) return;
     card.classList.add('settings-full');
     if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
-    try{ history.pushState({ ledgerSettings: true }, ''); }catch(e){}
+    addStep({ ledgerSettings: true });
   }
   function closeSettingsFull(fromHistory){
     const card = $('#settingsCard');
@@ -1509,7 +1558,7 @@
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
     $('#settingsPageBack').hidden = false;
     $('#settingsContent').scrollTop = 0;
-    if(fromHistory !== true){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat }, ''); }catch(e){} }
+    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat }, ''); }catch(e){} }
     $('#settingsPageBack').focus({ preventScroll: true });
   }
   function closeSettingsPage(fromHistory){
@@ -1600,7 +1649,8 @@
     if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
 
-  // Ledger always opens at the top, not part-way down where a reload left it.
+  // Ledger puts the page where it belongs itself (see returnAfterRefresh), rather than the browser
+  // moving it part-way down before anything has loaded.
   try{ history.scrollRestoration = 'manual'; }catch(e){}
 
   // ---------- Side menu ----------
@@ -1658,7 +1708,7 @@
   // click (browsers ignore steps added without one, e.g. on pointing).
   function pushSideHistory(){
     if(history.state && history.state.ledgerSide) return;
-    try{ history.pushState({ ledgerSide: true }, ''); }catch(e){}
+    addStep({ ledgerSide: true });
   }
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
@@ -1762,7 +1812,7 @@
       content.scrollTop = 0;
       if(onOpen) onOpen();
       if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
-      try{ history.pushState({ [stateKey]: true }, ''); }catch(e){}
+      addStep({ [stateKey]: true });
     }
     function close(fromHistory){
       if(!isOpen()) return;
@@ -1801,7 +1851,7 @@
     $('#calcBody').style.display = 'block';
     $('#calcCaret').classList.add('open');
     $('#calcToggle').blur();
-    try{ history.pushState({ ledgerCalc: true }, ''); }catch(e){}
+    addStep({ ledgerCalc: true });
   }
   function closeCalculator(fromHistory){
     const card = $('#calcCard');
@@ -3673,12 +3723,37 @@
   // not, and how many entries are still waiting to upload while there are any.
   function updateSyncBadge(){
     const el = $('#syncBadge');
-    const online = navigator.onLine && pendingUploads === 0;
+    const online = navigator.onLine && netLive === true && pendingUploads === 0;
     if(pendingUploads > 0) el.textContent = `⏳ ${pendingUploads} to upload`;
-    else el.textContent = navigator.onLine ? 'Connected' : 'Offline';
+    else el.textContent = !navigator.onLine ? 'Offline' : netLive === true ? 'Connected' : netLive === false ? 'Weak internet' : 'Connecting…';
     el.classList.toggle('online', online);
   }
-  window.addEventListener('online', updateSyncBadge);
+  // A phone can show a signal while nothing gets through. netLive is whether Firebase itself is
+  // answering: null while it's being tried, and false once it has had WEAK_MS to answer.
+  const WEAK_MS = 8000;
+  let netLive = null, netTimer = null;
+  const reachable = () => navigator.onLine && netLive !== false;
+  function tryNet(){
+    clearTimeout(netTimer); netLive = null;
+    netTimer = setTimeout(()=>{ if(netLive === null){ netLive = false; updateSyncBadge(); workFromPhone(); } }, WEAK_MS);
+    updateSyncBadge();
+  }
+  // Nothing is getting through: what's saved on this phone is what there is to work with, as when
+  // offline, so entries, money owed and reports aren't kept waiting. What arrives later replaces it.
+  let cashFromPhone = ()=>{};
+  function workFromPhone(){
+    if(!role) return;
+    txReady = txTodayReady = true;
+    render();
+    cashFromPhone();
+  }
+  function noteNet(snap){
+    const was = netLive;
+    if(!snap.metadata.fromCache){ netLive = true; clearTimeout(netTimer); }
+    else if(netLive === true) netLive = false;
+    if(netLive !== was) updateSyncBadge();
+  }
+  window.addEventListener('online', ()=>{ if(txUnsub) tryNet(); else updateSyncBadge(); });
   window.addEventListener('offline', updateSyncBadge);
 
   // Today's entries are asked for on their own first: on a slow phone the last RECENT_DAYS can
@@ -3687,6 +3762,7 @@
   function startTxListener(){
     if(txUnsub){ txUnsub(); txUnsub = null; }
     clearTimeout(txTimer);
+    tryNet();
     const col = bcol('transactions'), run = {};
     let todayUnsub = null, fullUnsub = null, full = false, startedFull = false;
     const stopToday = ()=>{ if(todayUnsub){ todayUnsub(); todayUnsub = null; } };
@@ -3705,6 +3781,7 @@
       if(startedFull || run.over) return;
       startedFull = true;
       fullUnsub = fb.onSnapshot(fb.query(col, fb.where('date', '>=', recentSinceISO()), fb.orderBy('date', 'desc')), { includeMetadataChanges: true }, (snap)=>{
+        noteNet(snap);
         // The phone's own copy may still hold only today's: keep waiting for the rest if online.
         if(!full && snap.metadata.fromCache && navigator.onLine && snap.size < recentTx.length) return;
         full = true; stopToday();
@@ -3716,6 +3793,7 @@
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     todayUnsub = fb.onSnapshot(fb.query(col, fb.where('date', '>=', midnight.toISOString()), fb.orderBy('date', 'desc')), { includeMetadataChanges: true }, (snap)=>{
       if(full) return;
+      noteNet(snap);
       // Nothing saved on this phone yet isn't the same as nothing logged today.
       if(snap.metadata.fromCache && snap.empty && navigator.onLine) return;
       txTodayReady = true;
@@ -3725,8 +3803,8 @@
       if(sure) startFull();
     }, failed);
     txTimer = setTimeout(startFull, 4000);
-    // Connected but getting nowhere: work with the phone's own copy, as when offline.
-    txWait = setTimeout(()=>{ txReady = txTodayReady = true; render(); }, 20000);
+    // Connected but getting nowhere: show the phone's own copy, then work with it, as when offline.
+    txWait = setTimeout(()=>{ txTodayReady = true; render(); txWait = setTimeout(()=>{ txReady = true; render(); }, 20000 - WEAK_MS); }, WEAK_MS);
   }
 
   function syncErrorMessage(err){
@@ -4092,7 +4170,7 @@
   let lastToday = dayKey(new Date());
 
   function stopCashListeners(){
-    cashUnsubs.forEach(u => u()); cashUnsubs = [];
+    cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
     pendingOpen = []; pendingRecent = []; counts = {};
     pendingReady = countsReady = cashError = false;
     pendingPartId = pendingEditId = null; countFormKey = ''; countEditing = false;
@@ -4104,6 +4182,7 @@
     let openIn = false, recentIn = false;
     const since = fb.Timestamp.fromMillis(Date.now() - PENDING_PAID_DAYS * 86400e3);
     const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); };
+    cashFromPhone = ()=>{ if(cashError) return; openIn = recentIn = countsReady = true; pendingIn(); };
     cashUnsubs = [
       fb.onSnapshot(fb.query(bcol('pending'), fb.where('settled', '==', false)), snap =>{ pendingOpen = snap.docs.map(row); openIn = true; pendingIn(); }, failed),
       fb.onSnapshot(fb.query(bcol('pending'), fb.where('lastPaidAt', '>=', since)), snap =>{ pendingRecent = snap.docs.map(row); recentIn = true; pendingIn(); }, failed),
@@ -5123,7 +5202,7 @@
     const before = c[part] ? comparedWith(c, part) : partBefore(c, part);
     if(c[part] && !reportOpen(c[part])) return renderCount();
     // Sent later, a change could arrive after the report has locked, and be lost.
-    if(c[part] && !navigator.onLine) return fail('Connect to the internet to edit a saved report.');
+    if(c[part] && !reachable()) return fail('Connect to the internet to edit a saved report.');
     if(!(txReady || (txTodayLive && part !== 'opening' && day === dayKey(new Date())))) return fail('Still loading the transactions. Try again in a moment.');
     const terminals = countTerminals(c[part]).map(t => ({ id: t.id, name: t.name, amount: countVal('t:' + t.id) }));
     // Every terminal and the cash must be filled in, so a forgotten box is never saved as ₦0.
@@ -5309,7 +5388,7 @@
     el.querySelectorAll('.team-reset').forEach(btn=>{
       btn.addEventListener('click', async ()=>{
         const m = teamMembers[btn.dataset.uid];
-        if(!navigator.onLine){ btn.textContent = 'No internet — connect to send it.'; return; }
+        if(!reachable()){ btn.textContent = 'No internet — connect to send it.'; return; }
         btn.disabled = true; btn.textContent = 'Sending…';
         try{
           await sendResetEmail(m.email);
@@ -5325,7 +5404,7 @@
   // everything else (logging, deleting, restoring, rates, names) saves now and uploads later.
   const NEEDS_INTERNET = 'This needs an internet connection — connect and try again. Everything else works offline.';
   function offlineBlock(statusEl){
-    if(navigator.onLine) return false;
+    if(reachable()) return false;
     if(statusEl){ statusEl.className = 'status error'; statusEl.textContent = NEEDS_INTERNET; }
     return true;
   }
@@ -5430,7 +5509,7 @@
 
   $('#addStaffResetBtn').addEventListener('click', async ()=>{
     const btn = $('#addStaffResetBtn');
-    if(!navigator.onLine){ btn.textContent = 'No internet — connect to send the reset email.'; return; }
+    if(!reachable()){ btn.textContent = 'No internet — connect to send the reset email.'; return; }
     btn.disabled = true; btn.textContent = 'Sending…';
     try{
       await sendResetEmail(btn.dataset.email);
@@ -5704,7 +5783,7 @@
     hideSettingsPanels();
     closeEmailForm(); $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = ''; $('#ownerUsernameStatus').textContent = '';
     if(!user){
-      role = null; settingsUnlocked = false; placeSideCards();
+      role = null; settingsUnlocked = false; placeSideCards(); refreshedFrom = null;
       delete document.body.dataset.role;
       showGate('form');
       if(loginMismatchMsg){
@@ -5774,17 +5853,30 @@
     }, ()=> { if(!decided){ decided = true; findStaffBusiness(user); } }));
   }
 
+  // Nothing saved on this phone about this login, and Firebase hasn't answered: that says nothing
+  // about whether they have access, so keep waiting. The ledger opens by itself once it's through.
+  function waitForAnswer(snap){
+    if(snap.exists() || !snap.metadata.fromCache) return false;
+    showGate('loading', navigator.onLine ? 'The internet is weak. Still trying to finish signing in…' : 'No internet connection — connect once to finish signing in.');
+    return true;
+  }
+
   function findStaffBusiness(user){
+    let known = null; // what was last acted on, since an answer from Firebase can repeat the phone's own copy
     const notAddedMsg = `This account (${displayLogin(user.email) || user.uid}) doesn't have access to a ledger. Ask your business owner to add it in Settings → Team.`;
-    accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'users', user.uid), async (snap)=>{
+    accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'users', user.uid), { includeMetadataChanges: true }, async (snap)=>{
+      if(waitForAnswer(snap)) return;
+      const now = snap.exists() ? snap.data().businessId : '';
+      if(now === known) return;
+      known = now;
       if(!snap.exists()){
-        if(snap.metadata.fromCache && !navigator.onLine){ showGate('loading', 'No internet connection — connect once to finish signing in.'); return; }
         if(user.uid === LEGACY_OWNER_UID){ if(!rejectLoginMismatch('owner')) showSetup(true); return; }
         // Someone on the original ledger whose owner hasn't moved it across yet.
         try{
           const legacy = await fb.getDoc(fb.doc(fb.db, 'staff', user.uid));
           if(legacy.exists()){ lockOut('Your business is moving to the new version of the ledger. Ask the owner to sign in once to finish, then sign in again.'); return; }
         }catch(e){}
+        if(role) return; // their own business was found meanwhile
         if(loginIntent === 'staff'){ lockOut(notAddedMsg); return; }
         showSetup(false); // an owner whose sign-up didn't finish
         return;
@@ -5796,7 +5888,7 @@
 
   function watchStaffAccess(user, b){
     const notAddedMsg = `This account (${displayLogin(user.email) || user.uid}) doesn't have access to this ledger. Ask the owner to add it in Settings → Team.`;
-    accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'businesses', b, 'staff', user.uid), async (snap)=>{
+    accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'businesses', b, 'staff', user.uid), { includeMetadataChanges: true }, async (snap)=>{
       if(snap.exists() && snap.data().active !== false){
         if(role !== 'staff'){
           bizId = b;
@@ -5804,7 +5896,7 @@
         }
         return;
       }
-      if(!snap.exists() && snap.metadata.fromCache && !navigator.onLine){ showGate('loading', 'No internet connection — connect once to finish signing in.'); return; }
+      if(waitForAnswer(snap)) return;
       lockOut(role === 'staff' ? REMOVED_MSG : notAddedMsg);
     }, async ()=>{
       // Denied: either they were removed, or the whole business was suspended.
@@ -6006,6 +6098,7 @@
     if(signingIn){ signingIn = false; logActivity('login'); }
     render();
     openDesktopCardsOnce();
+    returnAfterRefresh();
   }
   // On a computer, Transaction Log, Performance Overview and Calculator start open each time
   // the app opens (each can still be closed); on a phone they start closed.
@@ -6671,6 +6764,21 @@
   });
   $('#authBlockedSignOut').addEventListener('click', ()=>{ if(fb) fb.signOut(fb.auth); });
 
+  // Before saying who is signed in, Firebase checks the login with Google, and gives a weak connection
+  // up to a minute to answer. Cut short, it goes by the login saved on this phone, as when offline
+  // (Firebase still checks every read and write). Returns what puts the usual time limit back.
+  const SIGNED_IN_MS = 2500;
+  function hurryLoginCheck(){
+    const usual = window.fetch;
+    const quick = function(url, opts){
+      if(!/identitytoolkit|securetoken/.test(String(url && url.url || url))) return usual.apply(window, arguments);
+      const stop = new AbortController(), timer = setTimeout(()=> stop.abort(), SIGNED_IN_MS);
+      return usual.call(window, url, Object.assign({}, opts, { signal: stop.signal })).finally(()=> clearTimeout(timer));
+    };
+    window.fetch = quick;
+    return ()=>{ if(window.fetch === quick) window.fetch = usual; };
+  }
+
   async function initCloud(){
     showGate('loading');
     try{
@@ -6678,7 +6786,10 @@
         ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(FIREBASE_SDK + f))
       );
       const app = appMod.initializeApp(FIREBASE_CONFIG);
-      const auth = authMod.getAuth(app);
+      // As getAuth(), without its pop-up sign-in, which Ledger doesn't use: on phones it loads a Google
+      // script before saying who is signed in, and a weak connection could hold that up for a minute.
+      const usualTime = hurryLoginCheck();
+      const auth = authMod.initializeAuth(app, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence, authMod.browserSessionPersistence] });
       let db;
       try{
         // Keeps a copy on the phone so the app works offline and queues writes.
@@ -6695,6 +6806,7 @@
         authMod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
         fsMod.connectFirestoreEmulator(db, '127.0.0.1', 8080);
       }
+      auth.authStateReady().then(usualTime, usualTime);
       // Lets the phone find entries in its own copy by date, instead of reading through them all.
       try{
         const cacheIndexes = fsMod.getPersistentCacheIndexManager(db);

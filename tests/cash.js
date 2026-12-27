@@ -705,6 +705,20 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=> scrollTo(0, 40)); await wait(300);
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(1200);
   check('Ledger opens at the top after a reload, not part-way down', await op.evaluate(()=> scrollY === 0), String(await op.evaluate(()=> scrollY)));
+  // ---------- a refresh stays on the page it was done on ----------
+  const refresh = async ()=>{ await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(900); };
+  const at = () => op.evaluate(()=> [document.querySelector('#settingsCard.settings-full') ? document.getElementById('settingsTitle').textContent : '', document.querySelector('#activityCard.tips-full') ? 'Activity' : '', document.getElementById('sideDrawer').classList.contains('open') ? 'menu' : ''].join('/'));
+  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await op.click('#setCatCapital .settings-row'); await wait(300);
+  await refresh(); check('a refresh inside Settings > Capital stays there', (await at()) === 'Capital//menu' && await op.isVisible('#capitalAmount'), await at());
+  check('...with the figures in place', await until(async()=> (await op.inputValue('#capitalAmount')) !== ''), await op.inputValue('#capitalAmount'));
+  await op.goBack(); await wait(400); check('...Back still goes to the Settings list', (await at()) === 'Settings//menu', await at());
+  await refresh(); check('...which a refresh stays on too', (await at()) === 'Settings//menu', await at());
+  await op.goBack(); await wait(400); check('...then to the menu', (await at()) === '//menu', await at());
+  await op.click('#activityToggle'); await wait(300); await refresh(); check('a refresh in Activity stays there', (await at()) === '/Activity/menu', await at());
+  await op.goBack(); await wait(400); await op.goBack(); await wait(400); check('...and Back leads out to the main screen', (await at()) === '//', await at());
+  await op.evaluate(()=>{ const c = document.getElementById('countContent'); if(c.style.display !== 'block') document.getElementById('countToggle').click(); document.getElementById('countCard').scrollIntoView(); }); await wait(400);
+  const was = await op.evaluate(()=> Math.round(scrollY)); await refresh();
+  check('a refresh with Daily Reports open keeps it open, at the same place', await op.isVisible('#countPart') && await until(()=> op.evaluate(y => Math.abs(scrollY - y) < 60, was)), was + ' / ' + await op.evaluate(()=> scrollY));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);
