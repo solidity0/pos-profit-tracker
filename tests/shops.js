@@ -49,6 +49,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   const opened = p => p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });
   const label = p => p.textContent('#whoLabel'), isShop = (p, who, ms = 20000) => until(async()=> (await p.isVisible('#appWrap')) && (await label(p)) === who, ms);
   const sheet = p => p.innerText('#sheetBody');
+  const OUT = path.join(__dirname, 'out'); require('fs').mkdirSync(OUT, { recursive: true });
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   const openShop = async (p, name) => { await p.click('#shopsBtn'); await p.click(`#sheetBody [data-shop]:has(b:text-is("${name}"))`); };
   const settingsPage = async (p, cat) => { await p.click('#sideMenuBtn'); await p.click('#settingsToggle'); await p.click(`#${cat} .settings-row`); };
@@ -216,6 +217,28 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...a report saved before this comes right too', await until(balanced), await result());
   await emu.adminWrite(`businesses/${RIVAL}/pending/old1`, debt({ amount: 20000, paid: 6000, edits: [{ by: RIVAL, atMs: base + 60e3, from: 14000, to: 20000, what: '' }], payments: [{ amount: 6000, day: ymd(0), by: RIVAL, atMs: base + 1200e3 }] }));
   check('...but money paid later on is still expected', await until(async()=> /Short by ₦6,000/.test(await result())), await result());
+  // ---------- Ledger working out what happened ----------
+  const think = () => rp.innerText('#countResult .think');
+  check('a short report says what may have happened, and what that would leave', await until(async()=> /Mama Old was marked as paying ₦6,000 at .*Was it really paid since Afternoon\?\s*Fits exactly/.test(await think())), await think());
+  await rp.locator('#countCard').screenshot({ path: path.join(OUT, 'think-owner.png') });
+  // Staff see it too, before a report is saved, so it can be put right by whoever counted.
+  await emu.adminWrite(`businesses/${RIVAL}/pending/old1`, debt({ amount: 20000, paid: 6000, edits: [{ by: RIVAL, atMs: base + 600e3, from: 14000, to: 20000, what: '' }], payments: [{ amount: 6000, day: ymd(0), by: RIVAL, atMs: base + 610e3 }] }));
+  await card(rp, 'pending');
+  check('a debt whose old payment was written down says so, in words', await until(async()=> /It looks like the ₦6,000 was paid before \d+ \w+ \d{4} and only written down that day\. Reports don't count it as new cash\./.test(await rp.innerText('#pendingList .think'))), await rp.innerText('#pendingList'));
+  await rp.locator('.owed-item[data-id="old1"]').screenshot({ path: path.join(OUT, 'think-debt.png') });
+  await rp.click('#countEditBtn'); const box1 = rp.locator('#countFields input:not([data-key^="t:"])').first(), cashNow = async ()=> Number((await doc(`businesses/${RIVAL}/counts/${ymd(0)}`)).evening.mapValue.fields.cash.integerValue);
+  await box1.fill('3600'); await rp.click('#countSaveBtn');
+  check('a count that looks like a slip is stopped before it is saved', await until(async()=> /Before you save[\s\S]*Check Cash at hand: ₦3,600\. A zero may be missing\.[\s\S]*tap Save again/.test(await rp.innerText('#countDoubt'))) && (await cashNow()) === 36000, await rp.innerText('#countDoubt'));
+  await rp.locator('#countCard').screenshot({ path: path.join(OUT, 'think-before.png') });
+  await wait(500); await box1.fill('36000'); check('...and goes away once it is changed', (await rp.locator('#countDoubt').count()) === 0);
+  await wait(500); await rp.click('#countSaveBtn'); await wait(500); await rp.click('#countSaveBtn');
+  await rp.click('#bellBtn'); await rp.click('[data-sheet="story"]'); const story = () => rp.innerText('#sheetBody');
+  check('the owner is told all that happened, in words', await until(async()=> /Evening, by Rival at .*: Balanced/.test(await story()) && /wrote down ₦6,000 that Mama Old had paid before\. No cash came in\./.test(await story()) && /corrected Mama Old from ₦14,000 to ₦20,000/.test(await story())), await story());
+  check('...with what Ledger asked, and that it was changed', /Ledger asked Rival: “Check Cash at hand: ₦3,600\. A zero may be missing\.” They changed it before saving\./.test(await story()), await story());
+  await rp.locator('#sheetBody').screenshot({ path: path.join(OUT, 'think-story.png') });
+  await rp.click('[data-story]:has-text("Yesterday")'); check('...for yesterday too', await until(async()=> /None logged\.[\s\S]*None saved\./.test(await story())), await story());
+  await rp.goBack(); await wait(200); await rp.goBack(); await until(async()=> !(await rp.isVisible('#sheet')));
+  check('...then saves as usual', await until(async()=> /Balanced/.test(await result())) && (await rp.locator('.think', { hasText: 'may have happened' }).count()) === 0, await result());
   // A changed amount or payment that could mean either is asked about, not guessed.
   await card(rp, 'pending'); const mama = rp.locator('.owed-item[data-id="old1"]'), old1 = async ()=> (await doc(`businesses/${RIVAL}/pending/old1`)), nums = f => Number(f.integerValue ?? f.doubleValue);
   const change = async (to, words, answer) =>{ await mama.locator('.owed-edit').click(); await rp.fill('#pendingEditAmount', to); await rp.click('.owed-edit-save'); const asked = await rp.textContent('.owed-question b'); await rp.click(`.owed-question button:has-text("${answer}")`); return asked === words; };
