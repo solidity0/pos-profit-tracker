@@ -756,19 +756,50 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
   await emu.adminWrite(`businesses/${OWNER}/pending/old`, Object.assign(F({ name: 'Old One', amount: 700, givenDay: ymd(-1), paid: 0, loggedBy: OWNER }), { payments: { arrayValue: {} }, settled: { booleanValue: false }, deleted: { booleanValue: false }, dueDay: { nullValue: null }, lastPaidAt: { nullValue: null }, createdAt: { timestampValue: new Date().toISOString() } }));
   const oldOne = sp.locator('.owed-item:has-text("Old One")');
-  check('one added before has no number yet, and asks for it', await until(async()=> /Add number/.test(await oldOne.textContent())));
-  await oldOne.locator('.owed-number').click();
-  check('...opening its details at the number', await sp.evaluate(()=> document.activeElement.id === 'pendingEditPhone'));
-  await sp.keyboard.type('08077778888'); await sp.click('.owed-edit-save');
+  check('one added before has no number yet, so there is no Remind', await until(async()=> (await oldOne.count()) === 1) && (await oldOne.locator('.owed-remind').count()) === 0 && !/Add number/.test(await oldOne.textContent()));
+  await oldOne.locator('.owed-edit').click(); await sp.fill('#pendingEditPhone', '08077778888'); await sp.click('.owed-edit-save');
   check('...and staff can then remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
   check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
   check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
   const lateOne = op.locator('.owed-item:has-text("Late & Co")');
   if(!(await lateOne.locator('.owed-reach').count())) await lateOne.locator('.owed-ways').click();
   check('Remind gives the owner two ways: call and WhatsApp', await until(async()=> (await lateOne.locator('.owed-reach a').allTextContents()).join() === 'Call,WhatsApp') && (await lateOne.locator('.owed-call').getAttribute('href')) === 'tel:+2348031234567');
+  const edges = sel => lateOne.locator(sel).evaluate(e =>{ const r = e.getBoundingClientRect(); return [r.left, r.right, r.height].map(Math.round).join(); });
+  check('Remind and Remove are the same size, one above the other', (await edges('.owed-ways')) === (await edges('.owed-remove')), (await edges('.owed-ways')) + ' / ' + (await edges('.owed-remove')));
+  check('on a computer there is no WhatsApp Business choice', (await op.locator('.owed-wa-now, .owed-wa-ask').count()) === 0);
   await lateOne.locator('.owed-ways').click();
   check('...and closes them when tapped again', await until(async()=> (await op.locator('.owed-reach').count()) === 0));
   check('staff go straight to WhatsApp', await until(async()=> /^https:\/\/wa\.me\/2348031234567\?/.test(await sp.locator('.owed-item:has-text("Late & Co") .owed-remind').getAttribute('href'))) && (await sp.locator('.owed-call').count()) === 0);
+  // A phone with WhatsApp Business: chosen once, then remembered.
+  for(const [phone, ua, right] of [
+    ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', h => h.startsWith('whatsapp-smb://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C')],
+    ['an Android phone', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36', h => h.startsWith('intent://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C') && /#Intent;scheme=whatsapp;package=com\.whatsapp\.w4b;S\.browser_fallback_url=https%3A%2F%2Fwa\.me%2F2348031234567[^;]*;end$/.test(h)]]){
+    const cdp = await op.context().newCDPSession(op); await cdp.send('Emulation.setUserAgentOverride', { userAgent: ua });
+    await op.evaluate(()=> localStorage.removeItem('ledger_whichWhatsApp'));
+    const openIt = async ()=>{ await op.goto(PAGE); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await op.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); }); await lateOne.locator('.owed-ways').click(); };
+    const names = async ()=> (await lateOne.locator('.owed-reach a, .owed-reach button').allTextContents()).join(), link = n => lateOne.locator('.owed-wa').nth(n || 0).getAttribute('href');
+    await openIt(); await lateOne.locator('.owed-wa-ask').click();
+    check(`${phone} asks which WhatsApp the first time`, /Which WhatsApp/.test(await lateOne.textContent()) && (await names()) === 'WhatsApp,WhatsApp Business' && /^https:\/\/wa\.me\//.test(await link()) && right(await link(1)), await names() + ' ' + await link(1));
+    await op.evaluate(()=> document.addEventListener('click', e =>{ const a = e.target.closest('.owed-wa'); if(a){ window.wentTo = a.href; e.preventDefault(); } })); // the test has no WhatsApp to open
+    await lateOne.locator('.owed-wa').nth(1).click();
+    check('...opens the one tapped, at the same customer and message', right(await op.evaluate(()=> window.wentTo)));
+    await openIt();
+    check('...and remembers it, without asking again', (await names()) === 'Call,WhatsApp Business' && right(await link()), await names());
+    await op.click('.owed-wa-now button');
+    check('...until it is changed under the list', (await names()) === 'Call,WhatsApp' && /^https:\/\/wa\.me\//.test(await link()) && /Reminders open in WhatsApp\. /.test(await op.textContent('.owed-wa-now')));
+    await cdp.detach();
+  }
+  {
+    const cdp = await sp.context().newCDPSession(sp); await cdp.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' });
+    await sp.goto(PAGE); await sp.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await sp.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); });
+    const mine = sp.locator('.owed-item:has-text("Late & Co")'); await mine.locator('.owed-ways').click();
+    check('staff are asked too, with no Call button', (await mine.locator('.owed-reach a').allTextContents()).join() === 'WhatsApp,WhatsApp Business');
+    await sp.evaluate(()=> document.addEventListener('click', e =>{ if(e.target.closest('.owed-wa')) e.preventDefault(); }));
+    await mine.locator('.owed-wa').nth(1).click();
+    check('...after which Remind goes straight there', await until(async()=> /^whatsapp-smb:/.test(await mine.locator('a.owed-remind').getAttribute('href'))));
+    await cdp.detach();
+    await sp.evaluate(()=> localStorage.removeItem('ledger_whichWhatsApp'));
+  }
   // ---------- the emails to the owner (the email service itself has its own tests) ----------
   const posts = [], up = { ok: true };
   for(const p of [op, sp]) await p.context().route('http://127.0.0.1:8787/**', r =>{
