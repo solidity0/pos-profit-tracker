@@ -5367,6 +5367,24 @@
     const corrected = p => (p.edits || []).filter(x => x.atMs > at).reduce((a, x)=> a + x.to - x.from, 0);
     return money2(allPending().reduce((sum, p)=> sum + (p.id in r.owed ? r.owed[p.id] + corrected(p) : p.givenDay < day ? p.amount : 0), 0));
   }
+  // Payments that were only being written down between two reports: marked paid within minutes of the
+  // debt being raised (14,000 left becomes 20,000 with 6,000 paid), or of an older debt being added.
+  // What's owed comes out the same and no money came in, so a report doesn't expect any.
+  const OLD_PAID_WITHIN = 10 * 60000;
+  function oldPaidBetween(day, base, to){
+    const from = profitTakenAt(base);
+    if(!base.owed) return 0;
+    return money2(allPending().reduce((sum, p)=>{
+      const edits = p.edits || [], added = p.createdAt ? p.createdAt.toMillis() : 0, left = (p.payments || []).map(x => ({ at: x.atMs, amount: x.amount }));
+      const raised = edits.map(x => ({ at: x.atMs, by: x.to - x.from }));
+      if(!(p.id in base.owed) && p.givenDay < day) raised.unshift({ at: added, by: edits.length ? edits[0].from : p.amount });
+      raised.filter(x => x.by > 0 && x.at > from && x.at <= to).forEach(x => left.filter(y => y.at >= x.at && y.at <= Math.min(to, x.at + OLD_PAID_WITHIN)).forEach(y =>{
+        const n = Math.min(x.by, y.amount);
+        x.by -= n; y.amount -= n; sum += n;
+      }));
+      return sum;
+    }, 0));
+  }
   // What a saved report said was owed. It stays as it was, whatever is corrected, removed or
   // written down again under Pending later. (Mornings used to keep only who owed what.)
   const savedPending = r => r.pending !== undefined ? r.pending : r.owed ? money2(Object.values(r.owed).reduce((a, n)=> a + n, 0)) : undefined;
@@ -5597,12 +5615,13 @@
     if(!base) return { base, pending, total, diff: null };
     // A debt corrected between the two reports is not money made or lost, so it gets a line of its own.
     const was = savedPending(c[base]) !== undefined ? savedPending(c[base]) : basePendingOf(x);
-    const start = money2(balances(c[base]) + was), corrected = money2(basePendingOf(x) - was);
+    const oldPaid = base === 'closing' ? 0 : x.oldPaid !== undefined ? x.oldPaid : oldPaidBetween(day, c[base], profitTakenAt(x));
+    const start = money2(balances(c[base]) + was), corrected = money2(basePendingOf(x) - was - oldPaid);
     const profit = money2(x.profit + movedProfit(day, part) - (x.baseProfit || x.openingProfit || 0) - movedProfit(day, base));
     const loan = isHandover(part) ? noLoan : loanIn(day, part, base);
     const took = tookBetween(profitTakenAt(c[base]), profitTakenAt(x)), putIn = putInBetween(profitTakenAt(c[base]), profitTakenAt(x));
     const expected = money2(start + corrected + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
-    return { base, pending, total, start, corrected, profit, loan, took, putIn, expected, diff: money2(total - expected) };
+    return { base, pending, total, start, corrected, oldPaid, profit, loan, took, putIn, expected, diff: money2(total - expected) };
   }
   function renderCountResult(){
     const root = $('#countResult');
@@ -5639,6 +5658,7 @@
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
           + (whole ? `<div class="count-line"><span>Whole day</span><strong class="count-${whole.cls}">${whole.text}</strong></div>` : '') + '</div>';
+        if(r.oldPaid) html += `<div class="hint">${fmt(r.oldPaid)} was marked paid just after its debt was raised or added, so it's taken as an old payment, not money received.</div>`;
         // An entry deleted or restored since, rather than one logged late (those are below).
         const then = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day && Date.parse(t.date) <= profitTakenAt(x)).length;
         if(part === 'closing' && !c.closingTo && reportOpen(x) && then < x.txCount) html += `<div class="hint">Transactions for this day changed after this report. Edit it to count again.</div>`;
@@ -5708,6 +5728,7 @@
     Object.assign(data, base);
     data.pending = pendingToSave(day, part, base, c[part]);
     if(before) Object.assign(data, { basePart: before, basePending: keepsMoment(part, base, c[part]) && c[part].basePending !== undefined ? c[part].basePending : before === 'closing' ? c.closing.pending : reportPending(day, before, c[before]), baseProfit: c[before].profit || 0, added: (c[part] || {}).added || 0, takenOut: (c[part] || {}).takenOut || 0 }); // only older reports have any: it's in Settings, Capital now
+    if(before && before !== 'closing') data.oldPaid = keepsMoment(part, base, c[part]) && c[part].oldPaid !== undefined ? c[part].oldPaid : oldPaidBetween(day, c[before], profitTakenAt(data));
     const prev = part === 'opening' && !c[part] ? handedFrom(day) : null;
     if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
     else if(c[part] && c[part].from) data.from = c[part].from;

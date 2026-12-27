@@ -200,6 +200,23 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await rp.evaluate(me =>{ for(const s of [sessionStorage, localStorage]) Object.keys(s).filter(k => /shop_/.test(k)).forEach(k => s.setItem(k, me + '-7')); }, RIVAL);
   await rp.goto('about:blank'); await rp.goto(PAGE); check('a shop that is not there falls back to the first', await isShop(rp, 'Rival Shop · Rival · OWNER'), await label(rp));
 
+  // ---------- an old payment written down between two reports ----------
+  const base = Date.now() - 1800e3, debt = more => F({ name: 'Mama Old', givenDay: '2025-06-27', dueDay: null, settled: false, deleted: false, loggedBy: RIVAL, createdAt: new Date(base - 60e3), lastPaidAt: new Date(), ...more });
+  await emu.adminWrite(`businesses/${RIVAL}/counts/${ymd(0)}`, F({ day: ymd(0), afternoon: rep(RIVAL, base, 36000, { owed: { old1: 14000 }, owedAtMs: base, pending: 14000 }) }));
+  await emu.adminWrite(`businesses/${RIVAL}/pending/old1`, debt({ amount: 20000, paid: 6000, edits: [{ by: RIVAL, atMs: base + 600e3, from: 14000, to: 20000, what: '' }], payments: [{ amount: 6000, day: ymd(0), by: RIVAL, atMs: base + 610e3 }] }));
+  await rp.goto('about:blank'); await rp.goto(PAGE); await opened(rp); await card(rp, 'count'); await wait(1200); await rp.click('#countPart button[data-val="evening"]');
+  for(const i of await rp.$$('#countFields input[data-key^="t:"]')) await i.fill('0');
+  await rp.locator('#countFields input:not([data-key^="t:"])').first().fill('36000');
+  await rp.click('#countSaveBtn'); await wait(500); await rp.click('#countSaveBtn');
+  const result = () => rp.textContent('#countResult'), balanced = async ()=> /Balanced/.test(await result()) && !/Pending corrected/.test(await result()) && /₦6,000 was marked paid just after/.test(await result());
+  check('a debt raised and part paid at once is not money the report expects', await until(balanced), (await rp.textContent('#countStatus')) + (await result()));
+  const day0 = await until(async()=> !!(await doc(`businesses/${RIVAL}/counts/${ymd(0)}`)).evening) && (await doc(`businesses/${RIVAL}/counts/${ymd(0)}`)), eve = day0.evening.mapValue.fields;
+  check('...and that is saved with it', Number(eve.oldPaid.integerValue ?? eve.oldPaid.doubleValue) === 6000, JSON.stringify(eve.oldPaid));
+  delete eve.oldPaid; await emu.adminWrite(`businesses/${RIVAL}/counts/${ymd(0)}`, day0); await rp.goto('about:blank'); await rp.goto(PAGE); await opened(rp); await card(rp, 'count'); await rp.click('#countPart button[data-val="evening"]');
+  check('...a report saved before this comes right too', await until(balanced), await result());
+  await emu.adminWrite(`businesses/${RIVAL}/pending/old1`, debt({ amount: 20000, paid: 6000, edits: [{ by: RIVAL, atMs: base + 60e3, from: 14000, to: 20000, what: '' }], payments: [{ amount: 6000, day: ymd(0), by: RIVAL, atMs: base + 1200e3 }] }));
+  check('...but money paid later on is still expected', await until(async()=> /Short by ₦6,000/.test(await result())), await result());
+
   // ---------- the platform admin ----------
   const ap = await page(); await signIn(ap, 'owner@test.com', 'owner'); await opened(ap);
   await settingsPage(ap, 'setCatAdmin'); await ap.click('#adminRefreshBtn');
