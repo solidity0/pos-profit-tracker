@@ -4470,14 +4470,17 @@
   // customer. Staff never write to customers from here: theirs goes to the business owner.
   let bizOwner = {}; // for staff: the owner's { name, phone }
   const remindPhone = p => role === 'owner' ? p.phone : phoneFrom(bizOwner.phone || '');
-  function remindLink(p, today, business = waChoice() === 'business'){
+  function remindText(p, today){
     const due = !p.dueDay ? '' : p.dueDay < today ? ` It was due on ${dayText(p.dueDay)}.` : p.dueDay === today ? ' It is due today.' : ` It is due on ${dayText(p.dueDay)}.`;
     // The time is when it was added, so it's only said when that was on the day the money was given.
     const added = p.createdAt ? new Date(p.createdAt.toMillis()) : null;
     const given = `${fmt(p.amount)} on ${dayText(p.givenDay)}${added && dayKey(added) === p.givenDay ? ' at ' + logTimeFormat.format(added) : ''}`;
-    const to = remindPhone(p), text = encodeURIComponent(role === 'owner'
+    return role === 'owner'
       ? `Hello ${p.name}, this is a reminder${bizName ? ' from ' + bizName : ''}. You were given ${given}. You have ${fmt(owedLeft(p))} left to pay back.${due} Thank you.`
-      : `Hello${bizOwner.name ? ' ' + bizOwner.name : ''}, this is a reminder that ${p.name}${p.phone ? ` (${phoneText(p.phone)})` : ''} was given ${given}${bizName ? ' by ' + bizName : ''}, and has ${fmt(owedLeft(p))} left to pay back.${due}`), web = `https://wa.me/${to}?text=${text}`;
+      : `Hello${bizOwner.name ? ' ' + bizOwner.name : ''}, this is a reminder that ${p.name}${p.phone ? ` (${phoneText(p.phone)})` : ''} was given ${given}${bizName ? ' by ' + bizName : ''}, and has ${fmt(owedLeft(p))} left to pay back.${due}`;
+  }
+  function remindLink(p, today, business){
+    const to = remindPhone(p), text = encodeURIComponent(remindText(p, today)), web = `https://wa.me/${to}?text=${text}`;
     if(!business) return web;
     return WA_PHONE === 'ios' ? `whatsapp-smb://send?phone=${to}&text=${text}`
       : `intent://send?phone=${to}&text=${text}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(web)};end`;
@@ -4495,12 +4498,25 @@
   function setWaChoice(v){ waChosen = v; try{ localStorage.setItem(WA_KEY, v); }catch(e){} }
   const waLink = (p, today, which, cls, words) => `<a class="${cls}" data-wa="${which}" href="${escapeHtml(remindLink(p, today, which === 'business'))}"${which === 'business' ? '' : ' target="_blank"'} rel="noopener" aria-label="Message ${role === 'owner' ? escapeHtml(p.name) : `the owner about ${escapeHtml(p.name)}`} on ${WA_NAMES[which]}">${WHATSAPP_ICON}${words}</a>`;
   let waAsking = false; // the open entry is asking which WhatsApp
-  // What opens under Remind: Call and WhatsApp for the owner, or the question while there's no choice yet.
+  const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.500" y="8.500" width="12" height="12" rx="2.500"/><path d="M15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg>';
+  let copied = null; // { id, ok }: the entry whose message was just copied
+  async function copyText(text){
+    try{ await navigator.clipboard.writeText(text); return true; }catch(e){}
+    const box = document.createElement('textarea');
+    box.value = text; box.readOnly = true; box.style.cssText = 'position:fixed;top:0;opacity:0;';
+    document.body.appendChild(box); box.select();
+    let ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
+    box.remove();
+    return ok;
+  }
+  // What opens under Remind: Call and WhatsApp for the owner. Staff have WhatsApp and Copy message,
+  // for a shop phone that writes to the owner some other way. Then the question, while there's no choice yet.
   function reachHtml(p, today){
     const which = waChoice();
-    if(!remindPhone(p)) return `<div class="owed-reach"><div class="owed-ask"><small>The business owner hasn't added a phone number in Settings yet.</small></div></div>`;
-    if(!which && (waAsking || role !== 'owner')) return `<div class="owed-reach"><div class="owed-ask">Which WhatsApp should reminders open in?<small>This phone will remember your choice.</small></div>${waLink(p, today, 'normal', 'owed-wa', 'WhatsApp')}${waLink(p, today, 'business', 'owed-wa', 'WhatsApp Business')}</div>`;
-    return `<div class="owed-reach"><a class="owed-call" href="tel:+${escapeHtml(p.phone)}" aria-label="Call ${escapeHtml(p.name)}">${CALL_ICON}Call</a>${which ? waLink(p, today, which, 'owed-wa', WA_NAMES[which]) : `<button type="button" class="owed-wa-ask" aria-label="Message ${escapeHtml(p.name)} on WhatsApp">${WHATSAPP_ICON}WhatsApp</button>`}</div>`;
+    if(!which && waAsking) return `<div class="owed-reach"><div class="owed-ask">Which WhatsApp should reminders open in?<small>This phone will remember your choice.</small></div>${waLink(p, today, 'normal', 'owed-wa', 'WhatsApp')}${waLink(p, today, 'business', 'owed-wa', 'WhatsApp Business')}</div>`;
+    const wa = !remindPhone(p) ? '' : which ? waLink(p, today, which, 'owed-wa', WA_NAMES[which]) : `<button type="button" class="owed-wa-ask" aria-label="Message ${role === 'owner' ? escapeHtml(p.name) : `the owner about ${escapeHtml(p.name)}`} on WhatsApp">${WHATSAPP_ICON}WhatsApp</button>`;
+    if(role !== 'owner') return `<div class="owed-reach${wa ? '' : ' one'}"><button type="button" class="owed-copy" aria-live="polite">${copied && copied.id === p.id ? (copied.ok ? 'Copied ✓' : 'Not copied. Try again.') : COPY_ICON + 'Copy message'}</button>${wa}</div>`;
+    return `<div class="owed-reach"><a class="owed-call" href="tel:+${escapeHtml(p.phone)}" aria-label="Call ${escapeHtml(p.name)}">${CALL_ICON}Call</a>${wa}</div>`;
   }
   const paidOpen = new Set(); // paid-back entries opened by a tap
   function pendingHistory(p){
@@ -4543,8 +4559,8 @@
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
         <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
-        <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${role === 'owner' && !p.phone ? '' : role === 'owner' || !waChoice() || !remindPhone(p) ? `<button type="button" class="owed-remind owed-ways" aria-expanded="${pendingRemindId === p.id}" aria-label="Remind ${role === 'owner' ? escapeHtml(p.name) : `the owner about ${escapeHtml(p.name)}`}">${role === 'owner' ? 'Remind' : 'Remind owner'}</button>` : waLink(p, today, waChoice(), 'owed-remind', 'Remind owner')}</div>
-        ${pendingRemindId === p.id && (role === 'owner' ? p.phone : !waChoice() || !remindPhone(p)) ? reachHtml(p, today) : ''}
+        <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${role === 'owner' && !p.phone ? '' : `<button type="button" class="owed-remind owed-ways" aria-expanded="${pendingRemindId === p.id}" aria-label="Remind ${role === 'owner' ? escapeHtml(p.name) : `the owner about ${escapeHtml(p.name)}`}">${role === 'owner' ? 'Remind' : 'Remind owner'}</button>`}</div>
+        ${pendingRemindId === p.id && (role !== 'owner' || p.phone) ? reachHtml(p, today) : ''}
         <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
@@ -4579,6 +4595,14 @@
         renderPending();
         const again = [...document.querySelectorAll('.owed-item')].find(x => x.dataset.id === id);
         if(again) again.querySelector('.owed-ways').focus({ preventScroll: true });
+      });
+      const copy = el.querySelector('.owed-copy');
+      if(copy) copy.addEventListener('click', async ()=>{
+        const mine = copied = { id, ok: await copyText(remindText(p, today)) };
+        renderPending();
+        const again = document.querySelector('.owed-copy');
+        if(again) again.focus({ preventScroll: true });
+        setTimeout(()=>{ if(copied === mine){ copied = null; renderPending(); } }, 2500);
       });
       const ask = el.querySelector('.owed-wa-ask');
       if(ask) ask.addEventListener('click', ()=>{

@@ -773,14 +773,23 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and closes them when tapped again', await until(async()=> (await op.locator('.owed-reach').count()) === 0));
   // Staff remind the business owner, never the customer.
   const lateStaff = sp.locator('.owed-item:has-text("Late & Co")'), biz = more => emu.adminWrite(`businesses/${OWNER}`, Object.assign({ name: str('Test Shop'), ownerUid: str(OWNER), ownerName: str('Boss'), approved: { booleanValue: true } }, more));
+  await sp.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const staffWays = async ()=> (await lateStaff.locator('.owed-reach a, .owed-reach button').allTextContents()).join();
   await lateStaff.locator('.owed-ways').click();
-  check('with no number for the owner, staff are told so', /owner hasn't added a phone number/.test(await lateStaff.textContent()) && (await sp.locator('.owed-item a').count()) === 0);
+  check('with no number for the owner, staff can still copy the message', (await staffWays()) === 'Copy message' && (await lateStaff.locator('.owed-ways').textContent()) === 'Remind owner', await staffWays());
   await biz({ ownerPhone: str('08099990000') });
-  check("staff's Remind goes to the business owner", await until(async()=> /^https:\/\/wa\.me\/2348099990000\?/.test(await lateStaff.locator('a.owed-remind').getAttribute('href', { timeout: 1000 }))) && (await lateStaff.locator('.owed-remind').textContent()) === 'Remind owner', await lateStaff.textContent());
-  const told = new URL(await lateStaff.locator('a.owed-remind').getAttribute('href')).searchParams.get('text');
+  check("staff's Remind goes to the business owner, or can be copied", await until(async()=> (await staffWays()) === 'Copy message,WhatsApp' && /^https:\/\/wa\.me\/2348099990000\?/.test(await lateStaff.locator('.owed-wa').getAttribute('href'))), await staffWays());
+  const told = new URL(await lateStaff.locator('.owed-wa').getAttribute('href')).searchParams.get('text');
   check('...saying who owes, how much and when it was due', /^Hello Boss, this is a reminder that Late & Co \(0803 123 4567\) was given ₦4,500 on \d{1,2} \w{3,4} \d{4} by Test Shop, and has ₦4,500 left to pay back\. It was due on .+\.$/.test(told), told);
+  await lateStaff.locator('.owed-copy').click();
+  check('Copy message says it is copied', await until(async()=> /^Copied ✓/.test(await staffWays())), await staffWays());
+  check('...and it is the same message, ready to paste', (await sp.evaluate(()=> navigator.clipboard.readText())) === told);
+  check('...then the button is ready again', await until(async()=> /^Copy message/.test(await staffWays()), 5000), await staffWays());
+  await sp.evaluate(()=>{ navigator.clipboard.writeText = ()=> Promise.reject(new Error('blocked')); document.addEventListener('copy', ()=>{ window.oldWay = document.activeElement.value; }); });
+  await lateStaff.locator('.owed-copy').click();
+  check('...on an older phone too', await until(async()=> /^Copied ✓/.test(await staffWays())) && (await sp.evaluate(()=> window.oldWay)) === told, await staffWays());
   const to = await sp.$$eval('.owed-item a', a => a.map(x => x.href));
-  check('...and nothing on a staff phone writes to or calls a customer', to.length > 1 && to.every(h => h.startsWith('https://wa.me/2348099990000?')), String(to.length));
+  check('...and nothing on a staff phone writes to or calls a customer', to.length === 1 && to.every(h => h.startsWith('https://wa.me/2348099990000?')), String(to.length));
   // A phone with WhatsApp Business: chosen once, then remembered.
   for(const [phone, ua, right] of [
     ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', h => h.startsWith('whatsapp-smb://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C')],
@@ -803,11 +812,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   {
     const cdp = await sp.context().newCDPSession(sp); await cdp.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' });
     await sp.goto(PAGE); await sp.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await sp.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); });
-    const mine = sp.locator('.owed-item:has-text("Late & Co")'); await mine.locator('.owed-ways').click();
-    check('staff are asked too, with no Call button', (await mine.locator('.owed-reach a').allTextContents()).join() === 'WhatsApp,WhatsApp Business');
+    const mine = sp.locator('.owed-item:has-text("Late & Co")'); await mine.locator('.owed-ways').click(); await mine.locator('.owed-wa-ask').click();
+    check('staff are asked too, the first time they tap WhatsApp', (await mine.locator('.owed-reach a').allTextContents()).join() === 'WhatsApp,WhatsApp Business');
     await sp.evaluate(()=> document.addEventListener('click', e =>{ if(e.target.closest('.owed-wa')) e.preventDefault(); }));
     await mine.locator('.owed-wa').nth(1).click();
-    check('...after which Remind goes straight there', await until(async()=> /^whatsapp-smb:\/\/send\?phone=2348099990000&/.test(await mine.locator('a.owed-remind').getAttribute('href'))));
+    check('...after which it is remembered', await until(async()=> (await mine.locator('.owed-reach a, .owed-reach button').allTextContents()).join() === 'Copy message,WhatsApp Business' && /^whatsapp-smb:\/\/send\?phone=2348099990000&/.test(await mine.locator('.owed-wa').getAttribute('href'))));
     await cdp.detach();
     await sp.evaluate(()=> localStorage.removeItem('ledger_whichWhatsApp'));
   }
