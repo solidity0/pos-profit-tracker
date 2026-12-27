@@ -742,9 +742,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#activityToggle'); await wait(300); await refresh(); check('a refresh in Activity stays there', (await at()) === '/Activity/menu', await at());
   await op.goBack(); await wait(400); await op.goBack(); await wait(400); check('...and Back leads out to the main screen', (await at()) === '//', await at());
   await op.evaluate(()=>{ const c = document.getElementById('countContent'); if(c.style.display !== 'block') document.getElementById('countToggle').click(); document.getElementById('countCard').scrollIntoView(); }); await wait(400);
+  const cardTop = () => op.evaluate(()=> Math.round(document.getElementById('countCard').getBoundingClientRect().top)), topWas = await cardTop();
   const was = await op.evaluate(()=> Math.round(scrollY)); await refresh();
   check('a refresh with Daily Reports open keeps it open, at the same place', await op.isVisible('#countPart') && await until(()=> op.evaluate(y => Math.abs(scrollY - y) < 60, was)), was + ' / ' + await op.evaluate(()=> scrollY));
-  await wait(1500); check('...and has not moved once everything is loaded', Math.abs(await op.evaluate(()=> document.getElementById('countCard').getBoundingClientRect().top)) < 60, String(await op.evaluate(()=> document.getElementById('countCard').getBoundingClientRect().top)));
+  await wait(1500); check('...and has not moved once everything is loaded', Math.abs(await cardTop() - topWas) <= 2, topWas + ' / ' + await cardTop());
   // ---------- shortages by staff ----------
   const V = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(V) } } : { mapValue: { fields: F(v) } };
   const F = o => Object.fromEntries(Object.entries(o).map(([k, v])=> [k, V(v)]));
