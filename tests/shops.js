@@ -161,6 +161,8 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await sp.click('[data-sheet="ask"]'); const staffAsk = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test(await sp.locator('.ask-it').last().innerText())); };
   check('staff can ask what to do, and get the steps', await staffAsk("customer didn't pay for a transfer, what do i do", /Write down what they owe:[\s\S]*Add a customer who owes/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-staff.png') });
+  check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
+  await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
   await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
 
@@ -246,7 +248,9 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await rp.click('.ask-next button:has-text("Who owes me?")'); check('...tapping one answers it', await until(async()=> /customers? owes? you ₦14,000\./.test(await said1())), await said1());
   await rp.fill('#askBox', 'how much does mama old owe'); await rp.press('#askBox', 'Enter');
   check('...and so does typing one', await until(async()=> /Mama Old owes ₦14,000\.[\s\S]*₦6,000 was an old payment, written down on/.test(await said1())) && (await rp.inputValue('#askBox')) === '', await said1());
-  await rp.fill('#askBox', '<b>were we short today</b>'); await rp.click('#askForm button'); await until(async()=> /short/i.test(await said1()) && (await rp.locator('.ask-it').count()) === 3);
+  await rp.fill('#askBox', 'Tell me what staff is doing right.'); await rp.press('#askBox', 'Enter');
+  check('it understands a question about staff, and says when there are none', await until(async()=> /You have no staff in Ledger yet/.test(await said1())), await said1());
+  await rp.fill('#askBox', '<b>were we short today</b>'); await rp.click('#askForm button'); await until(async()=> /short/i.test(await said1()) && (await rp.locator('.ask-it').count()) === 4);
   check('what is typed is only ever text', (await rp.locator('#askLog .ask-me b').count()) === 0);
   const fitAsk = await rp.evaluate(()=>{ const f = document.querySelector('#askForm').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight + 1 && f.top > 0, small: Math.min(...[...document.querySelectorAll('.ask-next button, #askForm button')].map(b => b.getBoundingClientRect().height)) }; });
   check('the question box stays in view and nothing runs off', fitAsk.wide && fitAsk.seen && fitAsk.small >= 40, JSON.stringify(fitAsk));

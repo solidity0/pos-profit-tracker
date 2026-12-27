@@ -7583,17 +7583,74 @@
       [/ (take|use|withdraw|borrow|spend) .*(money|cash|profit|capital) /, role === 'owner' ? 'Take money out in Settings:' : 'Only the owner can decide that.', role === 'owner' ? ['Open Capital, enter the amount and take it out there, so the next report expects it.'] : ['Leave the money in the shop until they answer.', 'If they agree by phone, ask them to record it in Ledger.']],
     ];
   };
+  // What happens at a POS counter, however it's said: "customer is shouting at me", "boss is not
+  // around". Safe, ordinary advice; anything about the shop's money still waits for the owner.
+  const SITUATIONS = () =>{
+    const own = role === 'owner', wait = t => own ? '' : t;
+    return [
+      [/ (rob|robbed|robber|robbers|robbery|thieves|armed|gun|threaten|threatening|threatened|unsafe|in danger) /, 'Your safety comes first. No money is worth your life.', ["Don't argue or fight. Give what they ask for.", 'When it is safe, call 112, then the owner.', 'Touch nothing, and write down what you remember.', 'Save a report of what is left once the owner says so.']],
+      [/ (fake|false|counterfeit|torn) (alert|alerts|transfer|payment|money|note|notes|naira|receipt|cash) /, "Trust the terminal, not the customer's phone.", ["Check that the money is in the terminal's own balance or history. A text or screenshot is not proof.", "If it isn't there, don't give cash. Say politely that you are waiting for it to arrive.", 'Feel each note and hold it to the light. Politely return any that looks fake or badly torn.']],
+      [/ (sent|send|transferred|paid|transfer|went) .*(wrong|another|different) (account|person|number|bank) | wrong account /, 'Act quickly, and keep the receipt:', ['Note the time, amount, account number and name it went to.', own ? 'Report it to the terminal company at once, on the number in its own app.' : 'Call the owner now, so they can report it to the terminal company.', "Ask the customer to tell their own bank too.", wait("Don't refund from the cash until the owner agrees."), 'Next time, read the account name aloud and let the customer confirm before you send.']],
+      [/ (left|forgot|forgotten|dropped|abandoned) (behind )?(his |her |their |the |a |an )?(atm )?card /, 'Keep the card safe:', ['Put it away where nobody else can reach it, and never try to use it.', 'Call the customer if you have their number.', 'Give it back only to its owner. Check that the name matches.', wait('Tell the owner about it.')]],
+      [/ customers? .*(says?|said|claims?|claiming|insists?|insisting|complain|complains|complaining) .*(incomplete|not complete|short|less|didnt (get|receive)|not received?|not correct) /, 'Stay calm and check it together:', ['Ask them to count it again in front of you.', "Open the transaction and compare its amount with what you gave.", 'Count your cash. If it is over by that amount, they are right.', "If it isn't, explain politely what the record shows.", wait('Still not agreed? Take their number and leave it for the owner.'), 'Next time, count the cash aloud before you hand it over.']],
+      [/ (charge|charges|fee|fees) .*(too (much|high)|expensive) |too (much|high) .*(charge|fee) | (negotiate|negotiating|begging|bargain|bargaining) /, 'Explain the charge kindly:', ['Tell every customer the charge before you start, not after.', 'Say that it covers the terminal company\'s fee and the service.', own ? 'You can change your charges in Settings, under What you charge.' : "Keep to the owner's charges. A discount is theirs to give.", "If they still don't want it, let them go politely."]],
+      [/ (angry|rude|shouting|shouts|yelling|insult|insults|insulting|insulted|abusing|abusive|fight|fighting|quarrel|quarrelling|upset|annoyed) /, 'Stay calm, and let them speak first.', ["Listen without interrupting. Then say: I'm sorry about this, let me check it for you.", 'Check the transaction in Ledger and on the terminal, and show them what it says.', "Don't shout back, and don't give out money just to end the argument.", wait('If it still isn\'t settled, take their number and say the owner will call.'), 'If you feel unsafe, move away and get help.']],
+      [/ (run|ran|running) out of cash | no (more )?cash | cash (is |has )?(finished|low|not enough|exhausted) | not enough cash | cash don finish /, 'When cash is low:', ['Tell customers before you start. Never withdraw for someone you can\'t pay.', 'Take transfers and bills first: customers who pay in cash bring some in.', 'Pay small withdrawals before large ones.', own ? 'Move money from a terminal to cash, and count again.' : 'Ask the owner for more cash. Don\'t borrow it yourself.']],
+      [/ (terminal|pos|machine) .*(not working|isnt working|down|frozen|freezing|hang|hanging|hangs|stopped|spoilt|spoiled|blank|not coming on|wont come on|slow) /, 'When a terminal stops working:', ['Check its network and battery, then restart it.', 'If a transaction was halfway, check its history before you try again.', 'Use the other terminal while you wait.', own ? 'Still not working? Call the terminal company.' : 'Still not working? Tell the owner.', 'Its balance still counts in the Daily Report.']],
+      [/ my own (money|cash|pocket) /, own ? 'Better not to mix the two.' : 'No. Never use your own money to balance.', ['It hides the real problem, and the next report can come out wrong.', 'Save the true count, even when it is short.', own ? 'If you put money in, record it in Settings, under Capital.' : 'Tell the owner what you counted. An honest shortage is easier to explain.']],
+      [/ (too many customers|crowd|crowded|long queue|queue|rush hour) /, 'One customer at a time:', ['Finish and log each one before you start the next.', 'Count cash aloud, and keep the drawer closed between customers.', "Don't let anyone hurry you. Most mistakes happen in a rush."]],
+      [/ (owner|boss|oga|madam|employer) .*(not (around|available|here|answering|picking|reachable|responding)|isnt (around|here|answering|picking)|away|absent|unreachable|travelled|traveled|switched off|cant be reached|no dey) /, 'Carry on with the normal work, and keep a record.', ['Log every transaction, and save each report on time.', 'Leave these for the owner: lending, refunds, discounts, and taking money out.', 'Write down what is waiting, with names, amounts and times.', 'Ask me about anything else. In real danger, call 112.']],
+      [/ (sick|salary|wages|day off|leave early|resign|resigning) /, own ? 'That is for you to decide.' : 'That is between you and the owner.', own ? ['If someone else takes over, let both of them count.'] : ['Tell them early, by phone or message.', 'If you must leave, log everything, save the report, and let whoever takes over count too.', 'Never leave the cash or terminals alone.']],
+      [/ (tired|stressed|exhausted|overwhelmed|confused|scared|afraid) /, 'Take a breath. You can do this.', ['Do one customer at a time. It is fine to say: one moment, please.', 'Count twice when you are tired. That is when mistakes come.', 'Tell me the problem in a few words, and I will show you the steps.']],
+      [/(how|ways|tips|advice|advise|teach|best way) .*(more customers|attract|customer service|treat (a |the |my |our )?customers?|talk to (a |the |my )?customers?|keep (my |our )?customers?|customers? (happy|come back|coming back)) /, 'Good service brings people back:', ['Greet every customer, and tell them the charge first.', 'Read the amount and account name back to them before you send.', 'Count the cash aloud, and offer the receipt.', 'If something goes wrong, say sorry and explain what you are doing about it.', 'Open on time, with enough cash and charged terminals.']],
+      [/ (avoid|prevent|stop|reduce|dont want|not make) .*(short|shortage|shortages|mistake|mistakes|loss|losses|losing|error|errors) /, 'To avoid shortages and losses:', ['Log each transaction as soon as it is done, not later.', 'Count cash twice: once alone, once aloud to the customer.', 'Look at the profit shown before you tap Add Transaction.', 'Write debts in Pending the moment the money leaves.', 'If Ledger asks you to check a report, check before you save.']],
+      [/ (teach|train|educate|coach|guide) me | (i am|im) new | new here | (what (is|are) )my (job|work|duties|duty) | how does ledger work | what should i know /, 'The work, in the order it happens:', ['Start: count the cash and each terminal, then save the Morning report.', 'Each customer: tell them the charge, confirm the details, finish it, then log it at once.', 'Money given on trust: only if the owner agrees, and write it in Pending.', 'Never share a PIN or code, and never trust an alert you were only shown.', 'End: log everything, count twice, and save your report before you hand over.']],
+      [/^ (thank you|thanks|thank u|thx|well done|nice|good job|great|ok thanks|okay thanks|you are smart)( .*)?$/, "You're welcome. Ask me anytime.", []],
+      [/ how are you /, "I'm ready to help. What do you need?", []],
+      [/ (are you (human|a human|a person|real|ai|a robot|a bot)|who are you|what are you) /, "I'm Ledger's helper, not a person.", ["I answer from your shop's records and from advice built into Ledger.", 'When I don\'t know, I say so.']],
+    ];
+  };
   function askHow(words){
     const q = ' ' + words.join(' ') + ' ';
+    const met = SITUATIONS().find(h => h[0].test(q));
+    if(met) return met;
     return HOW_ASKED.test(q) && !/ (how much|how many) (do|does|did|have|has|was|were) /.test(q) ? HOW_TO().find(h => h[0].test(q)) : null;
   }
   // What staff may ask. The rest is the owner's: the shop's money, everyone's figures, and how much
   // a report is over by (they are only told it's in profit).
-  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report'];
-  const STAFF_START = ['Who owes?', 'How many transactions did I log today?', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'How do I save a report?', 'How do I hand over?'];
+  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team'];
+  const STAFF_START = ['Who owes?', 'How many transactions did I log today?', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
+  // "What are staff doing right?", "Is Joy making mistakes?", "How am I doing?": how someone's work is
+  // going, or (with nobody named) how the shop is. Which side of it is asked for is the mood.
+  function askReview(words, last){
+    const q = ' ' + words.join(' ').replace(/ right now\b/, ' now') + ' ', any = re => re.test(q);
+    const good = any(/ (right|rightly|correctly|properly|hard|hardest|well|good|great|better|praise|proud|commend|strengths?|strong|hardworking|excellent|thank|reward|bonus|deserves?) /);
+    const bad = any(/ (wrong|wrongly|bad|badly|mistakes?|errors?|improve|improvement|problems?|issues?|poor|poorly|lazy|careless|weak|weakness|weaknesses|training|warn|warning|slow|complaints?|worry|worried|attention) /);
+    const trust = any(/ (trust|trusted|honest|honestly|dishonest|steal|steals|stealing|stole|thief|cheat|cheats|cheating|fraud) /), how = any(/ (doing|perform|performing|performance|performed|serious|careful|review|rate|rating|assess|behaving|coping|progress) /) || any(/ (hows|how (is|are|was|were)|tell me about) /);
+    const advice = any(/ (advice|advise|tips?|counsel|coach|improve|get better|do better|be (a )?better|learn|good at|succeed) /);
+    // Staff asking how to do better: advice from their own work.
+    if(role !== 'owner' && advice && !any(/ (staffs?|workers|team|shop|business) /) && !askNames(words, Object.keys(teamNames), u => teamNames[u]).some(u => u !== currentUser.uid)) return { about: 'team', mood: 'advice', staff: [currentUser.uid] };
+    if(!good && !bad && !trust && !how && !advice) return null;
+    // A figure, a report or a customer has an answer of its own; so has asking what to do.
+    if(any(/ (how much|how many|profit|money|short|shortage|shortages|owes?|owing|transactions?|terminals?|fees?|charges?|what (do|should|can|must) (i|we) do|how (do|can|should) (i|we) (?!improve|get better|do better|grow)|(best|better|worse) (day|hour|than)) /) && !trust) return null;
+    const mood = trust ? 'trust' : advice && !good && any(/ (advice|advise|tips?|help) /) ? 'advice' : good && !bad ? 'good' : bad && !good ? 'bad' : 'both';
+    const named = askNames(words, Object.keys(teamNames), u => teamNames[u]);
+    if(named.length) return { about: 'team', mood, staff: named };
+    if(any(/ (staffs?|staves|workers?|team|employees?|trainees?|attendants?|cashiers?|agents?|sales (girl|boy)s?|my (girl|boy|people)s?|everyone|everybody) /)) return { about: 'team', mood, staff: [] };
+    if(last.about === 'team' && any(/ (he|she|they|them|him|her|their|his) /)) return { about: 'team', mood, staff: last.staff };
+    if(last.staff && last.staff.length && any(/ (he|she|they) /)) return { about: 'team', mood, staff: last.staff };
+    if(any(/ who /) && (bad || good) && !any(/ (paid|customers?|owe|took|deleted|made|makes?) /)) return { about: 'team', mood, staff: [] };
+    if(any(/ who /) && any(/ (doing|performing|needs?|deserves?|trust|steal|stealing|improve|making|working) /)) return { about: 'team', mood, staff: [] };
+    if(role !== 'owner' && any(/ (i|me|my|am) /) && (how || any(/ (improve|work) /))) return { about: 'team', mood, staff: [currentUser.uid] };
+    if(any(/ (customers?|report|reports|morning|afternoon|evening|night) /) || trust) return null;
+    if(any(/ (business|shop|store|things|everything|anything|we|i|me|going|ledger) /) && (any(/ (doing|going|improve|advice|advise|tips?|grow|get better|do better|worry|worried|attention|problems?|issues?|wrong) /) || any(/ how (is|are) (my |the |our )?(business|shop|store|things|everything) /))) return { about: 'review', mood, staff: [] };
+    return null;
+  }
   function askRead(q, was){
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
     const r = { words, when: askWhen(words), how: askHow(words) };
+    const review = askReview(words, last);
+    if(review && !(r.how && review.about === 'review')) return Object.assign(r, review, { how: null, customers: [], by: 'day' });
     if(r.how){ r.about = 'how'; r.customers = []; r.staff = []; return r; }
     r.terminal = PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, '')) || (p.length > 5 && words.some(w => w.length > 4 && lettersApart(w, p.toLowerCase()) <= 2)));
     r.type = has('withdrawal withdrawals withdraw withdrawn') ? 'Withdrawal' : has('transfer transfers transferred') ? 'Transfer' : has('bill bills airtime data dstv electricity betting') ? 'Bill' : null;
@@ -7631,7 +7688,7 @@
     const names = r.customers.length ? 'customers' : r.staff.length ? 'staff' : null;
     if(last.about && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
       if(!(r.about === 'owe' && r.customers.length)) r.about = last.about;
-      for(const k of ['when', 'terminal', 'type']) if(!r[k]) r[k] = last[k];
+      for(const k of ['when', 'terminal', 'type', 'mood']) if(!r[k]) r[k] = last[k];
       if(!r.staff.length && last.staff) r.staff = last.staff;
     }
     const part = ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(['morning', 'afternoon', 'evening', 'night'][i]));
@@ -7648,14 +7705,16 @@
   function askAnswer(r){
     if(role === 'owner') return askWork(r);
     const me = currentUser.uid, mine = ['profit', 'count', 'lost', 'best', 'compare'].includes(r.about), no = (text, next) => ({ text, lines: [], next: next || STAFF_START.slice(0, 3) });
+    if(r.about === 'review') return no("Only the owner can see how the whole shop is doing. I can tell you how you are doing.", ['How am I doing?', 'Give me advice']);
     if(r.about === 'story' && (!r.when || r.when.day)) r = { ...r, about: 'count' };
     else if(r.about && !STAFF_ASK.includes(r.about)) return no("Only the owner can see that. Ask them when they're back.");
     if(!r.customers) r.customers = [];
+    if(r.about === 'team' && !(r.staff || []).length) return no("Only the owner can ask about someone else's work. You can ask about your own.", ['How am I doing?', ...STAFF_START.slice(0, 2)]);
     if((r.staff || []).some(u => u !== me) || (['why', 'report', 'best'].includes(r.about) && (r.by === 'staff' || r.words.some(w => ['who', 'staff'].includes(w))))) return no("Only the owner can ask about someone else's work. You can ask about your own.");
     const a = askWork(mine || r.about === 'count' ? { ...r, staff: [me] } : r);
-    a.next = a.next.filter(q => /^(Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
+    a.next = a.next.filter(q => /^(How am I doing|Teach me|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
     if(r.about === 'help') a.next = STAFF_START;
-    if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Try asking how to do something, who owes, or about your own transactions." });
+    if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Say it in a few plain words, such as: transfer failed, customer is angry, or how do I save a report." });
     return a;
   }
   function askWork(r){
@@ -7770,20 +7829,79 @@
         const lead = short.length ? `Yes, short in ${n(short.length, 'report')} ${label}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.` : over.length ? `Not short ${label}. ${role === 'owner' ? `${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}.` : 'It came out in profit.'}` : l.some(o => o.diff !== null) ? `No. Every report balanced ${label}.` : `Saved ${label}. There's nothing to compare it with yet.`;
         return say(lead, lines, ['Who was short most?', 'What happened today?']);
       }
+      case 'team': {
+        const w = r.when || askWhen(['last', '30', 'days']), mine = role !== 'owner', logged = inTime(w), saved = askReports(w);
+        const people = (r.staff.length ? r.staff : Object.keys(teamMembers).filter(u => u !== ownerId() && teamMembers[u].active)).map(u =>{
+          const l = logged.filter(t => t.loggedBy === u && !t.deleted), lost = l.filter(t => t.netProfit < 0), gone = logged.filter(t => t.deleted && t.deletedBy === u);
+          const reps = saved.filter(o => loggerOf(o.x) === u), checked = reps.filter(o => o.diff !== null), short = checked.filter(o => o.diff <= -1), over = checked.filter(o => o.diff >= 1), fine = checked.length - short.length - over.length;
+          const warned = reps.filter(o => (o.x.asked || []).some(a => a.by === u && !a.changed)), back = allPending(true).filter(p => !p.deleted).flatMap(p => (p.payments || []).filter(y => y.by === u && y.atMs >= +w.from && y.atMs < +w.to && oldPaid(p, y) < y.amount));
+          const good = [], bad = [];
+          if(l.length) good.push(`Logged ${n(l.length, 'transaction')}, with ${signedFmt(net(l))} profit.`);
+          if(l.length && !lost.length) good.push('No transaction lost money.');
+          if(fine) good.push(fine === checked.length ? `${fine === 1 ? 'The one report' : `All ${fine} reports`} checked against the one before balanced.` : `${fine} of ${n(checked.length, 'report')} balanced.`);
+          if(checked.length && !short.length && fine < checked.length) good.push('No report was short.');
+          if(back.length) good.push(`Recorded ${n(back.length, 'payment')} from customers who owed.`);
+          if(short.length) bad.push(`Short in ${short.length} of ${n(checked.length, 'report')}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.`);
+          if(over.length && !mine) bad.push(`Over in ${short.length ? over.length : `${over.length} of ${checked.length}`} ${(short.length ? over.length : checked.length) === 1 ? 'report' : 'reports'}, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}. Something may not have been recorded.`);
+          if(lost.length) bad.push(`${n(lost.length, 'transaction')} lost ${fmt(-net(lost))}. The charge was too low.`);
+          if(warned.length) bad.push(`Saved ${n(warned.length, 'report')} without a change after Ledger asked for a check.`);
+          if(gone.length) bad.push(`Deleted ${n(gone.length, 'transaction')}, worth ${fmt(sumOf(gone, t => t.amount))}. That can be a mistake put right.`);
+          const tips = [];
+          if(short.length) tips.push(`Short in ${short.length} of ${n(checked.length, 'report')}: log everything first, then count the cash twice before saving.`);
+          if(warned.length) tips.push(`Saved ${n(warned.length, 'report')} after a warning: when Ledger asks for a check, check before saving again.`);
+          if(lost.length) tips.push(`${n(lost.length, 'transaction')} lost money: look at the profit shown before tapping Add Transaction.`);
+          if(gone.length) tips.push(`Deleted ${n(gone.length, 'transaction')}: read the amount back to the customer before adding it.`);
+          return { u, tips, name: nameFor(u), n: l.length + reps.length + back.length + gone.length, good, bad };
+        }).sort((a, b)=> b.n - a.n);
+        if(!people.length) return say('You have no staff in Ledger yet. Add them in Settings, under Team.');
+        const did = people.filter(p => p.n), idle = people.filter(p => !p.n), who = r.staff.length ? (mine ? 'you' : people.map(p => p.name).join(' and ')) : 'your staff', one = did.length === 1;
+        const next = mine ? ['Which hour was best?', 'Who owes?'] : [r.mood === 'good' ? `What ${r.staff.length === 1 ? `does ${people[0].name}` : 'do staff'} need to improve?` : `What ${r.staff.length === 1 ? `is ${people[0].name}` : 'are staff'} doing right?`, 'Who was short most?'];
+        if(!did.length) return say(`Nothing is recorded for ${who} ${w.label}, so I can't say.`, [], next);
+        if(r.mood === 'advice'){
+          const some = did.some(p => p.tips.length), basics = ['Log each transaction as soon as it is done.', 'Count cash aloud before you hand it over.', 'Read the account name back before you send.'];
+          return say(some ? `My advice for ${who}, from ${w.label.replace(/^in /, '')}:` : `Nothing recorded for ${who} needs work ${w.label}. To keep it that way:`, some ? did.flatMap(p => p.tips.map(t => one ? t : `${p.name}: ${t}`)).concat(mine ? basics.slice(1, 2) : ['Show them kindly. Most of these are habits, not dishonesty.']) : basics, mine ? ['How am I doing?', 'Teach me the basics'] : ['How are my staff doing?']);
+        }
+        const part = (p, k) => `${one ? '' : `${p.name}: `}${p[k].join(' ')}`, side = k => one ? did[0][k] : did.filter(p => p[k].length).map(p => part(p, k));
+        const good = side('good'), bad = side('bad'), none = `Nothing recorded needs work ${w.label}.`;
+        const lines = r.mood === 'good' ? (good.length ? good : ['Nothing I can point to yet.']) : r.mood === 'bad' ? bad.slice()
+          : one ? good.concat(bad.length ? bad.map(b => `To work on: ${b}`) : [none]) : did.flatMap(p => [part(p, 'good')].filter(() => p.good.length).concat(p.bad.length ? `${p.name}, to work on: ${p.bad.join(' ')}` : []));
+        if(!one && r.mood === 'bad' && bad.length) did.filter(p => !p.bad.length).forEach(p => lines.push(`${p.name}: nothing recorded needs work.`));
+        // Only the latest 31 days of reports are kept on the phone.
+        if(Object.keys(counts).length > 30 && dayKey(w.from) < Object.keys(counts).sort()[0]) lines.push(`Reports are only included from ${dayText(Object.keys(counts).sort()[0])}.`);
+        if(idle.length) lines.push(`Nothing recorded for ${idle.map(p => p.name).join(', ')}.`);
+        if(r.mood !== 'good' && bad.length) lines.push(mine ? 'A shortage can be a mistake in what was entered.' : 'A shortage can be a mistake in what was entered. Check before blaming anyone.');
+        lines.push(r.mood === 'trust' ? "Records can't show whether someone is honest. Check the cash and the terminals yourself." : "This is only what's recorded. I can't see how customers are treated.");
+        const Who = who[0].toUpperCase() + who.slice(1);
+        return say(r.mood === 'good' ? `What ${who} did right ${w.label}:` : r.mood === 'bad' ? (bad.length ? `What ${who} can improve, from ${w.label.replace(/^in /, '')}:` : `${Who}: ${none[0].toLowerCase() + none.slice(1)}`) : r.mood === 'trust' ? `I can't tell you who to trust, only what ${who} recorded ${w.label}:` : `How ${who} did ${w.label}:`, lines, next);
+      }
+      case 'review': {
+        const w = r.when || askWhen(['this', 'month']), look = about => askWork({ words: [], customers: [], staff: [], by: 'day', about, when: w }).text;
+        const l = inTime(w).filter(t => !t.deleted), reps = askReports(w), bad = [], good = [];
+        if(!l.length && !reps.length) return say(`Nothing was recorded ${w.label}.`);
+        if(!r.when) good.push(askWork({ words: [], customers: [], staff: [], by: 'day', about: 'compare' }).text);
+        (l.some(t => t.netProfit < 0) ? bad : good).push(l.some(t => t.netProfit < 0) ? look('lost') : 'No transaction lost money.');
+        const off = reps.filter(o => o.diff !== null), short = off.filter(o => o.diff <= -1), over = off.filter(o => o.diff >= 1);
+        if(short.length) bad.push(`${n(short.length, 'report')} came out short, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.`); else if(off.length) good.push('No report was short.');
+        if(over.length) bad.push(`${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}. Something may not have been recorded.`);
+        const late = open.filter(p => p.dueDay && p.dueDay < dayKey(new Date()));
+        if(late.length) bad.push(look('due')); else if(open.length) bad.push(look('owe'));
+        const lines = r.mood === 'bad' ? bad : r.mood === 'good' ? good : good.concat(bad);
+        return say(r.mood === 'bad' ? (bad.length ? 'What needs your attention:' : `Nothing recorded ${w.label} needs your attention.`) : `${look('profit')}`, lines, ['How are my staff doing?', 'Were we short?', 'Who owes me?']);
+      }
       case 'story': {
         const day = when.day || dayKey(new Date()), all = dayStory(day).flatMap(([, l]) => l.map(x => x.text));
         return all.length ? say(`Here is ${dayOf(day) === 'today' ? 'today' : dayText(day)} so far:`.replace(dayOf(day) === 'today' ? '' : ' so far', ''), upTo(all, 12), ['Were we short?', 'Who owes me?']) : say(`Nothing was recorded ${when.label}.`);
       }
     }
-    return say("I didn't understand that one, so I won't guess. Try asking about profit, transactions, shortages, fees, or who owes you.", [], ASK_START, true);
+    return say("I didn't understand that one, so I won't guess. Try asking about profit, your staff, shortages, fees, or who owes you.", [], ASK_START, true);
   }
-  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
+  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'How are my staff doing?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   let askLog = [], askLast = null, askShop = null, askBusy = false;
   function askHtml(){
     const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
-    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from what is recorded in Ledger. I never change anything.' : "I can show you what to do, who owes, and your own transactions. For anything the owner must decide, wait for them."}</small></div>`)
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from what is recorded in Ledger. I never change anything.' : "I can teach you the work, advise you, and tell you what to do when something goes wrong. For anything the owner must decide, wait for them."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next">${next.map(q => `<button type="button" data-ask="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
@@ -7803,8 +7921,8 @@
     askLog.push({ me: true, text: q }); askBusy = true; draw();
     let a;
     try{
-      const r = askRead(q, askLast), needs = r.about === 'compare' ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : r.about === 'best' && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
-      const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare'].includes(r.about) && needs.toISOString() < recentSinceISO();
+      const r = askRead(q, askLast), needs = r.about === 'team' && !r.when ? askWhen(['last', '30', 'days']).from : r.about === 'compare' || (r.about === 'review' && !r.when) ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : ['best', 'review'].includes(r.about) && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
+      const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare', 'team', 'review'].includes(r.about) && needs.toISOString() < recentSinceISO();
       if(older && olderState === 'idle') await loadOlderTransactions();
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
       if(!still() || !role) return;
@@ -7823,7 +7941,7 @@
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>What to do, who owes, your transactions</small></span>${GO_ICON}</button></div>`;
+    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Advice, what to do, and who owes</small></span>${GO_ICON}</button></div>`;
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
