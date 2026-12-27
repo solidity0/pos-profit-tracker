@@ -7192,7 +7192,7 @@
 
   // --- The page over everything: Your shops, All shops, Add a shop and Notifications
   let sheet = null, sheetNote = '', sheetErr = '';
-  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened' };
+  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened', ask: 'Ask Ledger' };
   const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SHOP_ICON = ICON('<path d="M4 10v9.500h16V10"/><path d="M3 9.500L5 4.500h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 19.500v-5h4v5"/>');
   const GO_ICON = '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -7240,6 +7240,7 @@
     if(!sheet || !role) return;
     const body = $('#sheetBody');
     if(sheet === 'add'){ if(!body._html){ body._html = 'add'; drawNewShop(); } return; }
+    if(sheet === 'ask') return drawAsk();
     const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml, story: storyHtml }[sheet]();
     if(body._html === html) return;
     body._html = html; body.innerHTML = html;
@@ -7297,7 +7298,8 @@
   $('#sheetBody').addEventListener('click', e =>{
     const b = e.target.closest('button');
     if(!b) return;
-    if(b.dataset.sheet){ storyDay = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.sheet){ if(b.dataset.sheet === 'story') storyDay = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.ask) return ask(b.dataset.ask);
     if(b.dataset.story){ storyDay = b.dataset.story; renderSheet(); const again = document.querySelector(`[data-story="${storyDay}"]`); if(again) again.focus(); return; }
     if(b.dataset.again){ Object.values(others).forEach(o =>{ o.txFailed = false; if(o.failed){ stopOther(o); delete others[o.id]; } }); watchOthers(); return renderSheet(); }
     if(b.dataset.shop){
@@ -7503,13 +7505,269 @@
     if(!txReady || !countsReady || !pendingReady) return tabs + '<div class="empty">Loading…</div>';
     return tabs + dayStory(day).map(([name, lines, none]) => `<div class="sheet-cap">${name}</div><div class="settings-rows story">${lines.length ? lines.map(l => `<p class="${l.sub ? 'sub' : ''}${l.bad ? ' bad' : ''}">${escapeHtml(l.text)}</p>`).join('') : `<p class="sub">${none}</p>`}</div>`).join('');
   }
+  // ---------- Ask Ledger: the owner's questions, answered from the shop's own records ----------
+  // It reads a question for what it's about, when, which terminal and who, then works the answer out
+  // here on the phone. It never changes anything, and says so when it doesn't understand.
+  const ASK_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const ASK_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const ASK_TITLES = ['mr', 'mrs', 'miss', 'mama', 'papa', 'madam', 'oga', 'chief', 'aunty', 'uncle', 'the', 'and', 'general', 'staff', 'manager', 'owner', 'road', 'shop'];
+  const askWords = q => q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  // A word typed with one slip still counts, if it's long enough to be sure of.
+  const askNear = (w, k) => w === k || (k.length > 5 && w.length > 4 && w[0] === k[0] && (lettersApart(w, k) <= 1 || (w.length === k.length && [...w].sort().join() === [...k].sort().join())));
+  const askHas = (words, list) => list.split(' ').some(k => words.some(w => askNear(w, k)));
+  function askWhen(words){
+    const q = ' ' + words.join(' ') + ' ', now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const day = n => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n), is = re => re.test(q);
+    const span = (from, to, label) => ({ from, to, label, day: +to - +from < 90000000 ? dayKey(from) : null }), one = (d, label) => span(d, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), label);
+    const Y = d0.getFullYear(), M = d0.getMonth(), week = day(-((d0.getDay() + 6) % 7)), back = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    if(is(/ day before yesterday /)) return one(day(-2), dayText(dayKey(day(-2))));
+    if(is(/ yesterday /)) return one(day(-1), 'yesterday');
+    if(is(/ (last|past) week /)) return span(back(week, -7), week, 'last week');
+    if(is(/ (last|past) month /)) return span(new Date(Y, M - 1, 1), new Date(Y, M, 1), 'last month');
+    if(is(/ (last|past) year /)) return span(new Date(Y - 1, 0, 1), new Date(Y, 0, 1), 'last year');
+    const n = q.match(/ (?:last|past) (\d{1,3}) (day|week|month)s? /);
+    if(n && +n[1]) return span(n[2] === 'day' ? day(1 - n[1]) : n[2] === 'week' ? day(1 - 7 * n[1]) : new Date(Y, M - n[1], d0.getDate() + 1), day(1), `in the last ${n[1]} ${n[2]}${n[1] === '1' ? '' : 's'}`);
+    const dm = q.match(/ (\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]{3,9}) /), md = q.match(/ ([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)? /);
+    const month = w => ASK_MONTHS.findIndex(m => m === w || m.slice(0, 3) === w || (m === 'september' && w === 'sept'));
+    for(const [num, w] of [dm && [dm[1], dm[2]], md && [md[2], md[1]]].filter(Boolean)) if(month(w) >= 0 && +num >= 1 && +num <= 31){
+      const d = new Date(Y, month(w), +num); if(d > now) d.setFullYear(Y - 1);
+      return one(d, 'on ' + dayText(dayKey(d)));
+    }
+    for(let i = 0; i < 12; i++) if(is(new RegExp(` (${ASK_MONTHS[i]}|${i === 4 ? '(?:in|for|of|since) may' : ASK_MONTHS[i].slice(0, 3)}) `)) && (i !== 4 || is(/ (in|for|of|since|last|this) may /))){
+      const y = i > M ? Y - 1 : Y; return span(new Date(y, i, 1), new Date(y, i + 1, 1), `in ${ASK_MONTHS[i][0].toUpperCase() + ASK_MONTHS[i].slice(1)} ${y}`);
+    }
+    const wd = ASK_DAYS.findIndex(d => is(new RegExp(` ${d}s? `)));
+    if(wd >= 0){ const ago = ((d0.getDay() + 6) % 7 - wd + 7) % 7, d = day(-(is(/ last /) && !ago ? 7 : ago)); return one(d, 'on ' + ASK_DAYS[wd][0].toUpperCase() + ASK_DAYS[wd].slice(1) + ', ' + dayText(dayKey(d))); }
+    if(is(/ (this|the) week /)) return span(week, day(1), 'this week');
+    if(is(/ (this|the) month /)) return span(new Date(Y, M, 1), day(1), 'this month');
+    if(is(/ (this|the) year /)) return span(new Date(Y, 0, 1), day(1), 'this year');
+    if(is(/ (all time|ever|since i started|since we started|altogether|overall) /)) return span(new Date(2000, 0, 1), day(1), 'since you started');
+    if(is(/ (today|2day|tonight|now) /)) return one(d0, 'today');
+    return null;
+  }
+  // Everyone a question could mean by a name: the full name, or a word of it nobody else has.
+  function askNames(words, all, nameOf){
+    const q = ' ' + words.join(' ') + ' ', full = all.filter(x => askWords(nameOf(x)).length && q.includes(' ' + askWords(nameOf(x)).join(' ') + ' '));
+    if(full.length) return full;
+    return all.filter(x => askWords(nameOf(x)).some(w => w.length > 2 && !ASK_TITLES.includes(w) && words.some(y => y === w || (w.length > 4 && y.length > 4 && y[0] === w[0] && lettersApart(y, w) <= 1))));
+  }
+  function askRead(q, was){
+    const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
+    const r = { words, when: askWhen(words) };
+    r.terminal = PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, '')) || (p.length > 5 && words.some(w => w.length > 4 && lettersApart(w, p.toLowerCase()) <= 2)));
+    r.type = has('withdrawal withdrawals withdraw withdrawn') ? 'Withdrawal' : has('transfer transfers transferred') ? 'Transfer' : has('bill bills airtime data dstv electricity betting') ? 'Bill' : null;
+    r.customers = askNames(words, allPending(true), p => p.name);
+    r.staff = askNames(words, Object.keys(teamNames), u => teamNames[u]);
+    if(any(/ i log(ged)? /) && !r.staff.length) r.staff = [currentUser.uid];
+    if(any(/ (he|she|they|him|her|them|his|their) /) && !r.customers.length && last.customers && last.customers.length) r.customers = last.customers;
+    const does = [
+      ['change', /^ ?(please )?(delete|remove|add|edit|change|move|pay|send|save|undo|restore) /.test(words.join(' ') + ' ')],
+      ['future', any(/ (will|predict|forecast|tomorrow|next (week|month|year)|should i) /)],
+      ['expected', any(/ (supposed to|should (i|we|be|have)|expected|expect) /)],
+      ['why', any(/ (short|shortage|shortages|over by|over|missing|incomplete|not balance|not balancing|balanced|why) /) || has('shortage missing balanced')],
+      ['took', any(/ (take out|took out|taken out|takeout|taken|i took|we took) /)],
+      ['paid', !r.customers.length && any(/ (paid back|paid me|pay back|has paid|who paid|payments?|repaid|refunded) /)],
+      ['due', has('overdue') || any(/ (due|late) /)],
+      ['owe', r.customers.length || any(/ (owe|owes|owed|owing|debt|debts|debtor|debtors|credit|unpaid) /) || has('pending')],
+      ['deleted', has('deleted delete removed')],
+      ['lost', any(/ (lose|lost|losing|loss|losses) /)],
+      ['compare', any(/ (compare|compared|versus|vs|better|worse|improving|growing|than last) /)],
+      ['best', any(/ (best|highest|most|busiest|biggest|top|worst|lowest|least|slowest|which (day|hour|terminal|staff)) /)],
+      ['fees', any(/ (fee|fees|charge|charges|charged|cost|costs|vat|stamp duty) /)],
+      ['capital', has('capital') || any(/ (worth|in total|altogether have|in hand|at hand|i have|we have|my money|business money) /)],
+      ['report', has('report reports morning afternoon evening') || any(/ (night|count|counted) /)],
+      ['count', any(/ (how many|number of|transactions?|customers|logged|log|volume|withdrawals?|transfers?|bills?|worked|did) /) || has('transaction transactions')],
+      ['profit', any(/ (profit|profits|make|made|making|earn|earned|earning|gain|gained|income|money|sales) /) || has('profit')],
+      ['story', any(/ (what happened|whats? happen|happened|happening|summary|summarise|summarize|update|going on|hows? (business|today|the shop|it)|tell me about) /)],
+      ['help', any(/ (help|hello|hi|hey|what can (you|i)|how do (you|i)|who are you|good (morning|afternoon|evening)) /)],
+    ];
+    if(does[1][1]) r.about = 'future';
+    else if(any(/ (profit|made|make|earn) /) && any(/ (how much|whats?|total) /) && !any(/ (best|highest|most|worst|lowest|least|short|why|compare|than|supposed) /) && !r.customers.length) r.about = 'profit';
+    else if(any(/ (hello|hi|hey|good (morning|afternoon|evening)) /) && words.length < 4) r.about = 'help';
+    else if(any(/ what (happened|can you) /) && !any(/ (short|report) /)) r.about = any(/ happened /) ? 'story' : 'help';
+    else r.about = (does.find(d => d[1]) || [])[0];
+    // "And yesterday?", "What about OPay?": the last question again, with that changed.
+    const names = r.customers.length ? 'customers' : r.staff.length ? 'staff' : null;
+    if(last.about && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
+      if(!(r.about === 'owe' && r.customers.length)) r.about = last.about;
+      for(const k of ['when', 'terminal', 'type']) if(!r[k]) r[k] = last[k];
+      if(!r.staff.length && last.staff) r.staff = last.staff;
+    }
+    const part = ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(['morning', 'afternoon', 'evening', 'night'][i]));
+    r.part = part || null; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
+    r.by = any(/ (hour|hours|time) /) ? 'hour' : any(/ (terminal|terminals|provider|bank|company) /) ? 'terminal' : any(/ (who|staff|worker|which person) /) ? 'staff' : 'day';
+    return r;
+  }
+  const askGone = p => p.deleted || p.settled;
+  function askReports(when){
+    const from = when ? dayKey(when.from) : '', to = when ? dayKey(new Date(+when.to - 1)) : '9999';
+    return Object.keys(counts).filter(d => d >= from && d <= to).sort().reverse().flatMap(day => partsIn(counts[day]).slice().reverse().map(part => ({ day, part, x: counts[day][part], diff: diffOf(day, part), v: verdictOf(day, part) })));
+  }
+  // The answer: text, any lines under it, and what could be asked next.
+  function askAnswer(r){
+    const say = (text, lines, next) => ({ text, lines: lines || [], next: next || [] }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
+    const today = askWhen(['today']), when = r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
+    const inTime = w => { const a = w.from.toISOString(), b = w.to.toISOString(); return transactions.filter(t => t.date >= a && t.date < b); };
+    const fits = t => (!r.terminal || t.provider === r.terminal) && (!r.type || t.type === r.type || (r.type === 'Withdrawal' && t.type === 'WithdrawTransfer')) && (!r.staff.length || r.staff.includes(t.loggedBy));
+    const list = inTime(when).filter(t => !t.deleted && fits(t)), clock = ms => logTimeFormat.format(new Date(ms)), dayOf = d => d === dayKey(new Date()) ? 'today' : dayText(d);
+    const kind = { Withdrawal: 'withdrawal', Transfer: 'transfer', Bill: 'bill' }[r.type] || 'transaction';
+    const of = `${r.terminal ? ` on ${providerDisplay(r.terminal)}` : ''}${r.staff.length ? ` by ${r.staff.map(u => nameFor(u)).join(' and ')}` : ''}`, open = allPending().filter(p => !p.settled), owed = l => sumOf(l, owedLeft);
+    const upTo = (l, k = 6) => l.length > k ? l.slice(0, k).concat(`…and ${l.length - k} more.`) : l;
+    const none = `No ${kind}s logged${of} ${when.label}.`;
+    const spread = (l, f, name) =>{ const by = {}; l.forEach(t => (by[f(t)] = by[f(t)] || []).push(t)); return Object.keys(by).map(k => ({ k, name: name(k), n: by[k].length, net: net(by[k]) })).sort((a, b)=> b.net - a.net); };
+    const reportLine = o => `${dayText(o.day)}, ${PART_NAMES[o.part]}, by ${nameFor(loggerOf(o.x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`;
+    switch(r.about){
+      case 'change': return say("I can only answer questions. I never change your records, so nothing here can be broken. Make that change on its own page.", [], ['What happened today?']);
+      case 'future': return say("I can't see the future or decide for you. I can tell you what your records show so far.", [], ['How much did we make this month?', 'Which day is best?']);
+      case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', [], ASK_START);
+      case 'profit': {
+        if(!list.length) return say(none, [], ['How much did we make yesterday?']);
+        const lines = [], day = when.day, plain = !r.terminal && !r.type && !r.staff.length;
+        if(plain && day && counts[day]){
+          const extra = money2(askReports(when).filter(o => comparedWith(counts[o.day], o.part)).reduce((a, o)=> a + (o.diff || 0), 0));
+          if(Math.abs(extra) >= 1) lines.push(extra > 0 ? `Your reports counted ${fmt(extra)} more than that. Nobody has recorded where it came from, so I don't call it profit yet.` : `Your reports are also short by ${fmt(-extra)}, which isn't taken off this figure.`);
+        }
+        if(!r.terminal) spread(list, t => t.provider, providerDisplay).slice(0, 4).forEach((x, i, all) =>{ if(all.length > 1) lines.push(`${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`); });
+        const total = net(list);
+        return say(`${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.`, lines, [day ? 'Which hour was best?' : 'Which day was best?', 'How much did we pay in fees?', 'Were we short?']);
+      }
+      case 'count': {
+        if(!list.length) return say(none);
+        const team = r.staff.length ? [] : spread(list, t => t.loggedBy, u => nameFor(u)).sort((a, b)=> b.n - a.n);
+        return say(`${n(list.length, kind)}${of} ${when.label}, worth ${fmt(sumOf(list, t => t.amount))}, with ${signedFmt(net(list))} profit.`, team.length > 1 ? team.map(x => `${x.name} logged ${x.n}, with ${signedFmt(x.net)} profit`) : [], ['Which hour was best?', 'Did any transaction lose money?']);
+      }
+      case 'fees': {
+        if(!list.length) return say(none);
+        const took = sumOf(list, t => t.customerFee || 0), cost = money2(took - net(list));
+        return say(`${fmt(cost)} went to fees and charges${of} ${when.label}.`, [`You charged customers ${fmt(took)}.`, `${signedFmt(net(list))} was left as profit.`], ['How much did we make?']);
+      }
+      case 'lost': {
+        const bad = list.filter(t => t.netProfit < 0).sort((a, b)=> a.netProfit - b.netProfit);
+        return bad.length ? say(`${n(bad.length, 'transaction')}${of} lost ${fmt(-net(bad))} ${when.label}.`, upTo(bad.map(t => `${when.day ? '' : dayText(dayKey(new Date(t.date))) + ', '}${clock(Date.parse(t.date))}: ${providerDisplay(t.provider)} ${fmt(t.amount)}, charged ${fmt(t.customerFee || 0)}, lost ${fmt(-t.netProfit)}`)), ['Were we short?'])
+          : say(list.length ? `No. None of the ${n(list.length, kind)}${of} ${when.label} lost money.` : none, [], ['Were we short?']);
+      }
+      case 'deleted': {
+        const gone = inTime(when).filter(t => t.deleted && fits(t));
+        return gone.length ? say(`${n(gone.length, 'deleted transaction')}${of} ${when.label}, worth ${fmt(sumOf(gone, t => t.amount))}.`, upTo(gone.map(t => `${providerDisplay(t.provider)} ${fmt(t.amount)}, logged ${when.day ? '' : dayText(dayKey(new Date(t.date))) + ' '}at ${clock(Date.parse(t.date))}${t.deletedBy ? `, deleted by ${nameFor(t.deletedBy)}` : ''}`))) : say(`No deleted transactions${of} ${when.label}.`);
+      }
+      case 'best': {
+        const w = r.when || (r.by === 'day' ? askWhen(['this', 'month']) : today), l = inTime(w).filter(t => !t.deleted && fits(t)), top = r.worst ? 'lowest' : 'highest';
+        if(!l.length) return say(`No transactions logged${of} ${w.label}.`);
+        const hour = h => logTimeFormat.format(new Date(2026, 0, 1, +h)).replace(':00', '');
+        const by = r.by === 'day' && w.day ? 'hour' : r.by, s = by === 'hour' ? spread(l, t => new Date(t.date).getHours(), h => `${hour(h)} to ${hour(+h + 1)}`) : by === 'terminal' ? spread(l, t => t.provider, providerDisplay) : by === 'staff' ? spread(l, t => t.loggedBy, u => nameFor(u)) : spread(l, t => dayKey(new Date(t.date)), dayText);
+        if(r.worst) s.reverse();
+        return say(`${s[0].name} had the ${top} profit${of} ${w.label}: ${signedFmt(s[0].net)} from ${n(s[0].n, 'transaction')}.`, s.slice(1, 4).map(x => `${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`).concat(by === 'hour' ? ['By the time each was logged.'] : []), ['How much did we make this month?']);
+      }
+      case 'compare': {
+        const now = new Date(), M = now.getMonth(), Y = now.getFullYear(), byWeek = r.words.includes('week'), byDay = r.words.includes('yesterday');
+        const a = byWeek ? askWhen(['this', 'week']) : byDay ? today : askWhen(['this', 'month']);
+        const start = byWeek ? new Date(a.from.getFullYear(), a.from.getMonth(), a.from.getDate() - 7) : byDay ? askWhen(['yesterday']).from : new Date(Y, M - 1, 1), end = new Date(Math.min(+start + (+now - +a.from), +a.from));
+        const A = net(inTime(a).filter(t => !t.deleted && fits(t))), B = net(inTime({ from: start, to: end }).filter(t => !t.deleted && fits(t))), d = money2(A - B), old = byWeek ? 'last week' : byDay ? 'yesterday' : 'last month';
+        return say(d ? `${d > 0 ? 'Better' : 'Lower'} than ${old}${of}, by ${fmt(Math.abs(d))}.` : `The same as ${old}${of}.`, [`${a.label[0].toUpperCase() + a.label.slice(1)}: ${signedFmt(A)}`, `${old[0].toUpperCase() + old.slice(1)}, up to the same time: ${signedFmt(B)}`]);
+      }
+      case 'owe': {
+        if(r.customers.length){
+          const live = r.customers.filter(p => !askGone(p)), l = live.length ? live : r.customers.filter(p => !p.deleted);
+          if(!l.length) return say(`${r.customers[0].name} was removed from Pending${r.customers[0].removedBy ? ` by ${nameFor(r.customers[0].removedBy)}` : ''}, with ${fmt(owedLeft(r.customers[0]))} owed.`);
+          const names = [...new Set(l.map(p => p.name))].join(' and ');
+          const lines = l.flatMap(p => [`${l.length > 1 ? p.name + ': ' : ''}${fmt(p.amount)} given on ${dayText(p.givenDay)}${p.dueDay && !p.settled ? `, to pay back by ${dayText(p.dueDay)}${p.dueDay < dayKey(new Date()) ? ' (overdue)' : ''}` : ''}`].concat((p.payments || []).map(y => oldPaid(p, y) >= y.amount ? `${fmt(y.amount)} was an old payment, written down on ${dayText(y.day)}` : `${fmt(y.amount)} paid back on ${dayText(y.day)}, recorded by ${nameFor(y.by)}`)));
+          return say(live.length ? `${names} owe${new Set(l.map(p => p.name)).size > 1 ? '' : 's'} ${fmt(owed(l))}.` : `${names} owe${new Set(l.map(p => p.name)).size > 1 ? '' : 's'} nothing. It's all paid back.`, upTo(lines, 8), ['Who else owes me?']);
+        }
+        if(!open.length) return say('Nobody owes you.');
+        const big = open.slice().sort((a, b)=> owedLeft(b) - owedLeft(a)), old = open.slice().sort((a, b)=> a.givenDay.localeCompare(b.givenDay))[0];
+        if(r.words.some(w => ['longest', 'oldest'].includes(w))) return say(`${old.name}, since ${dayText(old.givenDay)}. ${fmt(owedLeft(old))} is left.`);
+        if(r.words.some(w => ['most', 'biggest', 'highest'].includes(w))) return say(`${big[0].name} owes the most: ${fmt(owedLeft(big[0]))}, given on ${dayText(big[0].givenDay)}.`, big.slice(1, 4).map(p => `${p.name}: ${fmt(owedLeft(p))}`));
+        return say(`${n(open.length, 'customer')} owe${open.length === 1 ? 's' : ''} you ${fmt(owed(open))}.`, upTo(big.map(p => `${p.name}: ${fmt(owedLeft(p))}, since ${dayText(p.givenDay)}`), 10), ['Who has owed the longest?', 'Who is overdue?', 'Who paid back this week?']);
+      }
+      case 'due': {
+        const now = dayKey(new Date()), late = open.filter(p => p.dueDay && p.dueDay < now), soon = open.filter(p => p.dueDay === now), no = open.filter(p => !p.dueDay).length;
+        return say(late.length ? `${n(late.length, 'customer')} ${late.length === 1 ? 'is' : 'are'} overdue, owing ${fmt(owed(late))}.` : 'Nobody is overdue.', upTo(late.map(p => `${p.name}: ${fmt(owedLeft(p))}, since ${dayText(p.dueDay)}`)).concat(soon.map(p => `${p.name}: ${fmt(owedLeft(p))}, due today`), no ? [`${n(no, 'customer')} ${no === 1 ? 'has' : 'have'} no pay-back date, so I can't tell for them.`] : []), ['Who owes me?']);
+      }
+      case 'paid': {
+        const got = allPending(true).filter(p => !p.deleted).flatMap(p => (p.payments || []).filter(y => y.atMs >= +when.from && y.atMs < +when.to).map(y => ({ p, y, old: oldPaid(p, y) }))).sort((a, b)=> b.y.atMs - a.y.atMs), real = money2(got.reduce((a, g)=> a + g.y.amount - g.old, 0));
+        return got.length ? say(`${fmt(real)} was paid back ${when.label}.`, upTo(got.map(g => g.old >= g.y.amount ? `${g.p.name}: ${fmt(g.y.amount)}, an old payment only written down` : `${g.p.name}: ${fmt(money2(g.y.amount - g.old))}, recorded by ${nameFor(g.y.by)}`)), ['Who owes me?']) : say(`Nobody paid back ${when.label}.`, [], ['Who owes me?']);
+      }
+      case 'took': {
+        const l = (settings.takeOuts || []).filter(a => a.atMs >= +when.from && a.atMs < +when.to);
+        return l.length ? say(`${fmt(sumOf(l, a => a.amount))} was taken out ${when.label}.`, upTo(l.map(a => `${dayText(dayKey(new Date(a.atMs)))}, ${clock(a.atMs)}: ${fmt(a.amount)}`))) : say(`Nothing was taken out ${when.label}.`, [], ['How much was taken out this month?']);
+      }
+      case 'expected': case 'capital': {
+        const s = shopNow();
+        if(!s) return say("There's no Daily Report yet, so I don't know what is in the shop.");
+        const since = sumOf(transactions.filter(t => !t.deleted && Date.parse(t.date) > profitTakenAt(counts[s.day][s.part])), t => t.netProfit), above = money2(s.total - (settings.capital || 0));
+        const lines = [`In cash and terminals: ${fmt(s.inHand)}`, `Owed by customers: ${fmt(s.pending)}`].concat(settings.capital ? [`${above < 0 ? 'Below' : 'Above'} your ${fmt(settings.capital)} capital by ${fmt(Math.abs(above))}`] : [], since ? [`Profit logged since then: ${signedFmt(since)}`] : []);
+        if(r.about === 'expected') return say(`About ${fmt(money2(s.total + since))}: what was there at ${PART_NAMES[s.part]}, ${dayOf(s.day)}, and the profit logged since.`, lines, ['Were we short?']);
+        return say(`${fmt(s.total)} at the last count, ${PART_NAMES[s.part]}, ${dayOf(s.day)} at ${clock(s.at)}.`, lines, ['How much should we have now?']);
+      }
+      case 'why': case 'report': {
+        const wants = r.words.some(w => ['who', 'staff'].includes(w)), w = r.when || (wants ? null : today);
+        let l = askReports(w).filter(o => (!r.part || reportOf(o.part) === r.part) && (!r.staff.length || r.staff.includes(loggerOf(o.x))));
+        const label = w ? w.label : `in your last ${n(Object.keys(counts).length, 'day')} with reports`;
+        if(!l.length) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report saved${r.staff.length ? ` by ${nameFor(r.staff[0])}` : ''} ${label}.`, [], ['Were we short yesterday?']);
+        const short = l.filter(o => o.diff !== null && o.diff <= -1), over = l.filter(o => o.diff !== null && o.diff >= 1);
+        if(wants){
+          const by = {}; short.forEach(o => (by[loggerOf(o.x)] = by[loggerOf(o.x)] || []).push(o));
+          const rows = Object.keys(by).map(u => ({ u, n: by[u].length, sum: money2(by[u].reduce((a, o)=> a - o.diff, 0)) })).sort((a, b)=> b.sum - a.sum);
+          return rows.length ? say(`${nameFor(rows[0].u)} was short the most ${label}: ${fmt(rows[0].sum)} in ${n(rows[0].n, 'report')}.`, rows.slice(1, 5).map(x => `${nameFor(x.u)}: ${fmt(x.sum)} in ${n(x.n, 'report')}`).concat('A shortage can be a mistake in what was entered. Check before blaming anyone.')) : say(`Nobody was short ${label}.`);
+        }
+        const off = l.filter(o => o.diff !== null && Math.abs(o.diff) >= 1), focus = r.about === 'why' && r.words.some(x => ['short', 'shortage', 'missing'].includes(x)) && short.length ? short : off;
+        const lines = (w && w.day ? l.slice().reverse() : focus).slice(0, 8).flatMap(o => [reportLine(o)].concat(o.v && o.v.cls !== 'ok' && w && w.day ? whyOff(o.day, o.part).slice(0, 1).map(f => f.text) : []));
+        const lead = short.length ? `Yes, short in ${n(short.length, 'report')} ${label}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.` : over.length ? `Not short ${label}. ${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}.` : l.some(o => o.diff !== null) ? `No. Every report balanced ${label}.` : `Saved ${label}. There's nothing to compare it with yet.`;
+        return say(lead, lines, ['Who was short most?', 'What happened today?']);
+      }
+      case 'story': {
+        const day = when.day || dayKey(new Date()), all = dayStory(day).flatMap(([, l]) => l.map(x => x.text));
+        return all.length ? say(`Here is ${dayOf(day) === 'today' ? 'today' : dayText(day)} so far:`.replace(dayOf(day) === 'today' ? '' : ' so far', ''), upTo(all, 12), ['Were we short?', 'Who owes me?']) : say(`Nothing was recorded ${when.label}.`);
+      }
+    }
+    return say("I didn't understand that one, so I won't guess. Try asking about profit, transactions, shortages, fees, or who owes you.", [], ASK_START);
+  }
+  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
+  const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
+  let askLog = [], askLast = null, askShop = null, askBusy = false;
+  function askHtml(){
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}</div></div>`;
+    const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : ASK_START;
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>Ask about your shop</b><small>I answer from what is recorded in Ledger. I never change anything.</small></div>`)
+      + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next">${next.map(q => `<button type="button" data-ask="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : '');
+  }
+  function drawAsk(){
+    if(askShop !== bizId){ askShop = bizId; askLog = []; askLast = null; askBusy = false; }
+    const body = $('#sheetBody');
+    if(!$('#askForm')){
+      body._html = 'ask';
+      body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><input type="text" id="askBox" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question" /><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
+      $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; ask(q); } });
+    }
+    $('#askLog').innerHTML = askHtml();
+  }
+  async function ask(q){
+    if(askBusy || role !== 'owner') return;
+    const shop = bizId, draw = ()=>{ if(sheet === 'ask' && bizId === shop){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+    askLog.push({ me: true, text: q }); askBusy = true; draw();
+    let a;
+    try{
+      const r = askRead(q, askLast), needs = r.about === 'compare' ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : r.about === 'best' && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
+      const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare'].includes(r.about) && needs.toISOString() < recentSinceISO();
+      if(older && olderState === 'idle') await loadOlderTransactions();
+      for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
+      if(bizId !== shop || !role) return;
+      if(!txReady || !countsReady || !pendingReady) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
+      else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
+      else { a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
+    }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: ASK_START }; }
+    finally{ if(bizId === shop) askBusy = false; }
+    if(bizId !== shop) return;
+    askLog.push(a); if(askLog.length > 60) askLog = askLog.slice(-60);
+    draw();
+  }
   function bellHtml(){
     bellItems = allNotices();
     const fresh = unseenNotices().map(x => x.key), today = midnightOf(dayKey(new Date())), many = role === 'owner' && shopList().length > 1;
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const story = role === 'owner' ? `<button type="button" class="sheet-row story-open" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button>` : '';
+    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : '';
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');

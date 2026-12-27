@@ -1364,12 +1364,22 @@
   .sheet-x:focus-visible, .sheet .addbtn:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   #sheetBody{ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   @media (prefers-reduced-motion: reduce){ #sheetBody{ animation: none; } }
+  .ask-hello{ padding: 26px 10px 8px; text-align: center; color: var(--text); } .ask-hello svg{ width: 34px; height: 34px; } .ask-hello b, .ask-hello small{ display: block; } .ask-hello b{ margin-top: 10px; font-size: 16px; } .ask-hello small{ margin: 6px auto 0; max-width: 270px; font-size: 12.5px; line-height: 1.5; color: var(--muted-strong); }
+  .ask-me{ width: fit-content; max-width: 85%; margin: 18px 0 10px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--text); color: var(--surface); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; scroll-margin-top: 12px; }
+  .ask-it{ display: flex; gap: 10px; padding: 14px; border: 1.5px solid var(--line-soft); border-radius: 4px 16px 16px 16px; background: var(--surface); color: var(--text); } .ask-it > svg{ flex: none; width: 19px; height: 19px; margin-top: 1px; } .ask-it > div{ flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ask-it p{ margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.45; } .ask-it.wait{ width: fit-content; font-size: 13px; color: var(--muted-strong); }
+  .ask-it ul{ margin: 10px 0 0; padding: 0; list-style: none; } .ask-it li{ padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.45; } .ask-it li:last-child{ padding-bottom: 0; }
+  .ask-next{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-hello + .ask-next{ justify-content: center; }
+  .ask-next button{ min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
+  .ask-form{ position: sticky; bottom: 0; display: flex; gap: 8px; margin-top: 18px; padding: 10px 0; background: var(--bg); }
+  .ask-form input{ flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }
+  .ask-form button{ display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: none; border-radius: 24px; background: var(--text); color: var(--surface); cursor: pointer; } .ask-form svg{ width: 21px; height: 21px; }
   .story-days{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
   .story-days button{ min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: none; color: var(--text); font: 700 13.5px 'Inter', sans-serif; cursor: pointer; }
   .story-days button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); }
   .story p{ margin: 0; padding: 11px 16px; font-size: 13.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; } .story p + p:not(.sub){ border-top: 1px solid var(--line-soft); }
   .story p.sub{ color: var(--muted-strong); font-size: 12.5px; } .story p + p.sub{ padding-top: 0; } .story p.bad:not(.sub){ color: var(--loss); }
-  .story-open{ margin-bottom: 18px; border: 1.5px solid var(--text); border-radius: 14px; }
+  .story-top{ margin-bottom: 18px; }
   .sheet-cap{ margin: 18px 4px 8px; font-size: 12.5px; font-weight: 600; color: var(--muted-strong); }
   .sheet-cap:first-child{ margin-top: 0; }
   .sheet-row{ display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 10px 14px; border: none; background: none; color: var(--text); font-family: 'Inter', sans-serif; text-align: left; cursor: pointer; }
