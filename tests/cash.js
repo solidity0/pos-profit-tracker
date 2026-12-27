@@ -413,6 +413,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,265Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,065Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'reports-phone.png') });
+  const offeredOn = async part =>{ await sp.evaluate(v => document.querySelector(`#countPart button[data-val="${v}"]`).click(), part); await wait(200); return !!(await sp.$('#handoverBtn')); };
+  await until(()=> sp.evaluate(()=> /Balanced|Night|Short/.test(document.querySelector('#countHistory').textContent)));
+  const offers = [await offeredOn('opening'), await offeredOn('afternoon'), await offeredOn('evening'), await offeredOn('closing')];
+  check('taking over is offered on the latest report only, not on the ones before it', offers.join() === 'false,false,false,true', offers.join());
   await fix('5000'); await wait(450); await twice(op, '.owed-item:has-text("Written Again") .owed-remove'); await until(async()=> /₦93,800 owed/.test(await text(op, '#pendingTotal')));
   // The day can start with the Afternoon; an earlier report can't be added after it.
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });

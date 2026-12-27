@@ -5456,7 +5456,9 @@
     const root = $('#countHandover'), today = dayKey(new Date()), last = partsIn(c).pop(), taking = isHandover(countPart);
     // Until today has a report, yesterday's last one can be taken over too: that's this Morning.
     const latest = day === today || (!partsIn(counts[today]).length && (lastReportBefore(today) || {}).day === day);
-    const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing;
+    // Not on a report another one has followed: that shift is over.
+    const over = !!c[countPart] && countPart !== last;
+    const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing && !over;
     // Right under the report being taken over; above the boxes of any other.
     if(offer && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
     else if($('#countHint').previousElementSibling !== root) $('#countHint').before(root);
