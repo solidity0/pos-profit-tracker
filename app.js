@@ -4473,14 +4473,25 @@
   // customer. Staff never write to customers from here: theirs goes to the business owner.
   let bizOwner = {}; // for staff: the owner's { name, phone }
   const remindPhone = p => role === 'owner' ? p.phone : phoneFrom(bizOwner.phone || '');
+  // Laid out like a short letter, a detail to a line. WhatsApp shows *these* in bold.
+  const LONG_DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const longDay = day => { const v = Object.fromEntries(LONG_DAY.formatToParts(new Date(day + 'T00:00:00')).map(x => [x.type, x.value])); return `${v.weekday}, ${v.day} ${v.month} ${v.year}`; };
   function remindText(p, today){
-    const due = !p.dueDay ? '' : p.dueDay < today ? ` It was due on ${dayText(p.dueDay)}.` : p.dueDay === today ? ' It is due today.' : ` It is due on ${dayText(p.dueDay)}.`;
+    const mine = role === 'owner', line = (label, value) => `*${label}:* ${value}`;
     // The time is when it was added, so it's only said when that was on the day the money was given.
-    const added = p.createdAt ? new Date(p.createdAt.toMillis()) : null;
-    const given = `${fmt(p.amount)} on ${dayText(p.givenDay)}${added && dayKey(added) === p.givenDay ? ' at ' + logTimeFormat.format(added) : ''}`;
-    return role === 'owner'
-      ? `Hello ${p.name}, this is a reminder${bizName ? ' from ' + bizName : ''}. You were given ${given}. You have ${fmt(owedLeft(p))} left to pay back.${due} Thank you.`
-      : `Hello${bizOwner.name ? ' ' + bizOwner.name : ''}, this is a reminder that ${p.name}${p.phone ? ` (${phoneText(p.phone)})` : ''} was given ${given}${bizName ? ' by ' + bizName : ''}, and has ${fmt(owedLeft(p))} left to pay back.${due}`;
+    const added = p.createdAt ? new Date(p.createdAt.toMillis()) : null, at = added && dayKey(added) === p.givenDay ? ` at ${logTimeFormat.format(added).toUpperCase()}` : '';
+    const from = mine ? bizName : nameFor(currentUser.uid) + (bizName ? ` (${bizName})` : '');
+    return [
+      mine ? '*PAYMENT REMINDER*' : '*PENDING PAYMENT REMINDER*', ...(from ? [line('From', from)] : []), '',
+      `Hello${mine ? ' ' + p.name : bizOwner.name ? ' ' + bizOwner.name : ''},`, '',
+      mine ? 'This is a reminder about the money you are yet to pay back.' : 'This is a reminder about a customer who still has money to pay back.', '',
+      ...(mine ? [] : [line('Customer', p.name), ...(p.phone ? [line('Phone number', phoneText(p.phone))] : [])]),
+      line('Date given', longDay(p.givenDay) + at),
+      line('Amount given', fmt(p.amount)),
+      ...(p.paid > 0 ? [line('Paid so far', fmt(p.paid))] : []),
+      line('Balance left', fmt(owedLeft(p))),
+      ...(p.dueDay ? [line('Pay back by', longDay(p.dueDay) + (p.dueDay < today ? ' (OVERDUE)' : p.dueDay === today ? ' (TODAY)' : ''))] : []),
+      '', 'Thank you.'].join('\n');
   }
   function remindLink(p, today, business){
     const to = remindPhone(p), text = encodeURIComponent(remindText(p, today)), web = `https://wa.me/${to}?text=${text}`;
@@ -4604,7 +4615,8 @@
       });
       const copy = el.querySelector('.owed-copy');
       if(copy) copy.addEventListener('click', async ()=>{
-        const mine = copied = { id, ok: await copyText(remindText(p, today)) };
+        // Pasted anywhere, so without WhatsApp's marks for bold.
+        const mine = copied = { id, ok: await copyText(remindText(p, today).replace(/^\*([^*]+)\*/gm, '$1')) };
         renderPending();
         const again = document.querySelector('.owed-copy');
         if(again) again.focus({ preventScroll: true });
