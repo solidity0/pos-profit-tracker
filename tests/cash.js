@@ -736,6 +736,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('a short report counts against whoever saved it', await until(async()=> (await person(op, 'Helper'))?.lines.includes(`${ymd(-20)} closing −₦1,500`)), JSON.stringify(await person(op, 'Helper')));
   const helper = await person(op, 'Helper'), money = t => +t.replace(/[^\d.]/g, '');
   check('...the total is the sum of theirs, and money over is not in it', money(helper.sum) === helper.lines.reduce((a, l)=> a + money(l.split('₦')[1]), 0) && !helper.lines.some(l => l.startsWith(ymd(-21))) && /Short in \d+ of \d+ reports/.test(helper.all), JSON.stringify(helper));
+  await until(async()=> (await person(op, 'At handovers'))?.lines.includes(`${ymd(-22)} opening −₦700`));
   const handed = await person(op, 'At handovers');
   check('less than was handed over is kept apart, on nobody\'s total', !!handed && handed.lines.includes(`${ymd(-22)} opening −₦700`) && /Helper to Boss/.test(handed.all) && !JSON.stringify(await person(op, 'Boss')).includes(ymd(-22)), JSON.stringify(handed));
   check('staff do not see it', !(await sp.isVisible('#shortWrap')) && (await sp.textContent('#shortList')) === '');
