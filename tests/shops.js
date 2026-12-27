@@ -162,9 +162,16 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('staff can ask what to do, and get the steps', await staffAsk("customer didn't pay for a transfer, what do i do", /Write down what they owe:[\s\S]*Add a customer who owes/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-staff.png') });
   check('...what to charge, from the fee table', await staffAsk('How much do I charge for 5,000?', /^Charge ₦150 for ₦5,000\./), await sp.innerText('#askLog'));
+  check('...whether the owner is online', await staffAsk('is the owner online', /(is|is not) online now/), await sp.innerText('#askLog'));
   check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
+  // 7 minutes after the last question, the conversation is gone.
+  const later = mins => sp.evaluate(m =>{ window.realNow = window.realNow || Date.now; Date.now = m ? ()=> window.realNow() + m * 60000 : window.realNow; document.dispatchEvent(new Event('visibilitychange')); }, mins);
+  await later(6); check('the conversation is still there after 6 minutes', (await sp.locator('.ask-me').count()) > 2);
+  await sp.fill('#askBox', 'half a quest'); await later(7.2);
+  check('...and cleared after 7, keeping what is being typed', await until(async()=> (await sp.locator('.ask-me').count()) === 0) && (await sp.inputValue('#askBox')) === 'half a quest' && (await sp.locator('.ask-next button').count()) >= 5);
+  await later(0); await sp.fill('#askBox', '');
   await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
 
   // ---------- All shops ----------
