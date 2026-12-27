@@ -4365,7 +4365,10 @@
   $('#pendingNewBtn').addEventListener('click', ()=>{
     const open = $('#pendingForm').hidden;
     openPendingForm(open);
-    if(open) $('#pendingName').focus({ preventScroll: true });
+    if(!open) return;
+    // On a phone the keyboard takes half the screen, so the form goes to the top, under the header, first.
+    if(innerWidth < 900) $('#pendingForm').scrollIntoView({ block: 'start' });
+    $('#pendingName').focus({ preventScroll: true });
   });
   // Kept with the country code and no spaces, as WhatsApp needs it: 0803 123 4567 is 2348031234567.
   // Nothing back means it isn't a phone number.
@@ -4568,7 +4571,7 @@
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
           <div class="field"><label>Customer name</label><input type="text" id="pendingEditName" maxlength="40" autocomplete="off" /></div>
-          <div class="field"><label>Phone (optional)</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
+          <div class="field"><label>Phone number</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
           <div class="row2 cash-dates"><div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
           <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" required aria-required="false" /></div></div>

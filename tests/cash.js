@@ -109,7 +109,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await card(op, 'pending');
   const owe = async (p, name, amount, given, due) => { if(!(await p.isVisible('#pendingForm'))) await p.click('#pendingNewBtn'); await p.fill('#pendingName', name); await p.fill('#pendingPhone', '0803 123 4567'); await p.fill('#pendingAmount', amount); await p.fill('#pendingGiven', given); if(due) await p.fill('#pendingDue', due); await p.click('#pendingAddBtn'); };
   check('Pending opens on who owes, with the form for adding one closed', !(await op.isVisible('#pendingForm')) && await op.isVisible('#pendingNewBtn') && await op.isVisible('#pendingList'));
-  await op.click('#pendingNewBtn'); await op.click('#pendingAddBtn');
+  await op.click('#pendingNewBtn');
+  const opened = await op.evaluate(()=>{ const at = s => document.querySelector(s).getBoundingClientRect(); return { form: Math.round(at('#pendingForm').top), name: Math.round(at('#pendingName').bottom), typing: document.activeElement.id, phone: innerWidth < 900 }; });
+  check('on a phone the form opens at the top, clear of the keyboard', opened.phone && opened.form >= 60 && opened.form < 130 && opened.name < 300 && opened.typing === 'pendingName', JSON.stringify(opened));
+  await op.click('#pendingAddBtn');
   check('pending needs a name', /customer's name/.test(await text(op, '#pendingStatus')));
   await owe(op, 'Ada', '30000', ymd(-3), ymd(-1)); await owe(op, 'Jim', '1500', ymd(-3)); await owe(op, 'Chidi', '39800', ymd(-3));
   await owe(op, 'Amaka', '27000', ymd(-3), ymd(2)); await owe(op, 'Anita <b>', '2000', ymd(-3));
