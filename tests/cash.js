@@ -813,6 +813,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#dailySummary'); await wait(1500);
   await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key^="cash"]', '51000'); await twice(sp, '#countSaveBtn'); await wait(4000);
   check('with the summary switched off, none goes', mails('/summary').length === 1, String(mails('/summary').length));
+  const allTx = (await (await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/transactions?pageSize=300`, { headers: { Authorization: 'Bearer owner' } })).json()).documents.map(d => d.fields), movedTx = allTx.filter(t => t.countIn);
+  check('every transaction moved to another report is marked as changed, so other phones see it', movedTx.length > 0 && movedTx.every(t => t.changedAt), `${movedTx.filter(t => t.changedAt).length} of ${movedTx.length}`);
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);

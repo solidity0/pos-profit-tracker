@@ -3680,8 +3680,8 @@
   const BIZ_REMOVED_STAFF_MSG = 'This business\'s access to Ledger has been removed, so its ledger can\'t be opened.';
   const SUSPENDED_MSG = 'This business account has been suspended, so its ledger can\'t be opened. If you think this is a mistake, contact the Ledger team using the details in the Terms of Use.';
   // The owner keeps the last RECENT_DAYS live (enough for Today / This Week / This Month).
-  // Older entries are fetched once per session, only when All Time or an older Custom range
-  // is picked, which keeps daily reads well inside Firebase's free allowance.
+  // Older entries are read from this phone's own copy once it has them (see readKept), which
+  // keeps daily reads well inside Firebase's free allowance.
   const RECENT_DAYS = 35;
 
   let fb = null;
@@ -3789,11 +3789,111 @@
   // Today's entries are asked for on their own first: on a slow phone the last RECENT_DAYS can
   // take many seconds, and today's are what's needed. The full list then takes over.
   let txTodayReady = false, txTodayLive = false, txTimer = null, txWait = null;
+  // ---------- What this phone already has ----------
+  // Firebase charges for every entry it sends, so a phone that has the whole ledger doesn't ask for
+  // it again. It opens from its own copy and asks only for what's new: the last two days (an entry
+  // can be deleted for 24 hours), entries that reached Firebase since last time (createdAt) and
+  // older ones the owner restored or moved (changedAt). Anything that changes an older entry must
+  // set changedAt, or other phones won't see it until their monthly full load.
+  // { newest: the latest createdAt this phone has, older: whether it has the entries before
+  // RECENT_DAYS too, fullAt: when it was all last loaded }
+  const KEPT_MARGIN = 10 * 60000, KEPT_FOR = 30 * 86400e3;
+  const keptKey = () => LS_PREFIX + 'txKept_' + bizId;
+  function readKept(){
+    if(!fb.keepsCopy) return null;
+    try{
+      const k = JSON.parse(localStorage.getItem(keptKey()));
+      return k && k.newest > 0 && Date.now() - k.fullAt < KEPT_FOR ? k : null;
+    }catch(e){ return null; }
+  }
+  // Called once Firebase has confirmed everything on screen.
+  let recentSure = false, olderSure = false; // Firebase has confirmed the last RECENT_DAYS, and the entries before them
+  function saveKept(){
+    if(!fb || !fb.keepsCopy || !bizId || !recentSure) return;
+    const was = readKept() || { older: false, fullAt: Date.now(), newest: 0 };
+    const newest = transactions.reduce((a, t)=> t.pending || !t.createdAtMs ? a : Math.max(a, t.createdAtMs), 0);
+    if(!newest) return;
+    const now = JSON.stringify(Object.assign(was, { newest: Math.max(newest, was.newest), older: was.older || olderSure }));
+    try{ if(localStorage.getItem(keptKey()) !== now) localStorage.setItem(keptKey(), now); }catch(e){}
+  }
+  function forgetKept(){ recentSure = olderSure = false; try{ localStorage.removeItem(keptKey()); }catch(e){} }
+  // Start again with everything from Firebase, after a bulk copy or when something is missing.
+  function reloadAllTransactions(){
+    forgetKept();
+    olderTx = []; olderState = 'idle'; olderGen++;
+    if(txUnsub) startTxListener();
+    preloadOlderTransactions();
+  }
+  // Counting costs almost nothing (one read for every thousand), and shows if this phone's copy
+  // has lost something. An answer that doesn't come isn't a mismatch.
+  async function sameCount(n, ...parts){
+    try{ return (await fb.getCountFromServer(fb.query(bcol('transactions'), ...parts))).data().count === n; }
+    catch(e){ return true; }
+  }
+  // An entry logged while counting looks like a difference, so it's looked at twice.
+  async function missingSome(over, which, where){
+    for(let i = 0; i < 2; i++){
+      const mine = transactions.filter(which);
+      if(over() || mine.some(t => t.pending) || await sameCount(mine.length, where, fb.orderBy('date', 'desc'))) return false;
+      await new Promise(res => setTimeout(res, 4000));
+    }
+    return !over();
+  }
+  // Counted once what's new has arrived, as that can include an older entry that uploaded late.
+  async function checkOlder(gen, since){
+    const over = ()=> gen !== olderGen;
+    for(let i = 0; i < 120 && !recentSure && !over(); i++) await new Promise(res => setTimeout(res, 500));
+    if(recentSure && await missingSome(over, t => t.phoneDate < since, fb.where('date', '<', since))) loadOlderTransactions(true);
+  }
+  function startFromKept(col, run, kept){
+    const recent = recentSinceISO(), from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - 1);
+    const since = fb.Timestamp.fromMillis(kept.newest - KEPT_MARGIN), stops = [], parts = {}, sure = {};
+    let base = [], checked = false;
+    txUnsub = ()=>{ run.over = true; clearTimeout(txWait); stops.forEach(f => f()); };
+    const show = ()=>{
+      const byId = new Map();
+      [base, parts.changed, parts.late, parts.live].forEach(list => (list || []).forEach(t => byId.set(t.id, t)));
+      recentTx = [...byId.values()];
+      pendingUploads = recentTx.filter(t => t.pending).length;
+      mergeTransactions();
+      updateSyncBadge();
+      render();
+    };
+    const listen = (name, query) => stops.push(fb.onSnapshot(query, { includeMetadataChanges: true }, snap =>{
+      if(run.over) return;
+      parts[name] = snap.docs.map(docToTx);
+      sure[name] = !snap.metadata.fromCache;
+      if(name === 'live'){ noteNet(snap); if(sure.live) txTodayLive = true; }
+      const all = sure.live && sure.late && sure.changed;
+      if(sure.live || !navigator.onLine) txTodayReady = true;
+      if(all || !navigator.onLine) txReady = true;
+      show();
+      if(!all) return;
+      recentSure = true; saveKept();
+      if(!checked){ checked = true; checkRecent(); }
+    }, err =>{ if(!run.over) setStatus(syncErrorMessage(err), 'error'); }));
+    const checkRecent = async ()=>{ if(await missingSome(()=> run.over, t => t.phoneDate >= recent, fb.where('date', '>=', recent))) reloadAllTransactions(); };
+    fb.getDocsFromCache(fb.query(col, fb.where('date', '>=', recent), fb.orderBy('date', 'desc'))).then(snap =>{
+      if(run.over) return;
+      base = snap.docs.map(docToTx);
+      if(base.length) txTodayReady = true;
+      show();
+    }, ()=>{}).then(()=>{
+      if(run.over) return;
+      listen('live', fb.query(col, fb.where('date', '>=', from.toISOString()), fb.orderBy('date', 'desc')));
+      listen('late', fb.query(col, fb.where('createdAt', '>=', since), fb.orderBy('createdAt', 'desc')));
+      listen('changed', fb.query(col, fb.where('changedAt', '>=', since), fb.orderBy('changedAt', 'desc')));
+    });
+    txWait = setTimeout(()=>{ txTodayReady = true; render(); txWait = setTimeout(()=>{ txReady = true; render(); }, 20000 - WEAK_MS); }, WEAK_MS);
+  }
+
   function startTxListener(){
     if(txUnsub){ txUnsub(); txUnsub = null; }
     clearTimeout(txTimer);
     tryNet();
-    const col = bcol('transactions'), run = {};
+    recentSure = false;
+    const col = bcol('transactions'), run = {}, kept = readKept();
+    if(kept) return startFromKept(col, run, kept);
     let todayUnsub = null, fullUnsub = null, full = false, startedFull = false;
     const stopToday = ()=>{ if(todayUnsub){ todayUnsub(); todayUnsub = null; } };
     txUnsub = ()=>{ run.over = true; clearTimeout(txTimer); clearTimeout(txWait); stopToday(); if(fullUnsub) fullUnsub(); };
@@ -3818,6 +3918,7 @@
         txTodayReady = true;
         if(!snap.metadata.fromCache || !navigator.onLine) txReady = true;
         show(snap);
+        if(!snap.metadata.fromCache){ recentSure = true; saveKept(); }
       }, failed);
     };
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
@@ -3847,20 +3948,23 @@
   // unfinished load.)
   const OLDER_PAGE = 400;
   let olderGen = 0;
-  async function loadOlderTransactions(){
-    const gen = ++olderGen;
+  async function loadOlderTransactions(again){
+    const gen = ++olderGen, kept = again ? null : readKept();
     olderState = 'loading';
-    olderTx = [];
+    const mine = !!(kept && kept.older); let confirmed = true; // mine: from this phone's own copy
+    if(!again) olderTx = [];
     const since = recentSinceISO();
-    let last = null;
+    let last = null, got = [];
     try{
       for(;;){
         const parts = [fb.where('date', '<', since), fb.orderBy('date', 'desc')];
         if(last) parts.push(fb.startAfter(last));
         parts.push(fb.limit(OLDER_PAGE));
-        const snap = await fb.getDocs(fb.query(bcol('transactions'), ...parts));
+        const snap = await (mine ? fb.getDocsFromCache : fb.getDocs)(fb.query(bcol('transactions'), ...parts));
         if(gen !== olderGen) return;
-        olderTx = olderTx.concat(snap.docs.map(docToTx));
+        if(snap.metadata.fromCache) confirmed = false;
+        got = got.concat(snap.docs.map(docToTx));
+        if(got.length >= olderTx.length) olderTx = got;
         mergeTransactions();
         render();
         if(snap.docs.length < OLDER_PAGE) break;
@@ -3868,7 +3972,10 @@
         await new Promise(r => setTimeout(r, 40));
         if(gen !== olderGen) return;
       }
+      olderTx = got;
       olderState = 'loaded';
+      if(mine) checkOlder(gen, since);
+      else if(confirmed){ olderSure = true; saveKept(); }
     }catch(err){
       if(gen !== olderGen) return;
       olderState = 'idle';
@@ -4994,7 +5101,7 @@
     const said = `${ticked.length} moved to`;
     for(let i = 0; i < change.length; i += 400){
       const batch = fb.writeBatch(fb.db);
-      change.slice(i, i + 400).forEach(t => batch.update(bdoc('transactions', t.id), { countIn: { day, part } }));
+      change.slice(i, i + 400).forEach(t => batch.update(bdoc('transactions', t.id), { countIn: { day, part }, changedAt: fb.serverTimestamp() }));
       batch.commit().catch(err => cashStatus('#moveStatus', 'Not saved: ' + err.message, 'error'));
     }
     if(change.length) logActivity('settings', `${change.length} transaction${change.length === 1 ? '' : 's'} counted in ${PART_NAMES[part]} · ${dayText(day)}`);
@@ -5407,14 +5514,14 @@
     else if(ids.length > 1) logActivity('clear', `${ids.length} entries · ${fmt(ids.reduce((s, id) => s + ((byId(id) || {}).amount || 0), 0))} in total`);
     const batch = fb.writeBatch(fb.db);
     ids.forEach(id => batch.update(bdoc('transactions', id), {
-      deleted: true, deletedAt: fb.serverTimestamp(), deletedBy: currentUser.uid
+      deleted: true, deletedAt: fb.serverTimestamp(), deletedBy: currentUser.uid, ...(role === 'owner' ? { changedAt: fb.serverTimestamp() } : {})
     }));
     batch.commit().catch(err => setStatus('Could not delete: ' + err.message, 'error'));
     markLocal(ids, { deleted: true, deletedBy: currentUser.uid, deletedAtMs: Date.now() });
   }
   function cloudRestore(id){
     logActivity('restore', txSummary(transactions.find(t => String(t.id) === String(id))));
-    fb.updateDoc(bdoc('transactions', id), { deleted: false, deletedAt: null, deletedBy: null })
+    fb.updateDoc(bdoc('transactions', id), { deleted: false, deletedAt: null, deletedBy: null, changedAt: fb.serverTimestamp() })
       .catch(err => setStatus('Could not restore: ' + err.message, 'error'));
     markLocal([id], { deleted: false, deletedBy: null, deletedAtMs: null });
   }
@@ -5788,7 +5895,7 @@
       try{ await store.set('cloudImported', '1'); }catch(e){}
       st.textContent = `Uploaded ${list.length} transactions ✓`;
       st.className = 'status deepgreen';
-      olderTx = []; olderState = 'idle'; olderGen++;
+      reloadAllTransactions();
       renderImportUI();
       render();
     }catch(err){
@@ -6038,6 +6145,7 @@
     stopAccessListeners();
     currentUser = user;
     recentTx = []; olderTx = []; olderState = 'idle'; olderGen++; transactions = [];
+    recentSure = olderSure = false;
     teamNames = {}; teamMembers = {}; pendingUploads = 0;
     hideSettingsPanels();
     closeEmailForm(); $('#emailWaiting').style.display = 'none'; $('#ownerEmailStatus').textContent = ''; $('#ownerUsernameStatus').textContent = '';
@@ -6805,7 +6913,7 @@
       st.className = 'status deepgreen';
       st.textContent = n ? `Copied ${n} missing entr${n === 1 ? 'y' : 'ies'} ✓` : 'Nothing missing — everything is already here ✓';
       legacyLedgerState = 'unknown'; setTimeout(checkLegacyLedger, 2500); // hides the box once all is copied
-      olderTx = []; olderState = 'idle'; olderGen++; render();
+      reloadAllTransactions(); render();
     }catch(err){
       st.className = 'status error';
       st.textContent = 'Could not copy: ' + err.message;
@@ -7055,14 +7163,15 @@
       // script before saying who is signed in, and a weak connection could hold that up for a minute.
       const usualTime = hurryLoginCheck();
       const auth = authMod.initializeAuth(app, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence, authMod.browserSessionPersistence] });
-      let db;
+      let db, keepsCopy = true;
       try{
         // Keeps a copy on the phone so the app works offline and queues writes.
         db = fsMod.initializeFirestore(app, {
-          localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() }),
+          localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager(), cacheSizeBytes: fsMod.CACHE_SIZE_UNLIMITED }),
           ignoreUndefinedProperties: true
         });
       }catch(e){
+        keepsCopy = false;
         db = fsMod.initializeFirestore(app, { ignoreUndefinedProperties: true });
       }
       // ?emulator=1 points the page at a local Firebase emulator, for testing only.
@@ -7078,7 +7187,7 @@
         if(cacheIndexes) fsMod.enablePersistentCacheIndexAutoCreation(cacheIndexes);
       }catch(e){}
       fb = {
-        auth, db,
+        auth, db, keepsCopy, getDocsFromCache: fsMod.getDocsFromCache,
         onAuthStateChanged: authMod.onAuthStateChanged,
         signInWithEmailAndPassword: authMod.signInWithEmailAndPassword,
         signOut: authMod.signOut,

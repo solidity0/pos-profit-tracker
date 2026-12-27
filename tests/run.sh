@@ -2,7 +2,7 @@
 # Runs every test against local Firebase emulators. Nothing touches the real database.
 #   ./run.sh            all tests
 #   ./run.sh rules      just the security rules
-#   ./run.sh e2e        just the browser tests (also: cash, pwa, email)
+#   ./run.sh e2e        just the browser tests (also: cash, pwa, email, reads)
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d node_modules ] || npm install
@@ -44,13 +44,14 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null; rm -f "$CONFIG"' EXIT
 
 case "$1" in
-  quick) CMD="node rules-test.mjs && node email-service-test.mjs && node pwa.js" ;;
+  quick) CMD="node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js" ;;
   rules) CMD="node rules-test.mjs" ;;
   e2e)   CMD="node e2e.js" ;;
   cash)  CMD="node cash.js" ;;
-  pwa)   CMD="node pwa.js" ;;
+  pwa)   CMD="node pwa.js && node reads.js" ;;
+  reads) CMD="node reads.js" ;;
   email) CMD="node email-service-test.mjs" ;;
-  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|pwa]"; exit 1 ;;
+  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|pwa|reads]"; exit 1 ;;
 esac
 
 # Lets the page's test routes also answer the service worker's requests (pwa.js).
