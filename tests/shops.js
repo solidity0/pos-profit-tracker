@@ -165,9 +165,9 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...whether the owner is online', await staffAsk('is the owner online', /(is|is not) online now/), await sp.innerText('#askLog'));
   check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
-  check('staff can ask for a story, which ends with a question', await staffAsk('tell me a story', /\?$/) && (await sp.locator('.ask-tale span').count()) === 3 && (await sp.locator('.ask-next.pick button').count()) === 3, await sp.innerText('#askLog'));
+  check('staff can ask for a story, which ends with a question', await staffAsk('tell me a story', /\?$/) && (await sp.locator('.ask-tale span').count()) === 3 && /Left from one customer\s*₦[\d,.]+/.test(await sp.innerText('.ask-tale dl')) && (await sp.locator('.ask-next.pick button').count()) === 3, await sp.innerText('#askLog'));
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story.png') });
-  check('...fits the screen', await sp.evaluate(()=> [...document.querySelectorAll('.ask-tale span, .ask-next.pick button')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth)));
+  check('...fits the screen', await sp.evaluate(()=> [...document.querySelectorAll('.ask-tale span, .ask-tale dl div, .ask-next.pick button')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth)));
   await sp.locator('.ask-next.pick button').first().click();
   check('...and tapping an answer teaches the lesson', await until(async()=> /^(That's right\. Well done!|Good try\.)[\s\S]*Try it today:[\s\S]*finished 1 of 35 stories/.test(await sp.locator('.ask-it').last().innerText())), await sp.innerText('#askLog'));
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story-answer.png') });
@@ -179,6 +179,18 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...and cleared after 7, keeping what is being typed', await until(async()=> (await sp.locator('.ask-me').count()) === 0) && (await sp.inputValue('#askBox')) === 'half a quest' && (await sp.locator('.ask-next button').count()) >= 5);
   await later(0); await sp.fill('#askBox', '');
   await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
+
+  // ---------- Asking about every shop ----------
+  await op.click('#bellBtn'); await op.click('[data-sheet="ask"]');
+  const bossAsk = async (q, want) =>{ await op.fill('#askBox', q); await op.press('#askBox', 'Enter'); return until(async()=> want.test(await op.locator('.ask-it').last().innerText()), 25000); };
+  check('the owner is told the profit of every shop, then each', await bossAsk('how much have i made this month', /in 2 shops\.[\s\S]*First Shop: [\s\S]*₦/) && /Second Shop: /.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
+  const told = await op.locator('.ask-it').last().innerText(), figures = t => [...t.matchAll(/₦([\d,.]+)/g)].map(m => +m[1].replace(/,/g, '').replace(/\.$/, ''));
+  check('...and they add up', Math.abs(figures(told)[0] - figures(told)[1] - figures(told)[3]) < 0.01, told);
+  check('...a yes or no when that is asked', await bossAsk('am i making profit?', /^Yes\. ₦[\s\S]*in 2 shops/), await op.innerText('#askLog'));
+  await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-shops.png') });
+  check('...what is pending', await bossAsk('What is the new pending balance?', /owes? you ₦|^Nobody owes/), await op.innerText('#askLog'));
+  check('...and how many staff there are', await bossAsk('how many staffs do i have now?', /^You have (\d+|no) staff/), await op.innerText('#askLog'));
+  await op.goBack(); await until(()=> op.isVisible('[data-sheet="ask"]')); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet')));
 
   // ---------- All shops ----------
   const own = async ()=> { await card(op, 'summary'); await until(async()=> /₦/.test(await op.textContent('#pendingTotal'))); return { owed: (await op.textContent('#pendingTotal')).split(' owed')[0] }; };
