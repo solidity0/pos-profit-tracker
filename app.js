@@ -1246,7 +1246,29 @@
       const btn = $('#applyDateFilterBtn');
       btn.textContent = 'Applied ✓';
       clearTimeout(btn._t); btn._t = setTimeout(()=>{ btn.textContent = 'Apply Filter'; }, 1500);
+      backToFiltered();
     }
+  }
+  // Apply goes back to the list the Filter was opened from (Transaction Log or Performance
+  // Overview), to see what it now shows: the one whose Change was tapped, or else the open one
+  // that's on screen behind the menu. With neither open, the menu stays.
+  let filterFrom = null;
+  function backToFiltered(){
+    const seen = c => Math.min(c.getBoundingClientRect().bottom, innerHeight) - Math.max(c.getBoundingClientRect().top, 0);
+    const open = ['#logContent', '#summaryContent'].map(s => $(s)).filter(c => c.style.display === 'block');
+    const list = open.includes(filterFrom) ? filterFrom : open.filter(c => seen(c) > 0).sort((a, b)=> seen(b) - seen(a))[0];
+    if(!sideOpen() || !list) return;
+    const show = ()=>{
+      const card = list.closest('.card'), bar = $('.top-bar').getBoundingClientRect().height + 8, top = card.getBoundingClientRect().top;
+      list.scrollTop = 0;
+      if(top < bar || top > innerHeight / 3) window.scrollTo(0, top + window.scrollY - bar);
+    };
+    // "Applied ✓" is seen first. Closing steps back in the history, which can move the page, so it's placed after that too.
+    setTimeout(()=>{
+      if(!sideOpen()) return;
+      window.addEventListener('popstate', ()=> setTimeout(show, 60), { once: true });
+      closeSide(); show();
+    }, 450);
   }
   ['input', 'change'].forEach(ev=>{
     $('#customStartDate').addEventListener(ev, ()=> applyCustomDates(false));
@@ -1712,6 +1734,7 @@
   }
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
+    filterFrom = null;
     sideOpenedAt = Date.now();
     sideDrawer.classList.add('open');
     document.documentElement.classList.add('side-open');
@@ -2800,6 +2823,7 @@
   }
   document.querySelectorAll('.filter-summary').forEach(b => b.addEventListener('click', ()=>{
     openSide();
+    filterFrom = b.closest('#logContent, #summaryContent');
     $('#sideDrawer').scrollTop = 0;
   }));
 

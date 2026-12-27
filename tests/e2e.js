@@ -245,6 +245,20 @@ function sideAware(p){
   check('...a new period shows in both', await until(()=> op.evaluate(()=> [...document.querySelectorAll('.filter-summary-text')].map(e => e.textContent).filter(t => /^Showing: This week · /.test(t)).length === 2)));
   await op.click('#periodTabs button[data-val="today"]');
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
+  // Apply goes back to the list it was opened from.
+  const applyFrom = async (bar, card) =>{
+    await op.evaluate(()=> window.scrollTo(0, document.documentElement.scrollHeight));
+    await op.click(bar); await until(()=> op.isVisible('#periodTabs')); await op.click('#periodTabs button[data-val="custom"]');
+    await op.click('#applyDateFilterBtn'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(500);
+    return op.evaluate(([bar, card])=>{ const r = document.querySelector(bar).getBoundingClientRect(), t = document.querySelector(card).getBoundingClientRect(); return { closed: !document.documentElement.classList.contains('side-open'), bar: Math.round(r.top), card: Math.round(t.top), head: Math.round(document.querySelector('.top-bar').getBoundingClientRect().bottom), high: innerHeight, text: document.querySelector(bar).textContent, step: !!(history.state && history.state.ledgerSide) }; }, [bar, card]);
+  };
+  const backAt = g => g.closed && !g.step && g.card >= g.head - 1 && g.bar < g.high && /^Showing: \d/.test(g.text);
+  let back = await applyFrom('#logFilterSummary', '#txLogCard');
+  check('Apply goes back to Transaction Log when the Filter was opened from it', backAt(back), JSON.stringify(back));
+  back = await applyFrom('#filterSummary', '#perfCard');
+  check('...and to Performance Overview when it was opened from there', backAt(back), JSON.stringify(back));
+  await op.click('#logFilterSummary'); await until(()=> op.isVisible('#periodTabs')); await op.click('#periodTabs button[data-val="today"]');
+  await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   await op.click('#filterSummary');
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
   check("the owner's menu: Filter, then Activity, Settings and Tips", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,settingsCard,safetyCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
