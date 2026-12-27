@@ -4727,6 +4727,13 @@
   }
   $('#pendingPaid').addEventListener('click', togglePaid);
   $('#pendingPaid').addEventListener('keydown', togglePaid);
+  // What Ledger made of an entry's payments, where the figures alone could be read two ways.
+  function debtNote(p){
+    const old = (p.payments || []).filter(x => oldPaid(p, x) > 0);
+    if(!old.length) return '';
+    const last = old[old.length - 1], sum = money2(old.reduce((a, x)=> a + oldPaid(p, x), 0)), sure = old.every(x => x.old);
+    return `<div class="think note"><p>${THINK_ICON}<span>${sure ? 'The' : 'It looks like the'} ${fmt(sum)} was paid before ${dayText(last.day)} and only written down that day. Reports don't count it as new cash.</span></p></div>`;
+  }
   function renderPending(){
     const list = $('#pendingList');
     if(!role) return;
@@ -4750,6 +4757,7 @@
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
         <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}<span class="given">Given: ${dayText(p.givenDay)}</span>${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
         <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${role === 'owner' ? remind : ''}</div>
+        ${debtNote(p)}
         ${role === 'owner' ? reach : ''}
         <div class="owed-actions${role === 'owner' ? '' : ' even'}"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : remind}</div>
         ${role === 'owner' ? '' : reach}
@@ -5690,6 +5698,128 @@
     const expected = money2(start + corrected + profit + (x.added || 0) - (x.takenOut || 0) - loan.amount - took + putIn);
     return { base, pending, total, start, corrected, oldPaid: oldOnes, profit, loan, took, putIn, expected, diff: money2(total - expected) };
   }
+  // ---------- Working out why a report is short or over ----------
+  // Everything written down between two reports is tried in turn: if this one thing weren't as it was
+  // written, would the report balance? Only what nearly or exactly fits is shown, and only as a
+  // possibility: what really happened is for the owner to find out.
+  // Slips made while typing a count: a zero too many or too few, or two digits the wrong way round.
+  function countSlips(x, diff){
+    const found = [], boxes = x.terminals.map(t => ({ name: t.name, n: t.amount })).concat(cashPartsOf(x).map((n, i, all) => ({ name: all.length > 1 ? 'Cash ' + (i + 1) : 'Cash at hand', n })));
+    boxes.forEach(({ name, n }) =>{
+      if(!(n >= 10)) return;
+      const tried = (meant, how) => found.push({ name, n, meant, how, rest: money2(diff + meant - n) });
+      if(Math.abs(diff) >= 1000) [n * 10, n / 10].forEach(m =>{ if(Math.abs(diff + m - n) <= Math.abs(diff) * .02) tried(money2(m), m > n ? 'a zero may be missing' : 'there may be a zero too many'); });
+      const d = String(n);
+      if(/^\d+$/.test(d)) for(let i = 1; i < d.length; i++){
+        const m = Number(d.slice(0, i - 1) + d[i] + d[i - 1] + d.slice(i + 1));
+        if(m !== n && Math.abs(diff + m - n) < .01) tried(m, 'two digits may be the wrong way round');
+      }
+    });
+    return found;
+  }
+  // A terminal counted at exactly the last report's balance, though transactions were logged on it
+  // since. (Only when it's the one box of its company: which of two was used isn't known.)
+  function countUnmoved(x, was, used){
+    const kinds = x.terminals.map(t => terminalKind(t.name));
+    return x.terminals.filter((t, i) =>{
+      const old = was.terminals.find(o => o.id === t.id);
+      return t.amount && old && old.amount === t.amount && kinds.filter(k => k === kinds[i]).length === 1;
+    }).map(t => ({ t, n: used.filter(u => terminalKind(providerDisplay(u.provider)) === terminalKind(t.name)).length })).filter(u => u.n >= 2);
+  }
+  // The report one was measured from, and the transactions logged between the two.
+  function measuredFrom(day, part){
+    const x = counts[day][part], base = comparedWith(counts[day], part), was = base ? counts[day][base] : x.from && (counts[x.from.day] || {})[x.from.part];
+    if(!was) return null;
+    const from = profitTakenAt(was), to = profitTakenAt(x);
+    return { was, from, to, name: PART_NAMES[base || x.from.part], used: transactions.filter(t =>{ const at = Date.parse(t.date); return !t.deleted && !t.imported && at > from && at <= to; }) };
+  }
+  function whyOff(day, part){
+    const diff = diffOf(day, part), b = measuredFrom(day, part);
+    if(!b || diff === null || Math.abs(diff) < 100) return [];
+    const x = counts[day][part], short = diff < 0, found = [], since = ms => ms > b.from && ms <= b.to, clock = ms => stampText(ms).split(' · ')[1];
+    // by: how much the report would change if it were so.
+    const could = (by, text, exact) =>{ const rest = money2(diff + by); if(by && (exact ? Math.abs(rest) < .01 : Math.abs(rest) <= Math.abs(diff) * .1)) found.push({ text, rest }); };
+    countSlips(x, diff).forEach(s => found.push({ text: `${s.name} was entered as ${fmt(s.n)}, but ${s.how}. ${fmt(s.meant)} would fit.`, rest: s.rest }));
+    allPending(true).forEach(p =>{
+      const who = p.name, added = p.createdAt ? p.createdAt.toMillis() : 0, first = p.edits && p.edits.length ? p.edits[0].from : p.amount;
+      const pays = (p.payments || []).filter(y => since(y.atMs)), old = money2(pays.reduce((a, y)=> a + oldPaid(p, y), 0));
+      if(short) pays.forEach(y => could(y.amount - oldPaid(p, y), `${who} was marked as paying ${fmt(y.amount)} at ${clock(y.atMs)}. Was it really paid since ${b.name}?`));
+      else could(-old, `${fmt(old)} from ${who} was taken as an old payment. Did the money really come in since ${b.name}?`);
+      if(!old) (p.edits || []).filter(e => since(e.atMs) && e.to !== e.from).forEach(e => could(money2(e.to - e.from), e.to > e.from
+        ? `${who}'s debt was raised by ${fmt(e.to - e.from)} at ${clock(e.atMs)} as a correction. Did they collect that cash since ${b.name}?`
+        : `${who}'s debt was lowered by ${fmt(e.from - e.to)} at ${clock(e.atMs)} as a correction. Did they pay it back?`));
+      if(!p.deleted && since(added)){
+        if(p.givenDay < dayKey(new Date(added))) could(first, `${who}'s ${fmt(first)} was added as an older debt. Was the cash given since ${b.name}?`);
+        else could(-first, `${who}'s ${fmt(first)} was added at ${clock(added)}. Had the cash already gone out before ${b.name}, or not yet?`);
+      }
+      if(p.deleted && p.removedAtMs && since(p.removedAtMs) && !(added > b.from)) could(-owedLeft(p), `${who}'s ${fmt(owedLeft(p))} was removed at ${clock(p.removedAtMs)}. Did they pay it back?`);
+    });
+    if(short) (settings.addIns || []).filter(a => since(a.atMs)).forEach(a => could(a.amount, `${fmt(a.amount)} was recorded as added to the capital. Is it in the shop yet?`));
+    else (settings.takeOuts || []).filter(a => since(a.atMs)).forEach(a => could(-a.amount, `${fmt(a.amount)} was recorded as taken out by the owner. Is it still in the shop?`));
+    const loan = loanFor(day), counted = isHandover(part) ? noLoan : loanIn(day, part, comparedWith(counts[day], part));
+    if(loan.amount) could(counted.amount ? -loan.amount : loan.amount, counted.amount ? `${loan.name} (${fmt(loan.amount)}) is expected to be gone. Has it left the account yet?` : `${loan.name} (${fmt(loan.amount)}) may have left the account already.`);
+    // Transactions are many and their figures round, so these have to fit exactly.
+    const aTerm = t =>{ const n = providerDisplay(t.provider); return (/^[aeiou]/i.test(n) ? 'An ' : 'A ') + n; };
+    const same = (list, by, words) =>{
+      const hit = list.filter(t => Math.abs(diff + by(t)) < .01);
+      if(hit.length) found.push({ rest: 0, text: words(hit[0], hit.length === 1 ? ` at ${clock(Date.parse(hit[0].date))}` : `, one of ${hit.length} like it`) });
+    };
+    if(short) same(b.used.filter(t => t.type === 'Transfer' || t.type === 'Bill'), t => money2(t.amount + (t.customerFee || 0)), (t, at) => `${aTerm(t)} ${t.type === 'Bill' ? 'bill' : 'transfer'} of ${fmt(t.amount)}${at}. Did the customer pay for it?`);
+    else same(b.used.filter(t => t.type === 'Withdrawal'), t => -t.amount, (t, at) => `${aTerm(t)} withdrawal of ${fmt(t.amount)}${at}. Did the customer get the cash?`);
+    if(short){
+      const seen = {}, twice = [];
+      b.used.slice().sort((a, c)=> Date.parse(a.date) - Date.parse(c.date)).forEach(t =>{ const k = [t.provider, t.type, t.amount, t.customerFee].join('|'), at = Date.parse(t.date); if(at - seen[k] <= 120000) twice.push(t); seen[k] = at; });
+      same(twice, t => t.netProfit, (t, at) => `${aTerm(t)} ${fmt(t.amount)} was logged twice within 2 minutes${at}. Was it one customer?`);
+    }
+    // One thing explaining it all, best fit first.
+    found.sort((a, c)=> Math.abs(a.rest) - Math.abs(c.rest));
+    const list = found.filter((f, i) => found.findIndex(g => g.text === f.text) === i).slice(0, 3);
+    // These could be part of it, but by how much can't be known.
+    countUnmoved(x, b.was, b.used).forEach(({ t, n }) => list.push({ text: `${t.name} has the same balance as in ${b.name}, though ${n} transactions were logged on it since. Was it counted again?` }));
+    if(!short){
+      const c = counts[day], next = partsIn(c).find(p => !isHandover(p) && PARTS.indexOf(p) > PARTS.indexOf(part)), end = next ? firstAt(c[next]) : Infinity;
+      const late = transactions.filter(t => !t.deleted && !t.imported && !t.countIn && dayKey(new Date(t.date)) === day && Date.parse(t.date) > b.to && Date.parse(t.date) < end), profit = money2(late.reduce((a, t)=> a + t.netProfit, 0));
+      if(profit >= diff * .5) list.push({ text: `${late.length} transaction${late.length === 1 ? ' was' : 's were'} logged after this report, with ${fmt(profit)} profit. ${late.length === 1 ? 'Was that customer' : 'Were some of those customers'} served before it?` });
+    }
+    // (A handover shows what each box differs by, so it only needs a reason when there is one.)
+    if(!list.length && !isHandover(part)) list.push({ text: short
+      ? (Math.abs(diff) % 500 === 0 && Math.abs(diff) >= 1000 ? `Nothing written in Ledger explains it. ${fmt(-diff)} is a round figure, so it may be cash given to a customer and not added to Pending.` : 'Nothing written in Ledger explains it. Count the cash and check each balance again.')
+      : 'Nothing written in Ledger explains it. A transaction may not have been logged yet, or a box was counted too high.' });
+    return list.slice(0, 3);
+  }
+  const THINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 15c-1.800-1.300-3-3.300-3-5.600a6.500 6.500 0 0 1 13 0c0 2.300-1.200 4.300-3 5.600z"/></svg>';
+  // Staff aren't told how much a report is over by, so then they don't see what would fit it.
+  function whyHtml(day, part){
+    const list = whyOff(day, part).filter(f => role === 'owner' || diffOf(day, part) < 0 || f.rest === undefined);
+    const asked = role === 'owner' ? (counts[day][part].asked || []).map(a => `<p><span>${escapeHtml(askedText(a))}</span></p>`).join('') : '';
+    if(!list.length) return asked ? `<div class="think"><b>${THINK_ICON}Checked before saving</b>${asked}</div>` : '';
+    const fit = f => f.rest === undefined ? '' : `<em>${Math.abs(f.rest) < .01 ? 'Fits exactly' : `Leaves ${fmt(Math.abs(f.rest))} ${f.rest > 0 ? 'over' : 'short'}`}</em>`;
+    return `<div class="think"><b>${THINK_ICON}What may have happened</b>${list.map(f => `<p>${escapeHtml(f.text)}${fit(f)}</p>`).join('')}${asked}</div>`;
+  }
+  const askedText = a => `Ledger asked ${nameFor(a.by)}: “${a.text}” ${a.changed ? 'They changed it before saving.' : 'They saved it as it was.'}`;
+  // Before a report is saved: what looks wrong with it, while whoever counted is still there to
+  // look again. It's said without the amount it's off by.
+  function countDoubts(day, part, data){
+    const c = counts[day]; counts[day] = Object.assign({}, c, { [part]: data });
+    try{
+      const b = measuredFrom(day, part), diff = diffOf(day, part);
+      if(!b || diff === null) return '';
+      const slip = countSlips(data, diff)[0], still = countUnmoved(data, b.was, b.used)[0];
+      return slip ? `Check ${slip.name}: ${fmt(slip.n)}. ${slip.how[0].toUpperCase() + slip.how.slice(1)}.`
+        : still ? `Check ${still.t.name}: ${fmt(still.t.amount)} is the same as in ${b.name}, but ${still.n} transactions were logged on it since.`
+        : diff < 0 ? (whyOff(day, part).find(f => f.rest !== undefined) || { text: '' }).text : '';
+    }finally{ if(c) counts[day] = c; else delete counts[day]; }
+  }
+  let doubts = [];  // everything asked since the last report was saved
+  let doubted = ''; // the figures already asked about, so they can be saved as they are
+  function showDoubt(text){
+    let el = $('#countDoubt');
+    if(!text){ if(el) el.remove(); return; }
+    if(!el){ el = document.createElement('div'); el.id = 'countDoubt'; el.className = 'think'; el.setAttribute('role', 'alert'); $('#countSaveBtn').before(el); }
+    el.innerHTML = `<b>${THINK_ICON}Before you save</b><p>${escapeHtml(text)}<em>If it is right, tap Save again.</em></p>`;
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  ['#countFields', '#countPart', '#countDay'].forEach(q => ['input', 'click'].forEach(ev => $(q).addEventListener(ev, e =>{ if(ev === 'input' || q === '#countPart') showDoubt(''); })));
   function renderCountResult(){
     const root = $('#countResult');
     if(!role || cashError || !countsReady || !pendingReady) return;
@@ -5708,6 +5838,7 @@
       if(v) html += `<div class="count-verdict ${v.cls}">${v.text}</div>`;
       if(taken || (!r.base && x.from)){
         const was = taken ? { label: PART_NAMES[r.base], by: loggerOf(c[r.base]), total: r.start, corrected: r.corrected, profit: r.profit, took: r.took, putIn: r.putIn } : { label: `${PART_NAMES[x.from.part]}, ${dayText(x.from.day)}`, by: x.from.by, total: x.from.total, corrected: x.from.corrected, profit: handedProfit(x.from, day), loan: loanBetween(x.from, day), took: handedMoved(tookBetween, x.from, day), putIn: handedMoved(putInBetween, x.from, day) };
+        html += whyHtml(day, part);
         html += '<div class="count-box">' + line(`${was.label} total (${nameFor(was.by)})`, fmt(was.total)) + fixedLine(was.corrected) + (was.profit ? line('Profit since', signedFmt(was.profit)) : '') + loanLine(was.loan) + tookLine(was.took) + putInLine(was.putIn) + (was.profit || was.corrected || was.took || was.putIn || (was.loan && was.loan.amount) ? line('Should have', fmt(money2(was.total + (was.corrected || 0) + was.profit - was.took + was.putIn - (was.loan ? was.loan.amount : 0)))) : '')
           + line(`${nameFor(loggerOf(x))} opened with`, fmt(r.total), 'total') + '</div>';
       } else if(r.base){
@@ -5719,8 +5850,9 @@
         // who aren't told how much a report is over by.
         if(role === 'owner'){
           const made = list => money2(list.reduce((a, d)=> a + d.profit + d.diff, 0)), n = made([r]), all = made(diffs);
-          html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day ${signedFmt(all)}` : ''}</small></div>`;
+          html += `<div class="count-made${n < 0 ? ' loss' : ''}"><span>${n < 0 ? 'Total loss' : 'Total profit made'}</span> <strong>${fmt(Math.abs(n))}</strong><small>${PART_NAMES[r.base]} to ${name}${diffs.length > 1 ? ` · Whole day <b class="count-${all < 0 ? 'short' : 'over'}">${signedFmt(all)}</b>` : ''}</small></div>`;
         }
+        html += whyHtml(day, part);
         html += '<div class="count-box">' + line(PART_NAMES[r.base] + ' total', fmt(r.start)) + fixedLine(r.corrected) + line('Profit since ' + PART_NAMES[r.base], signedFmt(r.profit)) + lateHtml(day, part) + loanLine(r.loan) + tookLine(r.took) + putInLine(r.putIn)
           + (x.added ? line('Money added', fmt(x.added)) : '') + (x.takenOut ? line('Money taken out', '−' + fmt(x.takenOut)) : '')
           + line('Should have', fmt(r.expected), 'total') + line('Counted', fmt(r.total))
@@ -5792,12 +5924,17 @@
     if(c[part]) Object.assign(data, { firstBy: c[part].firstBy || c[part].by, firstAtMs: c[part].firstAtMs || c[part].atMs,
       changes: (c[part].changes || (c[part].firstBy ? [{ by: c[part].by, atMs: c[part].atMs, from: countCompare(day, part).total }] : [])).concat({ by: data.by, atMs: data.atMs, from: countCompare(day, part).total }) });
     fillReport(data, day, part, c, before);
+    const asked = JSON.stringify([day, part, data.terminals, data.cashParts]), doubt = doubted === asked ? '' : countDoubts(day, part, data);
+    if(doubt){ doubted = asked; doubts.push({ day, part, text: doubt, asked }); return showDoubt(doubt); }
+    // What was asked goes with the report, and whether anything was changed after it, for the owner.
+    const said = ((c[part] || {}).asked || []).concat(doubts.filter(d => d.day === day && d.part === part).map(d => ({ text: d.text.slice(0, 300), by: currentUser.uid, atMs: data.atMs, changed: d.asked !== asked })));
+    if(said.length) data.asked = said.slice(-6);
     armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
       if(part === 'closing') noteSummary(day);
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
         .then(()=>{ if(part === 'closing') sendDueSummary(); })
         .catch(err => fail('Not saved: ' + err.message));
-      countEditing = false;
+      countEditing = false; showDoubt(''); doubts = []; doubted = '';
       cashStatus('#countStatus', name + ' saved ✓', 'deepgreen');
       renderCount();
     });
@@ -7055,7 +7192,7 @@
 
   // --- The page over everything: Your shops, All shops, Add a shop and Notifications
   let sheet = null, sheetNote = '', sheetErr = '';
-  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications' };
+  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened' };
   const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SHOP_ICON = ICON('<path d="M4 10v9.500h16V10"/><path d="M3 9.500L5 4.500h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 19.500v-5h4v5"/>');
   const GO_ICON = '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -7103,7 +7240,7 @@
     if(!sheet || !role) return;
     const body = $('#sheetBody');
     if(sheet === 'add'){ if(!body._html){ body._html = 'add'; drawNewShop(); } return; }
-    const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml }[sheet]();
+    const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml, story: storyHtml }[sheet]();
     if(body._html === html) return;
     body._html = html; body.innerHTML = html;
   }
@@ -7160,7 +7297,8 @@
   $('#sheetBody').addEventListener('click', e =>{
     const b = e.target.closest('button');
     if(!b) return;
-    if(b.dataset.sheet) return openSheet(b.dataset.sheet);
+    if(b.dataset.sheet){ storyDay = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.story){ storyDay = b.dataset.story; renderSheet(); const again = document.querySelector(`[data-story="${storyDay}"]`); if(again) again.focus(); return; }
     if(b.dataset.again){ Object.values(others).forEach(o =>{ o.txFailed = false; if(o.failed){ stopOther(o); delete others[o.id]; } }); watchOthers(); return renderSheet(); }
     if(b.dataset.shop){
       if(b.dataset.shop === bizId){ sheetFocus = null; return sheet === 'all' && history.state && history.state.ledgerSheet ? history.go(-2) : closeSheet(); }
@@ -7276,6 +7414,9 @@
       else if(v.cls === 'ok'){ if(!isHandover(part)) add(`report:${day}:${part}:ok`, at, 'ok', 'green', `${PART_NAMES[part]} balanced`, who, go); }
       else add(`report:${day}:${part}:${v.text}`, at, 'warn', v.cls === 'short' ? 'red' : 'green', v.text, `${PART_NAMES[part]} · ${who}`, go);
     }));
+    if(owner) Object.keys(counts).filter(d => midnightOf(d) >= since - 86400e3).forEach(day => partsIn(counts[day]).forEach(part => (counts[day][part].asked || []).forEach((a, i) =>{
+      if(a.atMs >= since && a.by !== me && !a.changed) add(`asked:${day}:${part}:${i}`, a.atMs, 'warn', '', 'Saved without a change', `${nameFor(a.by)} · ${a.text}`, { card: 'count', day, part });
+    })));
     const usual = usualReports(today);
     [yesterday, today].forEach(day =>{
       const c = counts[day] || {}, missed = usual.filter(u => !c[u.part] && now > midnightOf(day) + u.due && midnightOf(day) + u.due >= since);
@@ -7313,17 +7454,65 @@
     $('#bellBtn').setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications');
   }
   // Called whenever something it's worked out from arrives; many can at once.
-  function bellSoon(){ if(!bellTimer) bellTimer = setTimeout(()=>{ bellTimer = null; if(!role) return; bellItems = allNotices(); if(sheet === 'bell') renderSheet(); else showBellCount(unseenNotices().length); }, 200); }
+  function bellSoon(){ if(!bellTimer) bellTimer = setTimeout(()=>{ bellTimer = null; if(!role) return; bellItems = allNotices(); if(sheet === 'bell' || sheet === 'story') renderSheet(); if(sheet !== 'bell') showBellCount(unseenNotices().length); }, 200); }
   setInterval(()=>{ if(role && !document.hidden) bellSoon(); }, 60000);
+  // ---------- the owner's report: all that happened in a day, in words ----------
+  let storyDay = null;
+  function dayStory(day){
+    const out = [], on = ms => dayKey(new Date(ms)) === day, clock = ms => logTimeFormat.format(new Date(ms)), many = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+    const list = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === day), sum = l => money2(l.reduce((a, t)=> a + t.netProfit, 0));
+    const lines = [], loss = list.filter(t => t.netProfit < 0);
+    if(list.length){
+      lines.push({ at: 0, text: `${many(list.length, 'transaction')} logged, with ${signedFmt(sum(list))} profit.` });
+      const by = {}; list.forEach(t => (by[t.loggedBy] = by[t.loggedBy] || []).push(t));
+      if(Object.keys(by).length > 1) Object.keys(by).sort((a, b)=> by[b].length - by[a].length).forEach(u => lines.push({ text: `${nameFor(u)} logged ${by[u].length}, with ${signedFmt(sum(by[u]))} profit.` }));
+      loss.slice(0, 3).forEach(t => lines.push({ bad: true, text: `The ${providerDisplay(t.provider)} ${fmt(t.amount)} at ${clock(Date.parse(t.date))} lost ${fmt(-t.netProfit)}: ${fmt(t.customerFee || 0)} was charged, less than its fees.` }));
+      if(loss.length > 3) lines.push({ bad: true, text: `${loss.length - 3} more lost ${fmt(-sum(loss.slice(3)))} in all.` });
+    }
+    const gone = transactions.filter(t => t.deleted && dayKey(new Date(t.date)) === day);
+    if(gone.length) lines.push({ bad: true, text: `${many(gone.length, 'transaction')} deleted, worth ${fmt(money2(gone.reduce((a, t)=> a + t.amount, 0)))}.` });
+    out.push(['Transactions', lines, 'None logged.']);
+    const reports = [], c = counts[day] || {};
+    partsIn(c).forEach(part =>{
+      const x = c[part], v = verdictOf(day, part), who = nameFor(loggerOf(x));
+      reports.push({ bad: v && v.cls === 'short', text: `${PART_NAMES[part]}, by ${who} at ${clock(firstAt(x))}: ${v ? v.text.replace(' ✓', '') : 'saved'}.` });
+      const why = v && v.cls !== 'ok' ? whyOff(day, part) : [];
+      if(why.length) reports.push({ sub: true, text: why[0].text });
+      (x.changes || []).forEach(e => reports.push({ sub: true, text: `Edited by ${nameFor(e.by)} at ${clock(e.atMs)}. The total was ${fmt(e.from)} before.` }));
+      (x.asked || []).forEach(a => reports.push({ sub: true, text: askedText(a) }));
+    });
+    out.push(['Daily Reports', reports, 'None saved.']);
+    const owed = [];
+    allPending(true).forEach(p =>{
+      const added = p.createdAt ? p.createdAt.toMillis() : 0;
+      if(added && on(added)) owed.push({ at: added, text: `${nameFor(p.loggedBy)} added ${p.name}, ${fmt(p.edits && p.edits.length ? p.edits[0].from : p.amount)}${p.givenDay < day ? `, given ${dayText(p.givenDay)}` : ''}.` });
+      (p.edits || []).filter(e => on(e.atMs)).forEach(e => owed.push({ at: e.atMs, text: e.to !== e.from ? `${nameFor(e.by)} corrected ${p.name} from ${fmt(e.from)} to ${fmt(e.to)}. That isn't counted as money moving.` : `${nameFor(e.by)} edited ${p.name}'s details.` }));
+      (p.payments || []).filter(y => on(y.atMs)).forEach(y =>{ const old = oldPaid(p, y); owed.push({ at: y.atMs, text: old >= y.amount ? `${nameFor(y.by)} wrote down ${fmt(y.amount)} that ${p.name} had paid before. No cash came in.` : `${p.name} paid back ${fmt(money2(y.amount - old))}, recorded by ${nameFor(y.by)}.` }); });
+      if(p.deleted && p.removedAtMs && on(p.removedAtMs)) owed.push({ at: p.removedAtMs, bad: true, text: `${nameFor(p.removedBy)} removed ${p.name}, with ${fmt(owedLeft(p))} owed.` });
+    });
+    owed.sort((a, b)=> a.at - b.at).forEach(l =>{ l.text = `${clock(l.at)}: ${l.text}`; });
+    out.push(['Pending', owed, 'No changes.']);
+    const cap = [['takeOuts', 'taken out'], ['addIns', 'added']].flatMap(([k, w]) => (settings[k] || []).filter(a => on(a.atMs)).map(a => ({ text: `${clock(a.atMs)}: ${fmt(a.amount)} ${w}.` })));
+    if(cap.length) out.push(['Capital', cap, '']);
+    return out;
+  }
+  function storyHtml(){
+    const today = dayKey(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
+    const days = [[today, 'Today'], [dayKey(y), 'Yesterday']], day = storyDay && days.some(d => d[0] === storyDay) ? storyDay : today;
+    const tabs = `<div class="story-days" role="group" aria-label="Day">${days.map(([d, n]) => `<button type="button" data-story="${d}" aria-pressed="${d === day}">${n}</button>`).join('')}</div>`;
+    if(!txReady || !countsReady || !pendingReady) return tabs + '<div class="empty">Loading…</div>';
+    return tabs + dayStory(day).map(([name, lines, none]) => `<div class="sheet-cap">${name}</div><div class="settings-rows story">${lines.length ? lines.map(l => `<p class="${l.sub ? 'sub' : ''}${l.bad ? ' bad' : ''}">${escapeHtml(l.text)}</p>`).join('') : `<p class="sub">${none}</p>`}</div>`).join('');
+  }
   function bellHtml(){
     bellItems = allNotices();
     const fresh = unseenNotices().map(x => x.key), today = midnightOf(dayKey(new Date())), many = role === 'owner' && shopList().length > 1;
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    if(!bellItems.length) return `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
+    const story = role === 'owner' ? `<button type="button" class="sheet-row story-open" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button>` : '';
+    if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
-    return [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
+    return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
   }
   function openNotice(x){
     if(!x) return;

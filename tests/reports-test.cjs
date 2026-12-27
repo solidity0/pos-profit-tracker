@@ -14,14 +14,15 @@ function take(name){
   return src.slice(c.index, end + 1);
 }
 const NAMES = ['money2', 'allPending', 'owedLeft', 'pendingOn', 'balances', 'PARTS', 'isHandover', 'loggerOf', 'partsIn', 'partBefore', 'partAfter', 'lastReportBefore', 'handedFrom', 'profitSince', 'reportRank', 'profitTakenAt', 'hadIt', 'movedTx', 'movedProfit',
-  'handedProfit', 'noLoan', 'partNo', 'loanFor', 'loanIn', 'loanBetween', 'movedBetween', 'tookBetween', 'handedMoved', 'dayProfit', 'reportBase', 'reportPending', 'OLD_PAID_WITHIN', 'oldPaid', 'pendingFixed', 'oldPaidBetween', 'savedPending', 'keepsMoment', 'pendingToSave', 'fillReport', 'comparedWith', 'countCompare', 'diffOf', 'broughtUp'];
+  'handedProfit', 'noLoan', 'partNo', 'loanFor', 'loanIn', 'loanBetween', 'movedBetween', 'tookBetween', 'handedMoved', 'dayProfit', 'reportBase', 'reportPending', 'OLD_PAID_WITHIN', 'oldPaid', 'pendingFixed', 'oldPaidBetween', 'savedPending', 'keepsMoment', 'pendingToSave', 'fillReport', 'comparedWith', 'countCompare', 'diffOf', 'broughtUp',
+  'lettersApart', 'terminalStem', 'terminalKind', 'cashPartsOf', 'firstAt', 'PART_NAMES', 'countSlips', 'countUnmoved', 'measuredFrom', 'whyOff', 'countDoubts'];
 const code = [...new Set(NAMES.map(take))].join('\n');
 let NOW = 0;
 class Clock extends Date { constructor(...a){ if(a.length) super(...a); else super(NOW); } static now(){ return NOW; } }
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const app = new Function('Date', 'dayKey', 'toDateInputValue', `let pendingOpen = [], pendingRecent = [], counts = {}, transactions = [], settings = {}, currentUser = null, movedFrom = null, moved = [];
+const app = new Function('Date', 'dayKey', 'toDateInputValue', 'fmt', 'dayText', 'stampText', 'providerDisplay', `let pendingOpen = [], pendingRecent = [], counts = {}, transactions = [], settings = {}, currentUser = null, movedFrom = null, moved = [];
 ${code}
-return { set: o =>{ counts = o.counts; transactions = o.tx.slice(); settings = o.settings; currentUser = { uid: o.user }; pendingOpen = o.pending; }, fillReport, diffOf, countCompare, partBefore, comparedWith, oldPaid };`)(Clock, dayKey, dayKey);
+return { set: o =>{ counts = o.counts; transactions = o.tx.slice(); settings = o.settings; currentUser = { uid: o.user }; pendingOpen = o.pending; }, fillReport, diffOf, countCompare, partBefore, comparedWith, oldPaid, whyOff, countDoubts };`)(Clock, dayKey, dayKey, n => '₦' + n.toLocaleString('en-US'), d => d, ms => dayKey(new Date(ms)) + ' · ' + new Date(ms).toTimeString().slice(0, 5), p => p === 'Opay' ? 'OPay' : p);
 
 function rng(seed){ return ()=>{ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const ORDER = [['opening', 6.5], ['openingTo', 8], ['afternoon', 12], ['afternoonTo', 13], ['evening', 17.5], ['eveningTo', 19], ['closing', 22]];
@@ -91,5 +92,55 @@ app.set({ counts: { '2026-12-27': { afternoon: was, evening: now } }, tx: [], pe
 check('a saved report that expected an old payment comes right: short by 5,679 becomes over by 321', app.diffOf('2026-12-27', 'evening') === 321, String(app.diffOf('2026-12-27', 'evening')));
 debt.payments[0].atMs = t('16:00:00');
 check('...while one made hours later is still expected', app.diffOf('2026-12-27', 'evening') === -5679, String(app.diffOf('2026-12-27', 'evening')));
+// ---------- working out why ----------
+// A day that balances, then one thing goes wrong that Ledger was told about differently. It has to
+// name that thing, and say nothing while the day balances.
+const D = '2026-12-23', T = (h, m = 0) => new Date(2026, 11, 23, h, m).getTime(), stamp = ms => ({ toMillis: () => ms });
+function day(change){
+  const tx = []; let profit = 0;
+  for(let i = 0; i < 12; i++){ const type = i % 3 ? 'Withdrawal' : 'Transfer', p = 60 + i * 7; profit += p; tx.push({ id: 't' + i, date: new Date(T(12, 30 + i * 6)).toISOString(), provider: i % 2 ? 'Opay' : 'Moniepoint', type, amount: 5300 + i * 1130, customerFee: 200, netProfit: p, deleted: false }); }
+  const s = { user: 'a', tx, settings: { takeOuts: [], addIns: [], loanRepayments: [] }, counts: {}, box: { Moniepoint: 141237, Opay: 60318, cash: 402650 },
+    pending: [{ id: 'ada', name: 'Ada', amount: 20000, paid: 0, payments: [], givenDay: '2026-12-20', settled: false, deleted: false, createdAt: stamp(T(9) - 3 * 86400e3) }, { id: 'obi', name: 'Obi', amount: 7400, paid: 0, payments: [], givenDay: '2026-12-21', settled: false, deleted: false, createdAt: stamp(T(9) - 2 * 86400e3) }] };
+  const terminals = b => [['Moniepoint', 'Moniepoint 1'], ['Opay', 'OPay 1']].map(([id, name]) => ({ id, name, amount: b[id] }));
+  const save = (part, b, at, prev) =>{ NOW = at; app.set({ ...s, tx: s.tx.filter(t => Date.parse(t.date) <= at) }); const data = { cash: b.cash, cashParts: [b.cash], terminals: terminals(b), by: 'a', atMs: at }; app.fillReport(data, D, part, s.counts[D] || {}, prev); return data; };
+  s.counts[D] = { afternoon: save('afternoon', s.box, T(12), null) };
+  const then = { Moniepoint: s.box.Moniepoint - 30120, Opay: s.box.Opay + 41230, cash: s.box.cash - 11110 + profit };
+  if(change) change(s, then);
+  const eve = save('evening', then, T(18), 'afternoon');
+  NOW = T(20); app.set(s); const doubt = app.countDoubts(D, 'evening', eve), clean = !s.counts[D].evening;
+  s.counts[D] = { ...s.counts[D], evening: eve }; app.set(s);
+  return { diff: app.diffOf(D, 'evening'), why: app.whyOff(D, 'evening').map(f => f.text), doubt, clean };
+}
+const plain = day();
+check('a report that balances gets no explanation, and nothing to check before saving', plain.diff === 0 && !plain.why.length && !plain.doubt && plain.clean, JSON.stringify(plain));
+const find = id => s => s.pending.find(p => p.id === id), paid = (s, id, amount, more) =>{ const p = find(id)(s); p.payments = [{ amount, day: D, atMs: T(14), by: 'a', ...more }]; p.paid = amount; p.settled = p.paid >= p.amount; };
+const edited = (s, id, to) =>{ const p = find(id)(s); p.edits = [{ from: p.amount, to, atMs: T(14) }]; p.amount = to; };
+const added = (s, amount, givenDay) => s.pending.push({ id: 'new', name: 'Uche', amount, paid: 0, payments: [], givenDay, settled: false, deleted: false, createdAt: stamp(T(15)) });
+const CASES = [
+  ['a payment marked today that was really paid before', s => paid(s, 'ada', 6000), /^Ada was marked as paying ₦6,000/, 1],
+  ['...even with ₦300 more in the cash box', (s, b) =>{ paid(s, 'ada', 6000); b.cash += 300; }, /^Ada was marked as paying ₦6,000/, 1],
+  ['money that came in but was called an old payment', (s, b) =>{ paid(s, 'ada', 6000, { old: true }); b.cash += 6000; }, /^₦6,000 from Ada was taken as an old payment/],
+  ['a debt raised as a correction when cash was given', (s, b) =>{ edited(s, 'obi', 12400); b.cash -= 5000; }, /^Obi's debt was raised by ₦5,000/, 1],
+  ['a debt lowered as a correction when it was paid', (s, b) =>{ edited(s, 'obi', 4000); b.cash += 3400; }, /^Obi's debt was lowered by ₦3,400/],
+  ['cash given today but dated an earlier day', (s, b) =>{ added(s, 9200, '2026-12-22'); b.cash -= 9200; }, /^Uche's ₦9,200 was added as an older debt/, 1],
+  ['a debt from before dated today', s => added(s, 9200, D), /^Uche's ₦9,200 was added at 15:00/],
+  ['a debt removed that was paid back', (s, b) =>{ Object.assign(find('obi')(s), { deleted: true, settled: true, removedAtMs: T(16) }); b.cash += 7400; }, /^Obi's ₦7,400 was removed/],
+  ['money taken out on paper only', s => s.settings.takeOuts.push({ atMs: T(16), amount: 24000 }), /^₦24,000 was recorded as taken out/],
+  ['money added on paper only', s => s.settings.addIns.push({ atMs: T(16), amount: 24000 }), /^₦24,000 was recorded as added/, 1],
+  ['a transfer the customer never paid for', (s, b) =>{ b.cash -= 5300 + 6 * 1130 + 200; }, /^A Moniepoint transfer of ₦12,080 at 13:06/, 1],
+  ['a withdrawal whose cash was not collected', (s, b) =>{ b.cash += 5300 + 4 * 1130; }, /^A Moniepoint withdrawal of ₦9,820 at 12:54/],
+  ['one customer logged twice', (s, b) =>{ s.tx.push({ ...s.tx[7], id: 'again', netProfit: 109, date: new Date(Date.parse(s.tx[7].date) + 60e3).toISOString() }); }, /was logged twice within 2 minutes/, 1],
+  ['two digits the wrong way round', (s, b) =>{ b.Opay = 110548; }, /^OPay 1 was entered as ₦110,548/, 1],
+  ['a zero missed out', (s, b) =>{ b.Moniepoint = 11111; }, /^Moniepoint 1 was entered as ₦11,111, but a zero may be missing/, 1],
+  ['a zero too many', (s, b) =>{ b.Opay = 1015480; }, /^OPay 1 was entered as ₦1,015,480, but there may be a zero too many/, 1],
+  ['a balance copied from the last report', (s, b) =>{ b.Opay = s.box.Opay; }, /^OPay 1 has the same balance as in Afternoon, though 6 transactions/, 1],
+  ['customers served before the report but logged after it', (s, b) =>{ b.cash += 700; for(const i of [0, 1]) s.tx.push({ id: 'late' + i, date: new Date(T(18, 20 + i)).toISOString(), provider: 'Opay', type: 'Withdrawal', amount: 9000, customerFee: 400, netProfit: 350, deleted: false }); }, /^2 transactions were logged after this report, with ₦700 profit/],
+  ['cash given and never written down', (s, b) =>{ b.cash -= 4000; }, /₦4,000 is a round figure, so it may be cash given to a customer/, 0],
+];
+for(const [name, change, want, stopped] of CASES){
+  const got = day(change);
+  check(`it names ${name}`, got.diff !== 0 && got.why.some(w => want.test(w)) && got.clean, `off by ${got.diff}: ${got.why.join(' | ')}`);
+  if(stopped) check('...and says so before the report is saved, without the amount it is off by', !!got.doubt && !/short|over by/i.test(got.doubt), got.doubt);
+}
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
