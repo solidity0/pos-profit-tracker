@@ -741,7 +741,11 @@
   .owed-meta .due{ display: inline-block; }
   .owed-info{ display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
   .owed-remind{ flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1.5px solid var(--line-soft); border-radius: 999px; background: none; color: var(--text); font: 600 12px 'Inter', sans-serif; text-decoration: none; cursor: pointer; }
-  .owed-remind svg{ width: 16px; height: 16px; }
+  .owed-remind svg, .owed-reach svg{ width: 16px; height: 16px; }
+  .owed-ways[aria-expanded="true"]{ background: var(--text); border-color: var(--text); color: var(--surface); }
+  /* The owner's two ways to reach a customer. */
+  .owed-reach{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .owed-reach a{ display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; color: var(--text); font: 600 13px 'Inter', sans-serif; text-decoration: none; }
   /* Shortages by staff: a line for each person, opening to each report that was short. */
   .short-item{ border-top: 1px solid var(--line-soft); }
   .short-item > summary, .short-item.none{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 13.5px; font-weight: 700; color: var(--text); text-align: left; }

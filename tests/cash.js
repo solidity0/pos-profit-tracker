@@ -745,7 +745,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- a reminder on WhatsApp ----------
   await op.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); });
   await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
-  const wa = async name => { const a = op.locator(`.owed-item:has-text("${name}") .owed-remind`); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
+  const wa = async name => { const item = op.locator(`.owed-item:has-text("${name}")`), a = item.locator('.owed-wa'); if(!(await a.count())) await item.locator('.owed-ways').click({ timeout: 2000 }); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
   const late = await wa('Late & Co');
   check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
   check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
@@ -762,7 +762,12 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and staff can then remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
   check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
   check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
-  check('staff can remind a customer too', await until(async()=> (await sp.locator('.owed-remind').count()) > 0));
+  const lateOne = op.locator('.owed-item:has-text("Late & Co")');
+  if(!(await lateOne.locator('.owed-reach').count())) await lateOne.locator('.owed-ways').click();
+  check('Remind gives the owner two ways: call and WhatsApp', await until(async()=> (await lateOne.locator('.owed-reach a').allTextContents()).join() === 'Call,WhatsApp') && (await lateOne.locator('.owed-call').getAttribute('href')) === 'tel:+2348031234567');
+  await lateOne.locator('.owed-ways').click();
+  check('...and closes them when tapped again', await until(async()=> (await op.locator('.owed-reach').count()) === 0));
+  check('staff go straight to WhatsApp', await until(async()=> /^https:\/\/wa\.me\/2348031234567\?/.test(await sp.locator('.owed-item:has-text("Late & Co") .owed-remind').getAttribute('href'))) && (await sp.locator('.owed-call').count()) === 0);
   // ---------- the emails to the owner (the email service itself has its own tests) ----------
   const posts = [], up = { ok: true };
   for(const p of [op, sp]) await p.context().route('http://127.0.0.1:8787/**', r =>{
