@@ -585,6 +585,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and tapping it opens the place to take money out', await until(()=> op.isVisible('#takeBtn')));
   await op.fill('#takeAmount', '700'); check('only the profit can be taken out, not the capital', /Only ₦600 is profit/.test(await text(op, '#takeLeaves')) && await op.isDisabled('#takeBtn'), await text(op, '#takeLeaves'));
   await op.fill('#takeAmount', '5000'); check('...or past what the shop has', /more than the ₦1,800 the shop has/.test(await text(op, '#takeLeaves')), await text(op, '#takeLeaves'));
+  check('its heading and the amount typed are in the profit green', await op.evaluate(()=>{ const c = s => getComputedStyle(document.querySelector(s)).color, d = document.createElement('i'); d.style.color = 'var(--profit)'; document.body.append(d); const g = getComputedStyle(d).color; d.remove(); return c('#takeHeading') === g && c('#takeAmount') === g && c('#takeNote') !== g; }));
   await op.fill('#takeAmount', '400'); await op.fill('#takeNote', 'Rent'); check('...and says what would be left', /Leaves ₦200 in profit/.test(await text(op, '#takeLeaves')));
   await op.locator('#setCatCapital').screenshot({ path: path.join(OUT, 'capital.png') });
   const inside = await op.evaluate(()=>{ const s = document.getElementById('setCatCapital').getBoundingClientRect(); return [...document.querySelectorAll('#setCatCapital input, #setCatCapital button')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }); });
@@ -669,10 +670,29 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('...Edit goes straight to its charges', await until(()=> op.isVisible('#palmpay_transfer')) && await op.evaluate(()=>{ const y = document.querySelector('[data-rates="PalmPay"]').getBoundingClientRect().top; return y > 0 && y < 300; }));
     const framed = s => op.$eval(s, e =>{ const c = getComputedStyle(e); return c.borderTopWidth !== '0px' && c.borderTopStyle === 'solid' && c.backgroundImage.includes('svg'); });
     check('figures that can be changed look it: a frame and a pencil', await framed('#palmpay_transfer') && await framed('#stampFlat') && await framed('#serviceFeeInputs input'));
-    await op.fill('#palmpay_transfer', '15'); await op.press('#palmpay_transfer', 'Tab');
+    // Settings arriving from another phone while a figure is typed: that box keeps it, the rest fill in.
+    const settingsDoc = () => op.evaluate(()=> Object.keys(localStorage).filter(k => /settings/i.test(k)).map(k => localStorage.getItem(k)).find(v => /customerFees/.test(v)));
+    await wait(600); const other = JSON.parse(await settingsDoc()), arrives = () => emu.adminWrite(`businesses/${OWNER}/settings/shop`, { json: str(JSON.stringify(other)) });
+    const type = async (sel, v) =>{ await op.focus(sel); await op.keyboard.press('Control+a'); await op.keyboard.type(v); };
+    const value = sel => op.$eval(sel, e => e.value), nairaBill = await value('#billFee');
+    await type('#palmpay_transfer', '15'); other.billFee = 77; await arrives();
+    check('settings arriving from another phone fill the other boxes', await until(async()=> (await value('#billFee')) === '77'), await value('#billFee'));
+    check('...but leave the one being typed in alone', (await value('#palmpay_transfer')) === '15' && await op.evaluate(()=> document.activeElement.id === 'palmpay_transfer'), await value('#palmpay_transfer'));
+    await op.press('#palmpay_transfer', 'Tab');
     const ticked = () => op.$eval('#palmpay_transfer', e => e.classList.contains('just-saved') && getComputedStyle(e).backgroundImage.includes('circle'));
     const after = await ticked(); await op.focus('#palmpay_transfer'); const again = await ticked(); await op.press('#palmpay_transfer', 'Tab');
-    check('...the pencil is a tick once a new figure is saved, and a pencil again when it is tapped', after && !again, [after, again].join()); });
+    check('...the pencil is a tick once a new figure is saved, and a pencil again when it is tapped', after && !again, [after, again].join());
+    await wait(800); check('...and that figure is saved with the other phone\'s change', await until(async()=>{ const s = JSON.parse(await settingsDoc()); return s.rates.PalmPay.transfer === 15 && s.billFee === 77; }));
+    await op.focus('#billFee'); Object.assign(other, JSON.parse(await settingsDoc())); other.billFee = Number(nairaBill.replace(/,/g, '')); await arrives(); await wait(700);
+    const held = await value('#billFee'); await op.press('#billFee', 'Tab');
+    check('a box only tapped takes the new figure once it is left', held === '77' && await until(async()=> (await value('#billFee')) === nairaBill), held + ' / ' + await value('#billFee')); });
+  await inSettings('setCatFees', async()=>{
+    const settingsDoc = () => op.evaluate(()=> Object.keys(localStorage).filter(k => /settings/i.test(k)).map(k => localStorage.getItem(k)).find(v => /customerFees/.test(v)));
+    const was = await op.$eval('.svcfee-input[data-tier="500"]', e => e.value), other = JSON.parse(await settingsDoc()), box = '.svcfee-input[data-tier="500"]';
+    await op.focus(box); await op.keyboard.press('Control+a'); await op.keyboard.type('1234'); other.customerFees[1000] = 321; await emu.adminWrite(`businesses/${OWNER}/settings/shop`, { json: str(JSON.stringify(other)) });
+    check('a service fee being typed is kept too, with the others filled in', await until(()=> op.$eval('.svcfee-input[data-tier="1000"]', e => e.value === '321')) && await op.$eval(box, e => e.value === '1,234' && e === document.activeElement), await op.$eval(box, e => e.value));
+    await op.press(box, 'Tab'); check('...and saved', await until(async()=> JSON.parse(await settingsDoc()).customerFees[500] === 1234));
+    await op.fill(box, was); await op.press(box, 'Tab'); });
   await op.click('#providerSeg [data-val="PalmPay"]'); await op.click('#typeSeg [data-val="Transfer"]'); await op.fill('#amount', '5000'); await op.fill('#customerFee', '100');
   check('the charge set for it is what is taken off', await until(async()=> /₦16\.1/.test(await op.textContent('#entryCard'))), (await op.textContent('#entryCard')).match(/₦1\d[\d.]*/g)?.join() || '');
   check('staff can log with it too', await until(()=> shows(sp, '#providerSeg [data-val="PalmPay"]')));

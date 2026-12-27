@@ -330,10 +330,22 @@
 
   function serviceFeeLabel(tier){ return fmt(tier); }
 
+  // Settings arriving from Firebase (another phone, or an earlier save) fill every box except the
+  // one being typed in, which would lose what was typed. Leaving that box fills in what was held back.
+  let settingsHeld = false;
+  function fillBox(input, text){
+    if(input === document.activeElement){ settingsHeld = true; return; }
+    if(input.value !== text) input.value = text;
+  }
+  const withCommas = val => (val || val === 0) ? Number(val).toLocaleString('en-US') : '';
+  $('#settingsContent').addEventListener('focusout', ()=> setTimeout(()=>{ if(settingsHeld){ settingsHeld = false; populateSettingsUI(); } }, 0));
+
+  // The boxes are drawn once; after that only their figures change.
   function renderServiceFeeInputs(){
     const el = $('#serviceFeeInputs');
     if(!el) return;
-    el.innerHTML = feeTiers.map(tier => `
+    const drawn = el.children.length > 0;
+    if(!drawn) el.innerHTML = feeTiers.map(tier => `
       <div class="field">
         <label>${serviceFeeLabel(tier)}</label>
         <input type="text" inputmode="numeric" autocomplete="off" class="svcfee-input" data-tier="${tier}" />
@@ -341,8 +353,9 @@
     `).join('');
     feeTiers.forEach(tier=>{
       const input = el.querySelector(`.svcfee-input[data-tier="${tier}"]`);
+      fillBox(input, settings.customerFees[tier] ? withCommas(settings.customerFees[tier]) : '');
+      if(drawn) return;
       attachCommaFormatting(input);
-      input.value = settings.customerFees[tier] ? Number(settings.customerFees[tier]).toLocaleString('en-US') : '';
       input.addEventListener('change', async ()=>{
         const raw = (input.value || '').replace(/,/g, '');
         const n = parseFloat(raw);
@@ -354,7 +367,7 @@
 
     const aboveEl = $('#serviceFeeAboveInput');
     if(aboveEl){
-      aboveEl.value = settings.customerFeeAboveRate ? Number(settings.customerFeeAboveRate).toLocaleString('en-US') : '';
+      fillBox(aboveEl, settings.customerFeeAboveRate ? withCommas(settings.customerFeeAboveRate) : '');
       if(aboveEl.dataset.wired) return;
       aboveEl.dataset.wired = '1';
       attachCommaFormatting(aboveEl);
@@ -371,7 +384,8 @@
   function renderComboFeeInputs(){
     const el = $('#comboFeeInputs');
     if(!el) return;
-    el.innerHTML = comboRanges.map(r => `
+    const drawn = el.children.length > 0;
+    if(!drawn) el.innerHTML = comboRanges.map(r => `
       <div class="field">
         <label>${r.label} (₦)</label>
         <input type="text" inputmode="text" autocomplete="off" class="combofee-input" data-range="${r.id}" placeholder="e.g. 300 or 700 – 1,000" />
@@ -379,7 +393,8 @@
     `).join('');
     comboRanges.forEach(r=>{
       const input = el.querySelector(`.combofee-input[data-range="${r.id}"]`);
-      input.value = settings.customerFeesCombo[r.id] != null ? String(settings.customerFeesCombo[r.id]) : '';
+      fillBox(input, settings.customerFeesCombo[r.id] != null ? String(settings.customerFeesCombo[r.id]) : '');
+      if(drawn) return;
       input.addEventListener('change', async ()=>{
         settings.customerFeesCombo[r.id] = (input.value || '').trim();
         await saveSettings();
@@ -454,7 +469,10 @@
       fitTipBox(ta);
       ta.addEventListener('input', ()=> fitTipBox(ta));
       ta.addEventListener('change', async ()=>{
-        settings.safetyTips[i] = ta.value;
+        // The list may have changed on another phone while this was typed: find the tip by its words.
+        const tips = settings.safetyTips, at = tips[i] === ta.defaultValue ? i : tips.indexOf(ta.defaultValue);
+        if(at < 0) tips.push(ta.value); else tips[at] = ta.value;
+        ta.defaultValue = ta.value;
         await saveSettings();
         renderSafetyTipsDisplay();
       });
@@ -968,10 +986,10 @@
   }
 
   function populateSettingsUI(){
-    const setFmt = (sel, val) => { $(sel).value = (val || val === 0) ? Number(val).toLocaleString('en-US') : ''; };
+    const setFmt = (sel, val) => fillBox($(sel), withCommas(val));
     PROVIDERS.forEach(p =>{
       const id = '#' + rateId(p), r = settings.rates[p];
-      $(id + '_pct').value = r.pct; $(id + '_vatRate').value = r.vatRate;
+      ['pct', 'vatRate'].forEach(k => fillBox($(`${id}_${k}`), String(r[k] ?? '')));
       ['flat', 'threshold', 'transfer'].forEach(k => setFmt(`${id}_${k}`, r[k]));
     });
     setFmt('#stampFlat', settings.stampFlat);
@@ -985,7 +1003,7 @@
     renderServiceFeeInputs();
     renderComboFeeInputs();
     renderServiceFeeReference();
-    renderSafetyTipsEditor();
+    if(document.activeElement && document.activeElement.matches('.tip-textarea')) settingsHeld = true; else renderSafetyTipsEditor();
     renderSafetyTipsDisplay();
     renderTerminalsEditor();
     renderLoanEditor();
