@@ -1820,11 +1820,12 @@
       const body = sec.querySelector('.perf-section-body');
       const set = (isOpen)=>{ body.hidden = !isOpen; sec.classList.toggle('open', isOpen); btn.setAttribute('aria-expanded', String(isOpen)); };
       // Summary starts open the first time; after that, whatever was last chosen.
-      set(sec.id in open ? !!open[sec.id] : (sec.id === 'perfTotals' || sec.id === 'perfTrend' || sec.id === 'perfFilters'));
+      set(sec.id in open ? !!open[sec.id] : (sec.id === 'perfTotals' || sec.id === 'perfTrend' || sec.id === 'perfMonth' || sec.id === 'perfFilters'));
       btn.addEventListener('click', ()=>{
         const isOpen = body.hidden;
         set(isOpen);
         if(isOpen && sec.id === 'perfTrend') renderTrend();
+        if(isOpen && sec.id === 'perfMonth') renderMonth();
         open[sec.id] = isOpen;
         try{ localStorage.setItem(KEY, JSON.stringify(open)); }catch(e){}
       });
@@ -1837,6 +1838,7 @@
     const isOpen = content.style.display === 'block';
     content.style.display = isOpen ? 'none' : 'block';
     caret.classList.toggle('open', !isOpen);
+    if(!isOpen) renderMonth();
   });
 
   $('#logToggle').addEventListener('click', ()=>{
@@ -2836,6 +2838,7 @@
     if($('#logContent').style.display === 'block') renderLog();
     else logNeedsRender = true;
     renderTrend(filtered);
+    renderMonth();
     renderFilterSummary();
     renderCountResult(); renderCountSummary();
   }
@@ -2901,6 +2904,65 @@
       out.push({ key: monthKey(x), label: x.toLocaleDateString('en-NG', { month: 'short' }), long: x.toLocaleDateString('en-NG', { month: 'long', year: 'numeric' }), future: false });
     }
     return { unit: 'month', out, keyOf: t => monthKey(new Date(t.date)) };
+  }
+  // ---------- Month against last month (Performance Overview) ----------
+  // The month so far beside the same days of the last one, up to the same time of day, so an
+  // unfinished month isn't held against a whole one. It follows the Filter's provider and person,
+  // but not its period. The days of the week are averaged over both months, for enough of each.
+  const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  function monthFigures(now){
+    const y = now.getFullYear(), m = now.getMonth(), start = new Date(y, m, 1), before = new Date(y, m - 1, 1);
+    const daysBefore = new Date(y, m, 0).getDate(), day = Math.min(now.getDate(), daysBefore);
+    const until = now.getDate() > daysBefore ? start : new Date(y, m - 1, day, now.getHours(), now.getMinutes(), now.getSeconds());
+    const sum = () => ({ net: 0, n: 0, by: {} }), one = sum(), two = sum(), whole = sum(), days = {};
+    const add = (to, t) =>{ to.net += t.netProfit; to.n++; to.by[t.provider] = (to.by[t.provider] || 0) + t.netProfit; };
+    transactions.forEach(t =>{
+      if(t.deleted || !matchesLoggedBy(t) || (state.providerFilter !== 'All' && t.provider !== state.providerFilter)) return;
+      const at = new Date(t.date);
+      if(at < before || at > now) return;
+      if(at >= start) add(one, t); else { add(whole, t); if(at < until) add(two, t); }
+      const key = dayKey(at); days[key] = (days[key] || 0) + t.netProfit;
+    });
+    const week = WEEK_DAYS.map(() => ({ net: 0, n: 0 }));
+    Object.keys(days).forEach(k =>{ const w = week[(new Date(k + 'T00:00:00').getDay() + 6) % 7]; w.net += days[k]; w.n++; });
+    return { one, two, whole, before, day, week: week.map(w => w.n ? w.net / w.n : null) };
+  }
+  function renderMonth(){
+    const root = $('#perfMonthBody');
+    if(root.hidden || $('#summaryContent').style.display !== 'block') return;
+    const now = new Date(), f = monthFigures(now), { one, two, whole } = f;
+    const show = html =>{ if(root._html !== html){ root._html = html; root.innerHTML = html; } };
+    // Late in a month, the start of the last one is among the older entries, which load on their own.
+    if(!txReady || (f.before.toISOString() < recentSinceISO() && olderState !== 'loaded')){
+      if(fb && role && txReady && olderState === 'idle' && navigator.onLine) loadOlderTransactions();
+      return show('<div class="trend-empty">Loading last month…</div>');
+    }
+    const short = d => d.toLocaleDateString('en-NG', { month: 'short' }), long = d => d.toLocaleDateString('en-NG', { month: 'long' });
+    const span = (n, d) => (n > 1 ? '1–' : '') + n + ' ' + short(d);
+    if(!one.n && !whole.n) return show('<div class="trend-empty">Nothing logged this month or last month for this filter.</div>');
+    const diff = Math.round(one.net - two.net), pct = two.net > 0 ? Math.round(Math.abs(diff) / two.net * 100) : 0;
+    const head = !two.n ? `<strong>${signedFmt(one.net)}</strong><small>so far in ${long(now)}. ${whole.n ? `Nothing was logged by ${f.day} ${short(f.before)}` : 'Nothing was logged last month'} to compare with.</small>`
+      : `<strong class="${diff < 0 ? 'down' : diff ? 'up' : ''}">${diff ? `${diff < 0 ? 'Down' : 'Up'} ${fmt(Math.abs(diff))}${pct ? ` (${pct}%)` : ''}` : 'Same as last month'}</strong><small>${span(now.getDate(), now)} against ${span(f.day, f.before)}, up to this time of day</small>`;
+    const top = Math.max(one.net, two.net, 1), wide = n => Math.max(0, n / top * 100).toFixed(1);
+    const bar = (label, x, cls) => `<div class="month-row ${cls}"><span>${label}<small>${x.n} transaction${x.n === 1 ? '' : 's'}</small></span><strong>${signedFmt(x.net)}</strong><i style="--w:${wide(x.net)}%"></i></div>`;
+    let html = `<div class="month-head">${head}</div>` + bar(span(now.getDate(), now), one, 'now') + (two.n ? bar(span(f.day, f.before), two, 'then') : '')
+      + (whole.n ? `<div class="rline"><span>All of ${long(f.before)}</span><span class="amt">${signedFmt(whole.net)}</span></div>` : '');
+    const known = f.week.filter(v => v !== null), best = Math.max(...known), k = v => Math.abs(v) >= 1000 ? signedFmt(Math.round(v / 100) / 10) + 'k' : signedFmt(Math.round(v));
+    if(known.length > 1 && best > 0){
+      const at = f.week.indexOf(best);
+      html += `<h4>Best days</h4><div class="month-week" role="img" aria-label="Average profit a day: ${WEEK_DAYS.map((d, i) => f.week[i] === null ? '' : `${d} ${signedFmt(Math.round(f.week[i]))}`).filter(Boolean).join(', ')}">`
+        + f.week.map((v, i) => `<div class="${i === at ? 'best' : ''}"><b>${v === null ? '–' : k(v)}</b><i style="--h:${Math.max(0, (v || 0) / best * 100).toFixed(1)}%"></i><span>${WEEK_DAYS[i].slice(0, 3)}</span></div>`).join('')
+        + `</div><p class="month-note"><strong>${WEEK_DAYS[at]}</strong> earns the most, about <strong>${fmt(Math.round(best))}</strong> a day since 1\u00a0${short(f.before)}.</p>`;
+    }
+    const names = [...new Set(Object.keys(one.by).concat(Object.keys(two.by)))].filter(p => TERMS[p]).sort((a, b)=> (one.by[b] || 0) - (one.by[a] || 0));
+    if(names.length > 1){
+      const most = Math.max(1, ...names.map(p => one.by[p] || 0));
+      html += '<h4>Best terminals</h4>' + names.map(p =>{
+        const v = one.by[p] || 0, d = Math.round(v - (two.by[p] || 0));
+        return `<div class="month-row term-c" style="${termStyle(p)}"><span class="month-term">${termTile(p)}<span>${TERMS[p].name}${two.n ? `<small class="${d < 0 ? 'down' : d ? 'up' : ''}">${d ? `${d < 0 ? 'Down' : 'Up'} ${fmt(Math.abs(d))}` : 'Same as last month'}</small>` : ''}</span></span><strong>${signedFmt(v)}</strong><i style="--w:${Math.max(0, v / most * 100).toFixed(1)}%"></i></div>`;
+      }).join('');
+    }
+    show(html);
   }
   let trendState = null;
   function renderTrend(list){

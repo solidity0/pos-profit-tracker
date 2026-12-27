@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=966b303f" />
+<link rel="stylesheet" href="app.css?v=d3ad9b05" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -503,6 +503,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </div>
      </section>
 
+     <section class="perf-section" id="perfMonth">
+      <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="perfMonthBody"><span class="perf-section-title">Month against last month</span><span class="perf-caret">▶</span></button>
+      <div class="perf-section-body" id="perfMonthBody" hidden></div>
+     </section>
+
      <section class="perf-section" id="perfTrend">
       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="perfTrendBody"><span class="perf-section-title">Profit trend</span><span class="perf-caret">▶</span></button>
       <div class="perf-section-body" id="perfTrendBody" hidden>
@@ -925,6 +930,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=8886b5da"></script>
+<script src="app.js?v=3741353e"></script>
 </body>
 </html>

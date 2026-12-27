@@ -44,7 +44,7 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null; rm -f "$CONFIG"' EXIT
 
 case "$1" in
-  quick) CMD="node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js" ;;
+  quick) CMD="node month-test.cjs && node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js" ;;
   rules) CMD="node rules-test.mjs" ;;
   e2e)   CMD="node e2e.js" ;;
   cash)  CMD="node cash.js" ;;
