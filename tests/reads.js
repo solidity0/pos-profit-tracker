@@ -35,6 +35,17 @@ const entry = (id, amount, when, more) => emu.adminWrite(txPath(id), Object.assi
   await p.click('#authRole button[data-val="owner"]'); await p.fill('#authEmail', 'owner@test.com'); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
   await p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });
   const kept = () => p.evaluate(()=>{ const k = Object.keys(localStorage).find(x => x.startsWith('ledger_txKept_')); return k ? JSON.parse(localStorage.getItem(k)) : null; });
+  // Month against last month needs the start of last month, whatever the Filter's period is.
+  if(!(await p.isVisible('#summaryContent'))) await p.click('#summaryToggle');
+  check('Month against last month is open in Performance Overview, with the Filter on Today', await until(()=> p.isVisible('#perfMonthBody .month-row.now')) && /Today/.test(await p.textContent('#filterSummaryText')));
+  const today = new Date(now), wholeOf = back =>{ const a = new Date(today.getFullYear(), today.getMonth() - back, 1), z = new Date(today.getFullYear(), today.getMonth() - back + 1, 1); return all.filter(x => x[2] >= a && x[2] < z).length * 100; };
+  const naira = s => +String(s).replace(/[^\d.]/g, '');
+  check("...it shows this month's profit so far", await until(async()=> naira(await p.textContent('#perfMonthBody .month-row.now > strong')) === wholeOf(0)), `${await p.textContent('#perfMonthBody .month-row.now > strong')} / ${wholeOf(0)}`);
+  const listed = () => p.evaluate(()=> [...document.querySelectorAll('#perfMonthBody .month-past')].map(r => r.querySelector('strong').textContent.replace(/[^\d.]/g, '') + '/' + parseInt(r.querySelector('small').textContent)).join());
+  const months = [1, 2, 3].map(wholeOf).filter(Boolean).map(v => v + '/' + v / 100).join();
+  check('...and every past month, with its own total', await until(async()=> await listed() === months, 20000), `${await listed()} / ${months}`);
+  await p.click('#perfMonth .perf-section-toggle');
+  check('...and it closes with a tap', !(await p.isVisible('#perfMonthBody')));
   const allTime = () => p.evaluate(()=> document.querySelector('#periodTabs button[data-val="all"]').click());
   // What the phone has, from its own full backup: entry id -> { amount, deleted }.
   const has = async ()=>{
