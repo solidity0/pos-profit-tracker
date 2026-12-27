@@ -791,10 +791,28 @@
   .capital-now .so-far{ margin-top: 2px; font-weight: 500; color: var(--muted); }
   .capital-now small{ display: block; font-size: 11px; line-height: 1.5; color: var(--muted); }
   .closed-note{ margin: 0; padding: 18px 10px; font-size: 13px; line-height: 1.55; text-align: center; text-wrap: balance; color: var(--muted-strong); }
-  .closed-note + #takeForm[hidden] ~ #takeList:not(:empty){ padding-bottom: 6px; border-top: 1px solid var(--line-soft); }
   #takeLeaves:empty{ display: none; }
   /* These boxes have a frame of their own, which lights up; no band behind the row as well. */
   :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field:focus-within{ background: none; }
+  /* The Capital page's own colours: a richer green for what the shop is worth, and a faded red for
+     what has been taken out of it. Its two big figures glow softly, as if breathing. */
+  #setCatCapital, .settings-capital{ --profit: #00DB70; --glow: 14px; --glow-how: 65%; }
+  [data-theme="day"] #setCatCapital, [data-theme="day"] .settings-capital{ --profit: #00854A; --glow: 9px; --glow-how: 38%; }
+  #takeList{ --taken: #D58A84; }
+  [data-theme="day"] #takeList{ --taken: #B4615B; }
+  #takeList strong{ color: var(--taken); }
+  .settings #takeList:not(:empty){ margin-top: 0; }
+  .settings #capitalAmount:not(:placeholder-shown){ font: 700 22px 'Space Grotesk', sans-serif; color: var(--profit); }
+  .capital-now:not(.below) strong, .settings #capitalAmount:not(:placeholder-shown):not(:focus){ animation: capital-alive 2.8s ease-in-out infinite; }
+  @keyframes capital-alive{
+    0%, 100%{ text-shadow: 0 0 0 transparent; }
+    50%{ text-shadow: 0 0 var(--glow) color-mix(in srgb, var(--profit) var(--glow-how), transparent); }
+  }
+  @media (prefers-reduced-motion: reduce){ .capital-now strong, .settings #capitalAmount{ animation: none !important; } }
+  .take-undo{ display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 0; font-size: 12.5px; color: var(--muted-strong); }
+  .take-undo[hidden]{ display: none; }
+  .take-undo button{ min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
+  .take-undo button.armed{ border-color: var(--loss); color: var(--loss); }
   /* Profit is green everywhere, so taking it out is too. */
   .settings #takeHeading, .settings #takeAmount:not(:placeholder-shown){ color: var(--profit); }
   .settings .settings-box > #takeForm > .field:first-child{ border-top-color: transparent; }

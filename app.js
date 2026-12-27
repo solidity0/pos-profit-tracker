@@ -4775,20 +4775,21 @@
     note.className = 'hint centered' + (wrong ? ' warn' : '');
     note.textContent = wrong || (want && open ? `Leaves ${fmt(Math.max(0, money2(above - want)))} in profit.` : '');
     $('#takeBtn').disabled = !!wrong;
-    // What was put in or taken out, newest first, each with its own Remove.
+    // What was put in or taken out, newest first. Taking out is a history: nothing in it is removed.
     const showList = (sel, all, title, name, sign, remove) =>{
       const list = (all || []).slice().sort((a, b)=> b.atMs - a.atMs), root = $(sel);
       const sum = money2(list.filter(t => t.atMs >= weekStart.getTime()).reduce((a, t)=> a + t.amount, 0));
-      const html = !list.length ? '' : `<div class="count-line"><span>${title}</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, 20).map(t =>
-        `<div class="took-item"><span>${escapeHtml(t.note || name)}<small>${stampText(t.atMs)}</small></span><strong>${sign}${fmt(t.amount)}</strong><button type="button" data-id="${escapeHtml(t.id)}">Remove</button></div>`).join('');
+      const html = !list.length ? '' : `<div class="count-line"><span>${title}</span><strong>${fmt(sum)}</strong></div>` + list.slice(0, root.dataset.all ? list.length : 20).map(t =>
+        `<div class="took-item"><span>${escapeHtml(t.note || name)}<small>${stampText(t.atMs)}</small></span><strong>${sign}${fmt(t.amount)}</strong>${remove ? `<button type="button" data-id="${escapeHtml(t.id)}">Remove</button>` : ''}</div>`).join('') + (list.length > 20 && !root.dataset.all ? `<button class="log-more" type="button">Show all ${list.length}</button>` : '');
       if(root._html === html) return;
       root._html = html; root.innerHTML = html;
-      root.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=> armTapTwice(b, 'Remove', 'Tap again', ()=>{ remove(b.dataset.id); saveSettings(); renderCapital(); renderCount(); })));
+      const more = root.querySelector('.log-more');
+      if(more) more.addEventListener('click', ()=>{ root.dataset.all = '1'; renderCapital(); });
+      root.querySelectorAll('.took-item button').forEach(b => b.addEventListener('click', ()=> armTapTwice(b, 'Remove', 'Tap again', ()=>{ remove(b.dataset.id); saveSettings(); renderCapital(); renderCount(); })));
     };
-    showList('#takeList', settings.takeOuts, 'Taken out this week', 'Money taken out', '−', id =>{
-      settings.takeOuts = (settings.takeOuts || []).filter(t => t.id !== id);
-      cashStatus('#takeStatus', 'Removed ✓', 'deepgreen');
-    });
+    showList('#takeList', settings.takeOuts, 'This week', 'Money taken out', '−');
+    $('#takeList').closest('.settings-section').hidden = !(settings.takeOuts || []).length;
+    renderTakeUndo();
     // Adding it raised the capital, so removing it lowers the capital again.
     showList('#addList', settings.addIns, 'Added this week', 'Money added', '+', id =>{
       const gone = (settings.addIns || []).find(t => t.id === id);
@@ -4797,6 +4798,26 @@
       settings.capital = Math.max(0, money2(settings.capital - gone.amount)); capitalDraft = false;
       cashStatus('#capitalStatus', `Removed ✓ Your capital is now ${fmt(settings.capital)}.`, 'deepgreen');
     });
+  }
+  // A slip (₦80,000 for ₦8,000) can be undone for a few minutes, by the form it was made in.
+  // (An id starts with when it was entered, which the date chosen for it needn't match.)
+  const UNDO_MS = 10 * 60000, enteredAt = t => parseInt(String(t.id).slice(0, -4), 36) || 0;
+  let undoTimer = null;
+  function renderTakeUndo(){
+    const box = $('#takeUndo'), last = (settings.takeOuts || []).slice().sort((a, b)=> enteredAt(b) - enteredAt(a))[0], left = last ? enteredAt(last) + UNDO_MS - Date.now() : 0;
+    clearTimeout(undoTimer);
+    box.hidden = !(left > 0 && left <= UNDO_MS);
+    if(box.hidden){ box.dataset.id = ''; return; }
+    undoTimer = setTimeout(renderTakeUndo, left + 50);
+    if(box.dataset.id === last.id) return;
+    box.dataset.id = last.id;
+    box.innerHTML = `<span>Entered ${fmt(last.amount)} by mistake?</span><button type="button">Undo</button>`;
+    const b = box.querySelector('button');
+    b.addEventListener('click', ()=> armTapTwice(b, 'Undo', 'Tap again', ()=>{
+      settings.takeOuts = (settings.takeOuts || []).filter(t => t.id !== last.id);
+      saveSettings(); renderCapital(); renderCount();
+      cashStatus('#takeStatus', `Undone ✓ ${fmt(last.amount)} is back in profit.`, 'deepgreen');
+    }));
   }
   [['#capitalAmount', ()=>{ capitalDraft = true; cashStatus('#capitalStatus', ''); }], ['#takeAmount', null], ['#takeWhen', ()=>{ takeWhenSet = true; }], ['#addWhen', ()=>{ addWhenSet = true; }], ['#addMoneyOn', null]].forEach(([sel, was]) =>{
     if(/Amount$/.test(sel)) attachCommaFormatting($(sel));
