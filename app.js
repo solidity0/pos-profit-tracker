@@ -1490,7 +1490,7 @@
   // still works; which cards were open on the main screen, and how far down, are noted on leaving.
   let returning = false, refreshedFrom = null;
   const addStep = step =>{ if(!returning) try{ history.pushState(step, ''); }catch(e){} };
-  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'summary', 'pending', 'count'];
+  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending', 'summary'];
   const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
   window.addEventListener('pagehide', ()=>{

@@ -95,6 +95,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
+  const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard', 'perfCard', 'calcCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
+  check('on a phone the cards run: log, reports, pending, performance, calculator', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,perfCard,calcCard', await order());
+  await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
+  check('on a computer, Daily Reports and Pending share the second row', (await order()) === 'entryCard,txLogCard,perfCard,calcCard,countCard,pendingCard', await order());
+  await op.setViewportSize(phone); await wait(300);
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
   check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)'), (await labels()).join());
   // A misspelt Moniepoint still sits beside the first one.
