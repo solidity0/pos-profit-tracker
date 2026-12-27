@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=49350b07" />
+<link rel="stylesheet" href="app.css?v=a39bb990" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -646,6 +646,8 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <button class="pdfbtn main-btn" id="takeBtn" type="button">Take out</button>
         </div>
         <div class="status" id="takeStatus" role="status"></div>
+        <div class="take-undo" id="takeUndo" hidden></div>
+        <h3>Take out history</h3>
         <div id="takeList"></div>
        </div>
       </section>
@@ -910,6 +912,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=77b86b1b"></script>
+<script src="app.js?v=30bdaa40"></script>
 </body>
 </html>
