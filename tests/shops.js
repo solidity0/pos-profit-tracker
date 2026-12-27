@@ -165,6 +165,12 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...whether the owner is online', await staffAsk('is the owner online', /(is|is not) online now/), await sp.innerText('#askLog'));
   check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
+  check('staff can ask for a story, which ends with a question', await staffAsk('tell me a story', /\?$/) && (await sp.locator('.ask-tale span').count()) === 3 && (await sp.locator('.ask-next.pick button').count()) === 3, await sp.innerText('#askLog'));
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story.png') });
+  check('...fits the screen', await sp.evaluate(()=> [...document.querySelectorAll('.ask-tale span, .ask-next.pick button')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth)));
+  await sp.locator('.ask-next.pick button').first().click();
+  check('...and tapping an answer teaches the lesson', await until(async()=> /^(That's right\. Well done!|Good try\.)[\s\S]*Try it today:[\s\S]*finished 1 of 20 stories/.test(await sp.locator('.ask-it').last().innerText())), await sp.innerText('#askLog'));
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story-answer.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
   // 7 minutes after the last question, the conversation is gone.
   const later = mins => sp.evaluate(m =>{ window.realNow = window.realNow || Date.now; Date.now = m ? ()=> window.realNow() + m * 60000 : window.realNow; document.dispatchEvent(new Event('visibilitychange')); }, mins);
