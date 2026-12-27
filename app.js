@@ -8128,7 +8128,7 @@
       }
       case 'paid': {
         const got = allPending(true).filter(p => !p.deleted).flatMap(p => (p.payments || []).filter(y => y.atMs >= +when.from && y.atMs < +when.to).map(y => ({ p, y, old: oldPaid(p, y) }))).sort((a, b)=> b.y.atMs - a.y.atMs), real = money2(got.reduce((a, g)=> a + g.y.amount - g.old, 0));
-        return got.length ? say(`${fmt(real)} was paid back ${when.label}.`, upTo(got.map(g => g.old >= g.y.amount ? `${g.p.name}: ${fmt(g.y.amount)}, an old payment only written down` : `${g.p.name}: ${fmt(money2(g.y.amount - g.old))}, recorded by ${nameFor(g.y.by)}`)), ['Who owes me?']) : say(`Nobody paid back ${when.label}.`, [], ['Who owes me?']);
+        return got.length ? say(real ? `${fmt(real)} was paid back ${when.label}.` : `Nothing new was paid back ${when.label}.`, upTo(got.map(g => g.old >= g.y.amount ? `${g.p.name}: ${fmt(g.y.amount)}, an old payment only written down` : `${g.p.name}: ${fmt(money2(g.y.amount - g.old))}, recorded by ${nameFor(g.y.by)}`)), ['Who owes me?']) : say(`Nobody paid back ${when.label}.`, [], ['Who owes me?']);
       }
       case 'took': {
         const l = (settings.takeOuts || []).filter(a => a.atMs >= +when.from && a.atMs < +when.to);
