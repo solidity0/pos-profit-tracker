@@ -232,9 +232,9 @@
     #calcCard.calc-open-inline:not(.calc-full) #calcHistoryWrap{ grid-row: 1; min-height: 0; margin: 0; overflow: hidden; display:flex !important; flex-direction:column; }
     #calcCard.calc-open-inline:not(.calc-full) #calcHistoryWrap[style*="none"]{ display:none !important; }
     #calcCard.calc-open-inline:not(.calc-full) .calc-history-header, #calcCard.calc-open-inline:not(.calc-full) .calc-history-latest{ flex: none; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-history{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+    #calcCard.calc-open-inline:not(.calc-full) .calc-history{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
     #calcCard.calc-open-inline:not(.calc-full) #calcPreview{ grid-row: 2; min-height: 0; margin: 0; align-self: end; }
-    #calcCard.calc-open-inline:not(.calc-full) #calcDisplay{ grid-row: 3; height: 100%; min-height: 0; max-height: none; margin: 0; overflow-y: auto; overscroll-behavior: contain; display:flex; flex-direction:column; padding: 8px 14px; }
+    #calcCard.calc-open-inline:not(.calc-full) #calcDisplay{ grid-row: 3; height: 100%; min-height: 0; max-height: none; margin: 0; overflow-y: auto; display:flex; flex-direction:column; padding: 8px 14px; }
     #calcCard.calc-open-inline:not(.calc-full) .calc-expr{ margin-top: auto; }
     #calcCard.calc-open-inline:not(.calc-full) .calc-grid{ grid-row: 4; height: 100%; min-height:0; grid-auto-rows: 1fr; }
     #calcCard.calc-open-inline:not(.calc-full) .calc-btn{ aspect-ratio:auto; min-height:0; }
@@ -247,8 +247,10 @@
     #settingsCard.settings-open-inline:not(.settings-full) #settingsContent{ flex:1; min-height:0; max-height:none; }
     #settingsCard.settings-open-inline:not(.settings-full) .settings-expand{ display:flex; }
     /* Withdrawal form height (measured by the page); longer forms scroll inside. */
-    #entryBody{ max-height: var(--entry-body-h, none); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
+    #entryBody{ max-height: var(--entry-body-h, none); overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
     #entryBody::-webkit-scrollbar{ display:none; width:0; height:0; }
+    /* Once a card has no more to scroll (or nothing at all), the wheel moves the page. */
+    .scroll-panel{ overscroll-behavior: auto; }
     #entryBody.is-combo{ max-height: calc(var(--entry-body-h, 100000px) * 1.07); } /* Withdraw+Transfer: 7% taller */
     .dashboard-row > .stack-col{
       display: flex;
@@ -280,7 +282,7 @@
     #safetyCard:has(#safetyContent[style*="block"]){ min-height: 0; display: flex; flex-direction: column; }
     #perfCard:has(#summaryContent[style*="block"]) > .log-toggle,
     #safetyCard:has(#safetyContent[style*="block"]) > .log-toggle{ flex: none; }
-    #summaryContent[style*="block"], #safetyContent[style*="block"]{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+    #summaryContent[style*="block"], #safetyContent[style*="block"]{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; scrollbar-width: none; }
     #summaryContent[style*="block"]::-webkit-scrollbar, #safetyContent[style*="block"]::-webkit-scrollbar{ display: none; }
   }
 

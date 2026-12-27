@@ -98,6 +98,14 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard', 'perfCard', 'calcCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
   check('on a phone the cards run: log, reports, pending, calculator, performance', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,calcCard,perfCard', await order());
   await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
+  // On a computer the wheel moves the page, even with the mouse over a card that has nothing more to scroll.
+  for(const box of ['#entryBody', '#summaryContent']){
+    if(!(await op.isVisible(box))) await op.click('#summaryToggle');
+    await op.evaluate(q =>{ scrollTo(0, 0); const e = document.querySelector(q); e.scrollTop = e.scrollHeight; }, box); await wait(300);
+    const r = await op.locator(box).boundingBox(); await op.mouse.move(r.x + r.width / 2, Math.min(r.y + r.height / 2, 800)); await op.mouse.wheel(0, 200);
+    check(`the wheel over ${box} moves the page`, await until(()=> op.evaluate(()=> scrollY > 0), 3000), String(await op.evaluate(()=> [scrollY, document.documentElement.scrollHeight, innerHeight])));
+  }
+  await op.evaluate(()=> scrollTo(0, 0));
   check('on a computer, Daily Reports and Pending share the second row', (await order()) === 'entryCard,txLogCard,perfCard,calcCard,countCard,pendingCard', await order());
   await op.setViewportSize(phone); await wait(300);
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
