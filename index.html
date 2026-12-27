@@ -317,6 +317,134 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 
 
+  <!-- The day's reports, and the money customers owe that they include. (On a computer these two
+       are the second row: see .cash-card in app.css.) -->
+  <div class="card cash-card" id="countCard">
+    <button class="log-toggle" id="countToggle" type="button">
+      <span class="log-caret" id="countCaret" data-heading-caret>▶︎</span>
+      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></svg>
+      <span>Daily Reports</span>
+    </button>
+    <div class="txcount log-count" id="countSub"></div>
+    <div id="countContent" style="display:none;">
+      <div class="field"><label>Day</label><input type="date" id="countDay" /></div>
+      <div class="provider-filter count-tabs" id="countPart">
+        <button type="button" data-val="opening" class="active">Morning</button>
+        <button type="button" data-val="afternoon">Afternoon</button>
+        <button type="button" data-val="evening">Evening</button>
+        <button type="button" data-val="closing">Night</button>
+      </div>
+      <div id="countHandover"></div>
+      <div class="hint" id="countHint"></div>
+      <div id="countForm">
+        <div id="countFields"></div>
+        <div class="count-line owed"><span>Pending</span><strong id="countPending">₦0</strong></div>
+        <div class="count-line total"><span>Total</span><strong id="countTotal">₦0</strong></div>
+        <button class="addbtn" id="countSaveBtn" type="button">Save Morning</button>
+        <div class="hint count-shared">Everyone on your team sees it once it's saved.</div>
+      </div>
+      <div class="status" id="countStatus" role="status"></div>
+      <div id="countResult"></div>
+      <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past reports</summary><div id="countHistory"></div></details>
+      <details class="cash-more owner-only" id="shortWrap" style="display:none;"><summary>Shortages by staff</summary><div id="shortList"></div></details>
+    </div>
+  </div>
+
+  <div class="card" id="safetyCard">
+    <div class="calc-topbar tips-topbar">
+      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Close tips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <span class="calc-topbar-title">Educational &amp; Safety Tips</span>
+      <span></span>
+    </div>
+    <button class="log-toggle menu-row" id="safetyToggle">
+          <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8.5v4M12 15.5h.01"/></svg>
+          <span class="settings-row-title">Educational &amp; Safety Tips</span><span class="settings-row-value" id="menuValTips"></span>
+          <span class="menu-caret" id="safetyCaret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+        </button>
+    <div id="safetyContent" class="scroll-panel" style="display:none; margin-top:14px;">
+      <ul id="safetyTipsList" style="margin:0; padding-left:18px; color:var(--muted); font-size:12.5px; line-height:1.9;"></ul>
+      <div class="fee-table-wrap" style="margin-top:14px;">
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);font-weight:700;margin-bottom:2px;">Your service fee table (quick reference)</div>
+        <div class="fee-table" id="serviceFeeReference" style="display:block;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card cash-card" id="pendingCard">
+    <button class="log-toggle" id="pendingToggle" type="button">
+      <span class="log-caret" id="pendingCaret" data-heading-caret>▶︎</span>
+      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      <span>Pending</span>
+    </button>
+    <div class="txcount log-count" id="pendingTotal">₦0 owed</div>
+    <div id="pendingContent" style="display:none;">
+      <button class="pending-new" id="pendingNewBtn" type="button" aria-expanded="false" aria-controls="pendingForm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add a customer who owes</span></button>
+      <div id="pendingForm" hidden>
+      <div class="hint">Customers who collected cash and will pay back later. Everyone on your team sees this list.</div>
+      <div class="row2">
+        <div class="field"><label for="pendingName">Customer name</label><input type="text" id="pendingName" maxlength="40" autocomplete="off" placeholder="e.g. Ada" /></div>
+        <div class="field"><label for="pendingPhone">Phone number</label><input type="text" id="pendingPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div>
+      </div>
+      <div class="field"><label for="pendingAmount">Amount owed (₦)</label><input type="text" id="pendingAmount" inputmode="decimal" autocomplete="off" placeholder="e.g. 30,000" /></div>
+      <div class="row2 cash-dates">
+        <div class="field"><label>Date given</label><input type="date" id="pendingGiven" /></div>
+        <div class="field"><label>Pay back by (optional)</label><input type="date" id="pendingDue" required aria-required="false" /></div>
+      </div>
+      <button class="addbtn" id="pendingAddBtn" type="button">Add Pending</button>
+      </div>
+      <div class="status" id="pendingStatus" role="status"></div>
+      <div id="pendingList"></div>
+      <details class="cash-more" id="pendingPaidWrap" style="display:none;"><summary>Paid back in the last 30 days</summary><div id="pendingPaid"></div></details>
+    </div>
+  </div>
+
+  <div class="card" id="calcCard">
+    <button class="calc-expand" id="calcExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button class="log-toggle" id="calcToggle">
+      <span class="log-caret" id="calcCaret" data-heading-caret>▶︎</span>
+      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01"/></svg>
+      <span>Calculator</span>
+    </button>
+    <div class="calc-topbar">
+      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Close calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <span class="calc-topbar-title">Calculator</span>
+      <span></span>
+    </div>
+    <div id="calcBody" style="display:none; margin-top:14px;">
+      <div class="calc-history-wrap" id="calcHistoryWrap" style="display:none;">
+        <div class="calc-history-header">
+          <button class="calc-history-toggle" id="calcHistoryToggle" type="button"><span class="log-caret" id="calcHistoryCaret">▶</span><span>History</span><span id="calcHistoryCount"></span></button>
+          <button class="calc-history-clear" id="calcHistoryClear" type="button" style="display:none;">Clear</button>
+        </div>
+        <div class="calc-history-latest" id="calcHistoryLatest"></div>
+        <div class="calc-history" id="calcHistoryList" style="display:none;"></div>
+      </div>
+      <div class="calc-preview" id="calcPreview">&nbsp;</div>
+      <div class="calc-display" id="calcDisplay">0</div>
+      <div class="calc-grid">
+        <button class="calc-btn calc-op" data-calc="clear">AC</button>
+        <button class="calc-btn calc-op" data-calc="%">%</button>
+        <button class="calc-btn" data-calc=".">.</button>
+        <button class="calc-btn calc-op" data-calc="/">÷</button>
+        <button class="calc-btn" data-calc="7">7</button>
+        <button class="calc-btn" data-calc="8">8</button>
+        <button class="calc-btn" data-calc="9">9</button>
+        <button class="calc-btn calc-op" data-calc="*">×</button>
+        <button class="calc-btn" data-calc="4">4</button>
+        <button class="calc-btn" data-calc="5">5</button>
+        <button class="calc-btn" data-calc="6">6</button>
+        <button class="calc-btn calc-op" data-calc="-">−</button>
+        <button class="calc-btn" data-calc="1">1</button>
+        <button class="calc-btn" data-calc="2">2</button>
+        <button class="calc-btn" data-calc="3">3</button>
+        <button class="calc-btn calc-op" data-calc="+">+</button>
+        <button class="calc-btn calc-op" data-calc="backspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:26px; height:26px;"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg></button>
+        <button class="calc-btn" data-calc="0">0</button>
+        <button class="calc-btn calc-eq calc-wide" data-calc="=">=</button>
+      </div>
+    </div>
+  </div>
+
   <div class="stack-col">
   <div class="card" id="perfCard">
     <button class="log-toggle" id="summaryToggle">
@@ -407,134 +535,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     </div>
   </div>
   </div>
-
-  <!-- Money customers owe, and the end-of-day count that includes it. -->
-  <div class="card cash-card" id="pendingCard">
-    <button class="log-toggle" id="pendingToggle" type="button">
-      <span class="log-caret" id="pendingCaret" data-heading-caret>▶︎</span>
-      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-      <span>Pending</span>
-    </button>
-    <div class="txcount log-count" id="pendingTotal">₦0 owed</div>
-    <div id="pendingContent" style="display:none;">
-      <button class="pending-new" id="pendingNewBtn" type="button" aria-expanded="false" aria-controls="pendingForm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add a customer who owes</span></button>
-      <div id="pendingForm" hidden>
-      <div class="hint">Customers who collected cash and will pay back later. Everyone on your team sees this list.</div>
-      <div class="row2">
-        <div class="field"><label for="pendingName">Customer name</label><input type="text" id="pendingName" maxlength="40" autocomplete="off" placeholder="e.g. Ada" /></div>
-        <div class="field"><label for="pendingPhone">Phone number</label><input type="text" id="pendingPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div>
-      </div>
-      <div class="field"><label for="pendingAmount">Amount owed (₦)</label><input type="text" id="pendingAmount" inputmode="decimal" autocomplete="off" placeholder="e.g. 30,000" /></div>
-      <div class="row2 cash-dates">
-        <div class="field"><label>Date given</label><input type="date" id="pendingGiven" /></div>
-        <div class="field"><label>Pay back by (optional)</label><input type="date" id="pendingDue" required aria-required="false" /></div>
-      </div>
-      <button class="addbtn" id="pendingAddBtn" type="button">Add Pending</button>
-      </div>
-      <div class="status" id="pendingStatus" role="status"></div>
-      <div id="pendingList"></div>
-      <details class="cash-more" id="pendingPaidWrap" style="display:none;"><summary>Paid back in the last 30 days</summary><div id="pendingPaid"></div></details>
-    </div>
-  </div>
-
-  <div class="card cash-card" id="countCard">
-    <button class="log-toggle" id="countToggle" type="button">
-      <span class="log-caret" id="countCaret" data-heading-caret>▶︎</span>
-      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></svg>
-      <span>Daily Reports</span>
-    </button>
-    <div class="txcount log-count" id="countSub"></div>
-    <div id="countContent" style="display:none;">
-      <div class="field"><label>Day</label><input type="date" id="countDay" /></div>
-      <div class="provider-filter count-tabs" id="countPart">
-        <button type="button" data-val="opening" class="active">Morning</button>
-        <button type="button" data-val="afternoon">Afternoon</button>
-        <button type="button" data-val="evening">Evening</button>
-        <button type="button" data-val="closing">Night</button>
-      </div>
-      <div id="countHandover"></div>
-      <div class="hint" id="countHint"></div>
-      <div id="countForm">
-        <div id="countFields"></div>
-        <div class="count-line owed"><span>Pending</span><strong id="countPending">₦0</strong></div>
-        <div class="count-line total"><span>Total</span><strong id="countTotal">₦0</strong></div>
-        <button class="addbtn" id="countSaveBtn" type="button">Save Morning</button>
-        <div class="hint count-shared">Everyone on your team sees it once it's saved.</div>
-      </div>
-      <div class="status" id="countStatus" role="status"></div>
-      <div id="countResult"></div>
-      <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past reports</summary><div id="countHistory"></div></details>
-      <details class="cash-more owner-only" id="shortWrap" style="display:none;"><summary>Shortages by staff</summary><div id="shortList"></div></details>
-    </div>
-  </div>
-
-  <div class="card" id="safetyCard">
-    <div class="calc-topbar tips-topbar">
-      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Close tips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-      <span class="calc-topbar-title">Educational &amp; Safety Tips</span>
-      <span></span>
-    </div>
-    <button class="log-toggle menu-row" id="safetyToggle">
-          <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8.5v4M12 15.5h.01"/></svg>
-          <span class="settings-row-title">Educational &amp; Safety Tips</span><span class="settings-row-value" id="menuValTips"></span>
-          <span class="menu-caret" id="safetyCaret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
-        </button>
-    <div id="safetyContent" class="scroll-panel" style="display:none; margin-top:14px;">
-      <ul id="safetyTipsList" style="margin:0; padding-left:18px; color:var(--muted); font-size:12.5px; line-height:1.9;"></ul>
-      <div class="fee-table-wrap" style="margin-top:14px;">
-        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);font-weight:700;margin-bottom:2px;">Your service fee table (quick reference)</div>
-        <div class="fee-table" id="serviceFeeReference" style="display:block;"></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card" id="calcCard">
-    <button class="calc-expand" id="calcExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-    <button class="log-toggle" id="calcToggle">
-      <span class="log-caret" id="calcCaret" data-heading-caret>▶︎</span>
-      <svg class="calc-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01"/></svg>
-      <span>Calculator</span>
-    </button>
-    <div class="calc-topbar">
-      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Close calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-      <span class="calc-topbar-title">Calculator</span>
-      <span></span>
-    </div>
-    <div id="calcBody" style="display:none; margin-top:14px;">
-      <div class="calc-history-wrap" id="calcHistoryWrap" style="display:none;">
-        <div class="calc-history-header">
-          <button class="calc-history-toggle" id="calcHistoryToggle" type="button"><span class="log-caret" id="calcHistoryCaret">▶</span><span>History</span><span id="calcHistoryCount"></span></button>
-          <button class="calc-history-clear" id="calcHistoryClear" type="button" style="display:none;">Clear</button>
-        </div>
-        <div class="calc-history-latest" id="calcHistoryLatest"></div>
-        <div class="calc-history" id="calcHistoryList" style="display:none;"></div>
-      </div>
-      <div class="calc-preview" id="calcPreview">&nbsp;</div>
-      <div class="calc-display" id="calcDisplay">0</div>
-      <div class="calc-grid">
-        <button class="calc-btn calc-op" data-calc="clear">AC</button>
-        <button class="calc-btn calc-op" data-calc="%">%</button>
-        <button class="calc-btn" data-calc=".">.</button>
-        <button class="calc-btn calc-op" data-calc="/">÷</button>
-        <button class="calc-btn" data-calc="7">7</button>
-        <button class="calc-btn" data-calc="8">8</button>
-        <button class="calc-btn" data-calc="9">9</button>
-        <button class="calc-btn calc-op" data-calc="*">×</button>
-        <button class="calc-btn" data-calc="4">4</button>
-        <button class="calc-btn" data-calc="5">5</button>
-        <button class="calc-btn" data-calc="6">6</button>
-        <button class="calc-btn calc-op" data-calc="-">−</button>
-        <button class="calc-btn" data-calc="1">1</button>
-        <button class="calc-btn" data-calc="2">2</button>
-        <button class="calc-btn" data-calc="3">3</button>
-        <button class="calc-btn calc-op" data-calc="+">+</button>
-        <button class="calc-btn calc-op" data-calc="backspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:26px; height:26px;"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg></button>
-        <button class="calc-btn" data-calc="0">0</button>
-        <button class="calc-btn calc-eq calc-wide" data-calc="=">=</button>
-      </div>
-    </div>
-  </div>
-
 
   <div class="card owner-only" id="settingsCard">
     <div class="calc-topbar settings-topbar">
@@ -925,6 +925,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=70bf1ee3"></script>
+<script src="app.js?v=8886b5da"></script>
 </body>
 </html>

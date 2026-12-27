@@ -95,6 +95,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
+  const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard', 'perfCard', 'calcCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
+  check('on a phone the cards run: log, reports, pending, calculator, performance', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,calcCard,perfCard', await order());
+  await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
+  check('on a computer, Daily Reports and Pending share the second row', (await order()) === 'entryCard,txLogCard,perfCard,calcCard,countCard,pendingCard', await order());
+  await op.setViewportSize(phone); await wait(300);
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
   check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)'), (await labels()).join());
   // A misspelt Moniepoint still sits beside the first one.
@@ -246,10 +251,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('staff can change a saved report too', !!(await sp.$('#countEditBtn')));
   check('...and are told until when', /Can be edited until \d{1,2}:\d{2} [ap]m/.test(await text(sp, '#countResult')), await text(sp, '#countResult'));
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
-  const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
+  const boxes = await sp.evaluate(()=> ['countCard', 'pendingCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
 
-  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('pendingCard').left - r('entryCard').left, right: r('countCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
+  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('countCard').left - r('entryCard').left, right: r('pendingCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
   check('...and together fill the whole row, half each', Object.values(row).every(n => Math.abs(n) <= 2), JSON.stringify(row));
 
   // ---------- the owner corrects it ----------
@@ -737,8 +742,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#activityToggle'); await wait(300); await refresh(); check('a refresh in Activity stays there', (await at()) === '/Activity/menu', await at());
   await op.goBack(); await wait(400); await op.goBack(); await wait(400); check('...and Back leads out to the main screen', (await at()) === '//', await at());
   await op.evaluate(()=>{ const c = document.getElementById('countContent'); if(c.style.display !== 'block') document.getElementById('countToggle').click(); document.getElementById('countCard').scrollIntoView(); }); await wait(400);
+  const cardTop = () => op.evaluate(()=> Math.round(document.getElementById('countCard').getBoundingClientRect().top)), topWas = await cardTop();
   const was = await op.evaluate(()=> Math.round(scrollY)); await refresh();
   check('a refresh with Daily Reports open keeps it open, at the same place', await op.isVisible('#countPart') && await until(()=> op.evaluate(y => Math.abs(scrollY - y) < 60, was)), was + ' / ' + await op.evaluate(()=> scrollY));
+  await wait(1500); check('...and has not moved once everything is loaded', Math.abs(await cardTop() - topWas) <= 2, topWas + ' / ' + await cardTop());
   // ---------- shortages by staff ----------
   const V = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(V) } } : { mapValue: { fields: F(v) } };
   const F = o => Object.fromEntries(Object.entries(o).map(([k, v])=> [k, V(v)]));
