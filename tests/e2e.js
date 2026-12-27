@@ -240,6 +240,7 @@ function sideAware(p){
   if(!(await op.isVisible('#logContent'))) await op.click('#logToggle');
   check('Transaction Log says the same', (await op.textContent('#logFilterSummary .filter-summary-text')) === (await op.textContent('#filterSummaryText')));
   check('...each on a line of its own, the values lined up', await op.evaluate(()=>{ const r = [...document.querySelectorAll('#logFilterSummary strong')].map(e => e.getBoundingClientRect()); return r.length === 3 && new Set(r.map(x => Math.round(x.left))).size === 1 && r[0].bottom <= r[1].top && r[1].bottom <= r[2].top; }));
+  check('...with Change on the Logged by line', await op.evaluate(()=>{ const y = q => { const r = document.querySelector('#logFilterSummary ' + q).getBoundingClientRect(); return r.top + r.height / 2; }; return Math.abs(y('.filter-summary-change') - y('strong:last-child')) < 1; }));
   await op.click('#logFilterSummary');
   check('...and tapping it opens the Filter too', await until(()=> op.isVisible('#periodTabs')));
   await op.click('#periodTabs button[data-val="week"]');

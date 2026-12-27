@@ -369,9 +369,9 @@
   .filter-summary{ display:block; position: relative; width:100%; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--muted-strong); font-family:'Inter',sans-serif; font-size: 12px; font-weight: 600; cursor:pointer; text-align:left; }
   .filter-summary-text{ display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; line-height: 1.4; }
   .filter-summary-text strong{ color: var(--text); overflow-wrap: anywhere; }
-  /* Beside the two short lines, so the dates have the whole width. */
-  .filter-summary-text strong:not(:first-of-type){ padding-right: 68px; }
-  .filter-summary-change{ position: absolute; right: 12px; bottom: 19px; color: var(--theme-soft); font-weight: 700; }
+  /* On the Logged by line, so the dates have the whole width. */
+  .filter-summary-text strong:last-child{ padding-right: 68px; }
+  .filter-summary-change{ position: absolute; right: 12px; bottom: 9px; line-height: 1.4; color: var(--theme-soft); font-weight: 700; }
   #perfTotals .rline:first-of-type{ padding-top: 2px; }
   #perfTotals .netline{ padding-top: 6px; }
   #perfReportsBody{ display:flex; flex-direction:column; gap: 8px; }
