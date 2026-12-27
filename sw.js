@@ -68,6 +68,22 @@ self.addEventListener('activate', (event)=>{
   })());
 });
 
+// The app asks whether there's a newer version (see "Staying up to date" in app.js). It's told only
+// once the whole of it is saved here, so the refresh that follows can't bring back the old one.
+self.addEventListener('message', (event)=>{
+  const port = event.ports[0];
+  if(event.data !== 'newest' || !port) return;
+  event.waitUntil((async ()=>{
+    try{
+      const res = await fetch(HOME, { cache: 'no-cache' });
+      if(!res.ok) throw new Error('not loaded');
+      const files = filesOf(await res.clone().text()).map(f => f.url);
+      await saveHome(await caches.open(CACHE), res);
+      port.postMessage(files);
+    }catch(e){ port.postMessage(null); }
+  })());
+});
+
 // The network's answer if it comes in time, else the saved copy, else whatever the network ends up saying.
 async function inTime(event, fresh, hit){
   const settled = fresh.catch(()=> null);

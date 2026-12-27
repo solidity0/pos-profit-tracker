@@ -3593,6 +3593,52 @@
     window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
   }
 
+  // ---------- Staying up to date ----------
+  // A tab left open keeps the version it started with. On coming back to Ledger, and every 10
+  // minutes while it's open, it asks for the newest one (sw.js saves it first) and refreshes itself
+  // when nobody is in the middle of something. A refresh comes back to the same page.
+  const RUNNING = [...document.querySelectorAll('script[src*="app.js?v="], link[href*="app.css?v="]')].map(e => e.src || e.href);
+  const typedIn = new Set(); // boxes typed in since the page opened
+  let touchedAt = 0, askedAt = 0, asking = false, newerWaiting = null;
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(ev => window.addEventListener(ev, ()=>{ touchedAt = Date.now(); }, { passive: true, capture: true }));
+  document.addEventListener('input', e =>{ touchedAt = Date.now(); typedIn.add(e.target.closest('#countFields') ? 'report' : e.target); }, true);
+  function midway(){
+    const at = document.activeElement, shown = e => !!(e && e.offsetParent);
+    if(Date.now() - touchedAt < 3000 || (at && at.matches('input:not([type=checkbox]), textarea, select'))) return true;
+    if(!shown($('#countFields'))) typedIn.delete('report');
+    for(const e of typedIn) if(e !== 'report' && !(e.isConnected && /^(text|tel|email|password|number|textarea)$/.test(e.type) && e.value)) typedIn.delete(e);
+    // (A box on the main screen counts even when its card is closed; one in Settings or for signing in, only while it's open. Picking a date isn't typing.)
+    if([...typedIn].some(e => e === 'report' || shown(e) || (e.closest('#appWrap') && !e.closest('#sideDrawer')))) return true;
+    if(pendingEditId || pendingPartId || countEditing || moveTicked.size || pendingUploads) return true;
+    return [...document.querySelectorAll('[id$="Status"], button')].some(e => /…$/.test(e.textContent.trim()) && shown(e)); // "Saving…"
+  }
+  function refreshWhenFree(){
+    if(!newerWaiting || document.hidden) return;
+    if(midway()) return void setTimeout(refreshWhenFree, 1500);
+    // Once for each version, so a connection that keeps answering with the old page can't loop.
+    try{
+      if(sessionStorage.getItem(LS_PREFIX + 'updatedTo') === newerWaiting) return;
+      sessionStorage.setItem(LS_PREFIX + 'updatedTo', newerWaiting);
+    }catch(e){ return; }
+    location.reload();
+  }
+  async function askForNewer(){
+    const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+    if(!sw || document.hidden || asking || newerWaiting || Date.now() - askedAt < 15000 || RUNNING.length !== 2) return;
+    asking = true; askedAt = Date.now();
+    const files = await new Promise(done =>{
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = e => done(e.data); setTimeout(done, 60000, null);
+      sw.postMessage('newest', [port2]);
+    });
+    asking = false;
+    if(!files || files.length !== 2 || files.every(f => RUNNING.includes(f))) return;
+    newerWaiting = files.join(' ');
+    refreshWhenFree();
+  }
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; if(newerWaiting) refreshWhenFree(); else askForNewer(); });
+  setInterval(askForNewer, 600000);
+
   const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/13.1.0/';
   // Every business lives under businesses/{owner's UID}: its transactions, settings and
   // staff are subcollections there, and users/{uid} tells a salesperson's login which

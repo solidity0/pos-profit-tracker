@@ -773,7 +773,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'Later On'); await op.fill('#pendingAmount', '250'); await op.click('#pendingAddBtn');
   const laterOn = op.locator('.owed-item:has-text("Later On")'), saveNumber = async n =>{ await laterOn.locator('.owed-edit').click(); await op.fill('#pendingEditPhone', n); await op.click('.owed-edit-save'); };
   check('a customer can be added without a phone number', await until(async()=> (await laterOn.count()) === 1) && !(await op.isVisible('#pendingForm')) && (await laterOn.locator('.owed-remind').count()) === 0, await text(op, '#pendingStatus'));
-  check('...the date given stands out from the rest', await laterOn.locator('.given').evaluate(e => /^Given: \d/.test(e.textContent) && getComputedStyle(e).color !== getComputedStyle(e.parentNode).color));
+  check('...the date given stands out from the rest', await until(()=> laterOn.locator('.given').evaluate(e => /^Given: \d/.test(e.textContent) && getComputedStyle(e).color !== getComputedStyle(e.parentNode).color))); // (the list may be redrawn as the entry reaches the server)
   await saveNumber('08012345678');
   check('...the number is added later with Edit', await until(async()=> /0801 234 5678/.test(await laterOn.textContent()) && (await laterOn.locator('.owed-remind').count()) === 1));
   await saveNumber('');
