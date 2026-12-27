@@ -748,17 +748,19 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
   const wa = async name => { const item = op.locator(`.owed-item:has-text("${name}")`), a = item.locator('.owed-wa'); if(!(await a.count())) await item.locator('.owed-ways').click({ timeout: 2000 }); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
   const late = await wa('Late & Co');
-  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
+  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You were given ₦4,500 on \d{1,2} \w{3,4} \d{4}\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
   check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
   await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'No Phone'); await op.fill('#pendingAmount', '100');
   for(const bad of ['', '0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /Enter the customer's phone number/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
   await op.fill('#pendingPhone', '+234 0805-555 0000'); await op.click('#pendingAddBtn');
   check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
+  const saidNow = (await wa('No Phone')).to.searchParams.get('text');
+  check('one added on the day it was given says the time too', /You were given ₦100 on \d{1,2} \w{3,4} \d{4} at \d{1,2}:\d{2} [ap]m\. You have ₦100 left to pay back\./i.test(saidNow), saidNow);
   await emu.adminWrite(`businesses/${OWNER}/pending/old`, Object.assign(F({ name: 'Old One', amount: 700, givenDay: ymd(-1), paid: 0, loggedBy: OWNER }), { payments: { arrayValue: {} }, settled: { booleanValue: false }, deleted: { booleanValue: false }, dueDay: { nullValue: null }, lastPaidAt: { nullValue: null }, createdAt: { timestampValue: new Date().toISOString() } }));
   const oldOne = sp.locator('.owed-item:has-text("Old One")');
-  check('one added before has no number yet, so there is no Remind', await until(async()=> (await oldOne.count()) === 1) && (await oldOne.locator('.owed-remind').count()) === 0 && !/Add number/.test(await oldOne.textContent()));
+  check('one added before has no number yet, so there is no Remind', await until(async()=> /Old One/.test(await text(op, '#pendingList'))) && (await op.locator('.owed-item:has-text("Old One") .owed-remind').count()) === 0 && !/Add number/.test(await text(op, '#pendingList')));
   await oldOne.locator('.owed-edit').click(); await sp.fill('#pendingEditPhone', '08077778888'); await sp.click('.owed-edit-save');
-  check('...and staff can then remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
+  check('...and once staff add it with Edit, the owner can remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
   check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
   check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
   const lateOne = op.locator('.owed-item:has-text("Late & Co")');
@@ -769,7 +771,16 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('on a computer there is no WhatsApp Business choice', (await op.locator('.owed-wa-now, .owed-wa-ask').count()) === 0);
   await lateOne.locator('.owed-ways').click();
   check('...and closes them when tapped again', await until(async()=> (await op.locator('.owed-reach').count()) === 0));
-  check('staff go straight to WhatsApp', await until(async()=> /^https:\/\/wa\.me\/2348031234567\?/.test(await sp.locator('.owed-item:has-text("Late & Co") .owed-remind').getAttribute('href'))) && (await sp.locator('.owed-call').count()) === 0);
+  // Staff remind the business owner, never the customer.
+  const lateStaff = sp.locator('.owed-item:has-text("Late & Co")'), biz = more => emu.adminWrite(`businesses/${OWNER}`, Object.assign({ name: str('Test Shop'), ownerUid: str(OWNER), ownerName: str('Boss'), approved: { booleanValue: true } }, more));
+  await lateStaff.locator('.owed-ways').click();
+  check('with no number for the owner, staff are told so', /owner hasn't added a phone number/.test(await lateStaff.textContent()) && (await sp.locator('.owed-item a').count()) === 0);
+  await biz({ ownerPhone: str('08099990000') });
+  check("staff's Remind goes to the business owner", await until(async()=> /^https:\/\/wa\.me\/2348099990000\?/.test(await lateStaff.locator('a.owed-remind').getAttribute('href', { timeout: 1000 }))) && (await lateStaff.locator('.owed-remind').textContent()) === 'Remind owner', await lateStaff.textContent());
+  const told = new URL(await lateStaff.locator('a.owed-remind').getAttribute('href')).searchParams.get('text');
+  check('...saying who owes, how much and when it was due', /^Hello Boss, this is a reminder that Late & Co \(0803 123 4567\) was given ₦4,500 on \d{1,2} \w{3,4} \d{4} by Test Shop, and has ₦4,500 left to pay back\. It was due on .+\.$/.test(told), told);
+  const to = await sp.$$eval('.owed-item a', a => a.map(x => x.href));
+  check('...and nothing on a staff phone writes to or calls a customer', to.length > 1 && to.every(h => h.startsWith('https://wa.me/2348099990000?')), String(to.length));
   // A phone with WhatsApp Business: chosen once, then remembered.
   for(const [phone, ua, right] of [
     ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', h => h.startsWith('whatsapp-smb://send?phone=2348031234567&text=Hello%20Late%20%26%20Co%2C')],
@@ -796,7 +807,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('staff are asked too, with no Call button', (await mine.locator('.owed-reach a').allTextContents()).join() === 'WhatsApp,WhatsApp Business');
     await sp.evaluate(()=> document.addEventListener('click', e =>{ if(e.target.closest('.owed-wa')) e.preventDefault(); }));
     await mine.locator('.owed-wa').nth(1).click();
-    check('...after which Remind goes straight there', await until(async()=> /^whatsapp-smb:/.test(await mine.locator('a.owed-remind').getAttribute('href'))));
+    check('...after which Remind goes straight there', await until(async()=> /^whatsapp-smb:\/\/send\?phone=2348099990000&/.test(await mine.locator('a.owed-remind').getAttribute('href'))));
     await cdp.detach();
     await sp.evaluate(()=> localStorage.removeItem('ledger_whichWhatsApp'));
   }
