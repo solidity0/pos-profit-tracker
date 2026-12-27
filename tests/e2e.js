@@ -72,7 +72,9 @@ function sideAware(p){
   p.click = async (sel, opts) => {
     if(typeof sel === 'string' && sel !== '#sideMenuBtn' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
-      const inSide = await p.locator(sel).first().evaluate(el => !!el.closest('#sideDrawer'), null, { timeout: 3000 }).catch(()=> false);
+      // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
+      let inSide = null;
+      for(let i = 0; i < 5 && inSide === null; i++) inSide = await p.locator(sel).first().evaluate(el => el.isConnected ? !!el.closest('#sideDrawer') : null, null, { timeout: 3000 }).catch(()=> false);
       const st = await p.evaluate(()=> {
         const d = document.getElementById('sideDrawer');
         return { open: !!(d && d.classList.contains('open')), menu: document.body.classList.contains('has-side-menu'),
