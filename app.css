@@ -793,6 +793,10 @@
   .closed-note{ margin: 0; padding: 18px 10px; font-size: 13px; line-height: 1.55; text-align: center; text-wrap: balance; color: var(--muted-strong); }
   .closed-note + #takeForm[hidden] ~ #takeList:not(:empty){ padding-bottom: 6px; border-top: 1px solid var(--line-soft); }
   #takeLeaves:empty{ display: none; }
+  /* These boxes have a frame of their own, which lights up; no band behind the row as well. */
+  :is(#setCatBusiness, #setCatTeam, #setCatCapital, #setCatLoan, #setCatMoves) .settings-box .field:focus-within{ background: none; }
+  /* Profit is green everywhere, so taking it out is too. */
+  .settings #takeHeading, .settings #takeAmount:not(:placeholder-shown){ color: var(--profit); }
   .settings .settings-box > #takeForm > .field:first-child{ border-top-color: transparent; }
   #takeLeaves{ font-weight: 600; color: var(--profit); }
   #takeLeaves.warn{ color: var(--loss); }
