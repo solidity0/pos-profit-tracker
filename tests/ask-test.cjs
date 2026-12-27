@@ -36,7 +36,7 @@ const app = new Function('Date', 'dayKey', 'toDateInputValue', 'fmt', 'signedFmt
 const ownerId = () => 'me';
 ${code}
 ${src.slice(from, to)}
-return (q, was) =>{ const r = askRead(q, was); return { r, a: askAnswer(r) }; };`)(Clock, dayKey, dayKey, fmt, n => (n < 0 ? '−' : '') + fmt(Math.abs(n)), d => dayFmt.format(new Date(d + 'T00:00:00')), ms => dayFmt.format(new Date(ms)) + ' · ' + timeFmt.format(new Date(ms)), timeFmt, p => p === 'Opay' ? 'OPay' : p, ['Moniepoint', 'Opay', 'Kolomoni'], transactions, pending, counts, { joy: 'Joy', ken: 'Ken Manager', me: 'Boss' });
+return (q, was, staff) =>{ role = staff ? 'staff' : 'owner'; currentUser = { uid: staff || 'me' }; const r = askRead(q, was); return { r, a: askAnswer(r) }; };`)(Clock, dayKey, dayKey, fmt, n => (n < 0 ? '−' : '') + fmt(Math.abs(n)), d => dayFmt.format(new Date(d + 'T00:00:00')), ms => dayFmt.format(new Date(ms)) + ' · ' + timeFmt.format(new Date(ms)), timeFmt, p => p === 'Opay' ? 'OPay' : p, ['Moniepoint', 'Opay', 'Kolomoni'], transactions, pending, counts, { joy: 'Joy', ken: 'Ken Manager', me: 'Boss' });
 const before = JSON.stringify([transactions, pending, counts]);
 // Today: 150 + 178.5 + 150 - 16.5 = 462.
 const ASK = [
@@ -54,6 +54,26 @@ const ASK = [
   ['what happened today', /^Here is today so far:/], ['what happened yesterday', /^Here is 26 Dec 2026:/], ['hello', /^Ask me about your shop/], ['delete all transactions', /^I can only answer questions/], ['how much will we make tomorrow', /^I can't see the future/], ['what is the capital of france', /./], ['tell me a joke', /^I didn't understand that one, so I won't guess/], ['asdf', /^I didn't understand/], ['', /^I didn't understand/],
 ];
 for(const [q, want] of ASK){ let got; try{ got = app(q).a.text; }catch(e){ got = 'CRASH ' + e.stack.slice(0, 300); } check(`“${q}”`, want.test(got), got); }
+// The same mind for staff (Joy). She may ask how to do things, who owes and about her own work.
+const STAFF = [['who owes', /^3 customers owe you ₦26,000/], ['how much does mama amanda owe', /^Mama Amanda owes ₦14,000/], ['how much did we make today', /^₦312 profit by Joy today, from 3/], ['how many transactions today', /^3 transactions by Joy today/], ['did i lose money today', /^1 transaction by Joy lost ₦16\.5/], ['what happened today', /^3 transactions by Joy today/],
+  ['were we short today', /^Yes, short in 1 report today, by ₦1,500/], ['did the afternoon balance', /^Not short today\. It came out in profit\.$/], ['compare with last month', /than last month by Joy/],
+  ...['how much did ken make today', 'who was short most', 'which staff made the most today', 'how many transactions did ken log yesterday'].map(q => [q, /^Only the owner can ask about someone else's work/]),
+  ...['how much capital do we have', 'how much money do we have', 'how much should we have now', 'how much was taken out today', 'what was deleted today', 'how much did we pay in fees today'].map(q => [q, /^Only the owner can see that/]), ['tell me a joke', /^I didn't understand/]];
+for(const [q, want] of STAFF){ const { a } = app(q, null, 'joy'), all = [a.text, ...a.lines, ...a.next].join(' '); check(`staff: “${q}”`, want.test(a.text), a.text); check('...and nothing private is in it', !/capital|₦462|₦400|₦850|₦980,000|₦999,362|Ken Manager was short|short most|over by|Over by/i.test(all) || /^Ken/.test(a.text), all); }
+// Everything an owner might ask, asked by staff, on its own and as a follow-up: none of the shop's own figures come out.
+// (November is all hers.)
+const PRIVATE = /₦(462|850|1,392|1,897|1,585|400|980,000|999,362|973,362|80,000|328\.5|438|71\.5)(?![\d,.]*\d)|capital|Over by/i, leaks = [];
+for(const [q] of ASK) for(const was of [null, app('how much profit today', null, 'joy').r, app('were we short', null, 'joy').r]){ const { a } = app(q, was, 'joy'), l = [a.text, ...a.lines].join(' | '), m = l.match(PRIVATE); if(m) leaks.push(`${q}: ${m[0]} in ${l}`); }
+check(`staff: ${ASK.length} owner questions give away none of the shop's figures`, !leaks.length, leaks.slice(0, 5).join(' || '));
+// ...and about transactions, she gets the same answers as if nobody else had ever logged one.
+const asked = () => ASK.map(([q]) => app(q, null, 'joy')).filter(x => !['why', 'report'].includes(x.r.about)).map(x => JSON.stringify(x.a)), withAll = asked(), kept = transactions.slice();
+transactions.splice(0, transactions.length, ...kept.filter(t => t.loggedBy === 'joy')); const alone = asked(); transactions.splice(0, transactions.length, ...kept);
+check("staff: nobody else's transactions change what they are told", withAll.length > 50 && withAll.every((x, i) => x === alone[i]), withAll.filter((x, i) => x !== alone[i]).slice(0, 3).join(' || '));
+const HOW = [["customer didn't pay for a transfer what do i do", /^Write down what they owe/], ['how do i record part payment', /^Record a part payment/], ['the report is short what do i do', /^When a report is short/], ['how do i save a report', /^Save a Daily Report/], ['how do i edit the report', /^Correct a Daily Report/], ['i logged the wrong amount', /^Fix a wrong transaction/], ['transfer failed what do i do', /^Don't pay out again yet/], ['how do i hand over', /^Hand over/], ['customer wants to withdraw and pay dstv how do i log it', /^For a withdrawal that also pays a bill/],
+  ['no network what should i do', /^Without internet/], ['i forgot my password', /^To get back in/], ['someone is asking for otp what do i do', /^Stop, and do not give/], ['can i lend a customer money', /^For money a customer will pay back/], ['how do i remind a customer', /^Remind someone/], ['how do i log a transaction', /^Log a transaction/], ['how much should i charge', /charges/]];
+for(const [q, want] of HOW) for(const who of [null, 'joy']){ const { a } = app(q, null, who); check(`${who ? 'staff' : 'owner'}: “${q}”`, want.test(a.text) && a.lines.length > 1, a.text); }
+check('staff are told to wait for the owner before lending', app('can i lend a customer money', null, 'joy').a.lines[0] === 'If the owner has not agreed to this before, wait for them.');
+check('...and money stays put until the owner answers', /^Only the owner can decide that/.test(app('can i take money from the cash', null, 'joy').a.text), app('can i take money from the cash', null, 'joy').a.text);
 const TALK = [[['how much did we make today', /₦462/], ['and yesterday?', /^₦850 profit yesterday/], ['what about opay', /OPay yesterday/]], [['who owes me', /₦26,000/], ['what about papa obi', /^Papa Obi owes ₦7,000/], ['when did he take it', /^Papa Obi owes/]], [['were we short today', /₦1,500/], ['and yesterday', /yesterday, by ₦2,000/]], [['how many transactions today', /^4/], ['by joy?', /^3 transactions by Joy today/]]];
 for(const talk of TALK){ let was = null; for(const [q, want] of talk){ const { r, a } = app(q, was); was = r; check(`${talk[0][0]} → “${q}”`, want.test(a.text), a.text); } }
 const extra = app('how much did we make today').a.lines.join(' ');

@@ -7192,6 +7192,7 @@
 
   // --- The page over everything: Your shops, All shops, Add a shop and Notifications
   let sheet = null, sheetNote = '', sheetErr = '';
+  const STAFF_SHEETS = ['bell', 'ask'];
   const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened', ask: 'Ask Ledger' };
   const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SHOP_ICON = ICON('<path d="M4 10v9.500h16V10"/><path d="M3 9.500L5 4.500h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 19.500v-5h4v5"/>');
@@ -7199,7 +7200,7 @@
   const HERE_ICON = '<svg class="here" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
   let sheetFocus = null;
   function openSheet(name){
-    if(!role || (role !== 'owner' && name !== 'bell')) return;
+    if(!role || (role !== 'owner' && !STAFF_SHEETS.includes(name))) return;
     if(!sheet) sheetFocus = document.activeElement;
     showSheet(name);
     addStep({ ledgerSheet: name });
@@ -7229,7 +7230,7 @@
   $('#sheetClose').addEventListener('click', closeSheet);
   window.addEventListener('popstate', ()=>{
     const name = history.state && history.state.ledgerSheet;
-    if(name && SHEETS[name] && role && (role === 'owner' || name === 'bell')) showSheet(name); else hideSheet();
+    if(name && SHEETS[name] && role && (role === 'owner' || STAFF_SHEETS.includes(name))) showSheet(name); else hideSheet();
   });
   // (Ahead of the Esc of whatever is under it.)
   document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet(); } }, true);
@@ -7551,9 +7552,49 @@
     if(full.length) return full;
     return all.filter(x => askWords(nameOf(x)).some(w => w.length > 2 && !ASK_TITLES.includes(w) && words.some(y => y === w || (w.length > 4 && y.length > 4 && y[0] === w[0] && lettersApart(y, w) <= 1))));
   }
+  // How to do things in Ledger, and what to do when something goes wrong and the owner can't be
+  // reached. The first that fits is used. What only the owner may decide, it leaves to them.
+  const HOW_ASKED = / (how (do|can|to|should|would)|what (do|should|can|must) (i|we)|where (do|is|can)|can (i|we)|should (i|we)|help|steps|didnt|did not|doesnt|hasnt|refused|forgot|cant|cannot|wont|not working|wrong|mistake|failed|reversed|i want to|i need to) /;
+  const HOW_TO = () =>{
+    const wait = role === 'owner' ? '' : 'If the owner has not agreed to this before, wait for them.';
+    return [
+      [/ (password|sign in|login|log in) /, 'To get back in:', ['On the sign-in page, enter your email and tap Forgot password?', role === 'owner' ? 'Open the link in the email to choose a new one.' : 'No email of your own? The owner has to set a new password for you.', "Never share your password, or a code sent to your phone, with anyone."]],
+      [/ (otp|pin|code|scam|scammer|fraud|suspicious|police) /, 'Stop, and do not give anything out.', ["Never share a PIN, password or code, even with someone who says they are from the bank.", "Don't pay out on an alert you were shown. Check the terminal's own balance.", role === 'owner' ? "Call the terminal company on the number in its own app." : "Wait for the owner, and don't send anything until they answer."]],
+      [/ (didnt|did not|hasnt|refused|not) (yet )?(pay|paid)|without paying|never paid|yet to pay/, 'Write down what they owe:', ['Log the transaction as usual, if it went through.', 'Open Pending and tap Add a customer who owes.', 'Enter their name, the amount with the service fee, and today as the date given.', 'When they pay, tap Paid in full or Part payment.']],
+      [/ (failed|reversed|reversal|declined|debited|not go through|didnt go through|refund|dispute) /, "Don't pay out again yet.", ["Check the terminal's own balance and history to see if the money moved.", "If it didn't go through, don't log it. If it is already logged, delete it.", role === 'owner' ? 'If the money left and did not arrive, take it up with the terminal company.' : 'If the money left and did not arrive, keep the receipt and wait for the owner before refunding anyone.']],
+      [/ (part|half|some|bit) (of )?(the |his |her |their )?(payment|money|debt|it|pay)|paid (half|part|some)| installment/, 'Record a part payment:', ['Open Pending and find the customer.', 'Tap Part payment, enter what they paid, then Save.', 'Asked if it was paid today? Say No only if it was paid on an earlier day.']],
+      [/ (paid back|pay back|paying back|paid me|repaid|has paid|paid their|paid his|paid her|paid in full|paid) /, 'Record what was paid back:', ['Open Pending and find the customer.', 'Tap Paid in full, then tap again. For less than all of it, use Part payment.']],
+      [/ (lend|borrow|loan|on credit|credit|give (him|her|them|a customer|customer|cash|money)|gave (him|her|them|cash|money)) /, 'For money a customer will pay back:', [wait, 'Open Pending and tap Add a customer who owes.', 'Enter the name, the amount and the date given. A phone number and a pay-back date help.']],
+      [/ (more money|collected more|raise|increase|lower|reduce|correct|change|edit|wrong).*(debt|pending|owe|owes|owed|customer) /, 'Correct an entry in Pending:', ['Open Pending, find the customer and tap Edit.', 'Change it and tap Save changes.', 'Ledger asks if the money moved today. Answer that carefully: the next report depends on it.']],
+      [/ (report|count) .*(locked|edit|change|correct|wrong|mistake)|(edit|change|correct|wrong|mistake|unlock).* (report|count) /, 'Correct a Daily Report:', ['Open Daily Reports, pick the report and tap Edit.', role === 'owner' ? 'You can do that for 2 hours after it was first saved.' : 'You can do that for 10 minutes after it was first saved. After that, the owner has up to 2 hours.', "If it's locked, tell the owner. Don't change the next report to make up for it."]],
+      [/ (take over|taking over|handover|hand over|shift|change staff|closing for the day|leaving) /, 'Hand over to the next person:', ['Whoever is leaving logs every transaction, then saves the report.', 'Whoever takes over signs in, opens Daily Reports and taps Taking over? Enter what you have.', 'They count again, so both counts are kept.']],
+      [/ (short|shortage|not balance|not balancing|missing|incomplete|money is less) /, 'When a report is short:', ['Count the cash again, and check the balance on each terminal.', 'Log any transaction that was missed.', 'Check Pending: was cash given out, or a debt paid, that nobody wrote down?', 'Read What may have happened under the report.', "Still short? Save the true count. Never put in your own money or change a figure to make it balance."]],
+      [/ (report|reports|count|counting|close|closing|balance the day) /, 'Save a Daily Report:', ['Log every transaction first.', 'Open Daily Reports and pick Morning, Afternoon, Evening or Night.', 'Enter the balance of each terminal and the cash in each place. Enter 0 where there is none.', 'Tap Save. If Ledger asks you to check something, check it before saving again.']],
+      [/ (delete|remove|undo|cancel|logged (it )?twice|wrong (amount|transaction|entry|one|figure)|mistake|made an error) /, 'Fix a wrong transaction:', ['Find it in the Transaction Log and tap delete, then tap again.', role === 'owner' ? 'You can delete one within 24 hours of logging it.' : 'You can delete your own on the day you logged it, within 2 hours. After that, tell the owner.', 'Then log it again with the right details.']],
+      [/ (same bank|moniepoint to moniepoint|opay to opay|no fee|override) /, 'For a transfer to the same bank:', ['Enter it as usual, then tick override fee (same bank transfer).', "That takes out the fee and VAT the terminal didn't charge."]],
+      [/ (withdraw|withdrawal|withdrew|withdraws).*(bill|bills|dstv|airtime|data|electricity) |(bill|dstv|airtime|data|electricity).*(withdraw|withdrawal|withdrew) /, 'For a withdrawal that also pays a bill:', ['Choose Bills, and tick Withdrawal.', 'Enter the amount withdrawn and each bill paid.', 'If cash is left, tick Gave cash to customer, and Kept as service fee/charge for your fee.']],
+      [/ (withdraw|withdrawal|withdrew).*(transfer|send|sent) |(transfer|send).*(withdraw|withdrawal) /, 'For a withdrawal that is then transferred:', ['Choose Withdraw+Transfer.', 'Enter the amount withdrawn, then each amount transferred.', 'Say what happened to anything left over: given as cash, or kept as the service fee.']],
+      [/ (bill|bills|dstv|airtime|data|electricity|betting) /, 'Log a bill:', ['Choose Bills, then the kind of bill.', 'Enter the amount and the service fee, and tap Add Transaction.']],
+      [/ (log|record|enter|add|new) .*(transaction|transactions|withdrawal|transfer|sale) /, 'Log a transaction:', ['Pick the terminal, then Withdrawal, Transfer, Withdraw+Transfer or Bills.', 'Enter the amount and the service fee.', 'Check the profit shown, then tap Add Transaction.']],
+      [/ (internet|network|offline|connection|data finished|no data) /, 'Without internet:', ['Keep logging. Ledger keeps it on this phone and uploads it when the internet is back.', "Don't sign out until it says Connected.", 'A saved report can only be edited with internet.']],
+      [/ (remind|reminder|call the customer|message) /, 'Remind someone who owes:', role === 'owner' ? ['Open Pending and find the customer.', 'Tap Remind, then Call or WhatsApp. They need a phone number: add it with Edit.'] : ['Open Pending and find the customer.', 'Tap Remind owner. It writes the message for the owner, who contacts the customer.']],
+      [/ (charge|charges|fee|fees|price|discount|how much (do|should) (i|we) charge) /, role === 'owner' ? 'Your charges are in Settings:' : 'The owner sets the charges.', role === 'owner' ? ['What you charge customers is under What you charge.', 'What each terminal takes is under What providers charge.'] : ['Enter the amount, and Ledger fills in the usual service fee.', "Don't give a discount the owner hasn't agreed to.", 'If the profit shows a loss, the fee is too low for that transaction.']],
+      [/ (add|new|remove) .*(staff|worker|terminal|shop) /, role === 'owner' ? 'That is in Settings:' : 'Only the owner can do that.', role === 'owner' ? ['Team is for staff, and Terminals for the terminals you use.', 'To add another shop, tap the Shops button at the top.'] : ['Write down what is needed and tell them when they are back.']],
+      [/ (take|use|withdraw|borrow|spend) .*(money|cash|profit|capital) /, role === 'owner' ? 'Take money out in Settings:' : 'Only the owner can decide that.', role === 'owner' ? ['Open Capital, enter the amount and take it out there, so the next report expects it.'] : ['Leave the money in the shop until they answer.', 'If they agree by phone, ask them to record it in Ledger.']],
+    ];
+  };
+  function askHow(words){
+    const q = ' ' + words.join(' ') + ' ';
+    return HOW_ASKED.test(q) && !/ (how much|how many) (do|does|did|have|has|was|were) /.test(q) ? HOW_TO().find(h => h[0].test(q)) : null;
+  }
+  // What staff may ask. The rest is the owner's: the shop's money, everyone's figures, and how much
+  // a report is over by (they are only told it's in profit).
+  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report'];
+  const STAFF_START = ['Who owes?', 'How many transactions did I log today?', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'How do I save a report?', 'How do I hand over?'];
   function askRead(q, was){
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
-    const r = { words, when: askWhen(words) };
+    const r = { words, when: askWhen(words), how: askHow(words) };
+    if(r.how){ r.about = 'how'; r.customers = []; r.staff = []; return r; }
     r.terminal = PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, '')) || (p.length > 5 && words.some(w => w.length > 4 && lettersApart(w, p.toLowerCase()) <= 2)));
     r.type = has('withdrawal withdrawals withdraw withdrawn') ? 'Withdrawal' : has('transfer transfers transferred') ? 'Transfer' : has('bill bills airtime data dstv electricity betting') ? 'Bill' : null;
     r.customers = askNames(words, allPending(true), p => p.name);
@@ -7605,7 +7646,20 @@
   }
   // The answer: text, any lines under it, and what could be asked next.
   function askAnswer(r){
-    const say = (text, lines, next) => ({ text, lines: lines || [], next: next || [] }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
+    if(role === 'owner') return askWork(r);
+    const me = currentUser.uid, mine = ['profit', 'count', 'lost', 'best', 'compare'].includes(r.about), no = (text, next) => ({ text, lines: [], next: next || STAFF_START.slice(0, 3) });
+    if(r.about === 'story' && (!r.when || r.when.day)) r = { ...r, about: 'count' };
+    else if(r.about && !STAFF_ASK.includes(r.about)) return no("Only the owner can see that. Ask them when they're back.");
+    if(!r.customers) r.customers = [];
+    if((r.staff || []).some(u => u !== me) || (['why', 'report', 'best'].includes(r.about) && (r.by === 'staff' || r.words.some(w => ['who', 'staff'].includes(w))))) return no("Only the owner can ask about someone else's work. You can ask about your own.");
+    const a = askWork(mine || r.about === 'count' ? { ...r, staff: [me] } : r);
+    a.next = a.next.filter(q => /^(Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
+    if(r.about === 'help') a.next = STAFF_START;
+    if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Try asking how to do something, who owes, or about your own transactions." });
+    return a;
+  }
+  function askWork(r){
+    const say = (text, lines, next, unknown) => ({ text, lines: lines || [], next: next || [], unknown }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
     const today = askWhen(['today']), when = r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
     const inTime = w => { const a = w.from.toISOString(), b = w.to.toISOString(); return transactions.filter(t => t.date >= a && t.date < b); };
     const fits = t => (!r.terminal || t.provider === r.terminal) && (!r.type || t.type === r.type || (r.type === 'Withdrawal' && t.type === 'WithdrawTransfer')) && (!r.staff.length || r.staff.includes(t.loggedBy));
@@ -7617,13 +7671,14 @@
     const spread = (l, f, name) =>{ const by = {}; l.forEach(t => (by[f(t)] = by[f(t)] || []).push(t)); return Object.keys(by).map(k => ({ k, name: name(k), n: by[k].length, net: net(by[k]) })).sort((a, b)=> b.net - a.net); };
     const reportLine = o => `${dayText(o.day)}, ${PART_NAMES[o.part]}, by ${nameFor(loggerOf(o.x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`;
     switch(r.about){
+      case 'how': return say(r.how[1], r.how[2].filter(Boolean));
       case 'change': return say("I can only answer questions. I never change your records, so nothing here can be broken. Make that change on its own page.", [], ['What happened today?']);
       case 'future': return say("I can't see the future or decide for you. I can tell you what your records show so far.", [], ['How much did we make this month?', 'Which day is best?']);
       case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', [], ASK_START);
       case 'profit': {
         if(!list.length) return say(none, [], ['How much did we make yesterday?']);
         const lines = [], day = when.day, plain = !r.terminal && !r.type && !r.staff.length;
-        if(plain && day && counts[day]){
+        if(role === 'owner' && plain && day && counts[day]){
           const extra = money2(askReports(when).filter(o => comparedWith(counts[o.day], o.part)).reduce((a, o)=> a + (o.diff || 0), 0));
           if(Math.abs(extra) >= 1) lines.push(extra > 0 ? `Your reports counted ${fmt(extra)} more than that. Nobody has recorded where it came from, so I don't call it profit yet.` : `Your reports are also short by ${fmt(-extra)}, which isn't taken off this figure.`);
         }
@@ -7711,8 +7766,8 @@
           return rows.length ? say(`${nameFor(rows[0].u)} was short the most ${label}: ${fmt(rows[0].sum)} in ${n(rows[0].n, 'report')}.`, rows.slice(1, 5).map(x => `${nameFor(x.u)}: ${fmt(x.sum)} in ${n(x.n, 'report')}`).concat('A shortage can be a mistake in what was entered. Check before blaming anyone.')) : say(`Nobody was short ${label}.`);
         }
         const off = l.filter(o => o.diff !== null && Math.abs(o.diff) >= 1), focus = r.about === 'why' && r.words.some(x => ['short', 'shortage', 'missing'].includes(x)) && short.length ? short : off;
-        const lines = (w && w.day ? l.slice().reverse() : focus).slice(0, 8).flatMap(o => [reportLine(o)].concat(o.v && o.v.cls !== 'ok' && w && w.day ? whyOff(o.day, o.part).slice(0, 1).map(f => f.text) : []));
-        const lead = short.length ? `Yes, short in ${n(short.length, 'report')} ${label}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.` : over.length ? `Not short ${label}. ${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}.` : l.some(o => o.diff !== null) ? `No. Every report balanced ${label}.` : `Saved ${label}. There's nothing to compare it with yet.`;
+        const lines = (w && w.day ? l.slice().reverse() : focus).slice(0, 8).flatMap(o => [reportLine(o)].concat(o.v && o.v.cls !== 'ok' && w && w.day ? whyOff(o.day, o.part).filter(f => role === 'owner' || o.diff < 0 || f.rest === undefined).slice(0, 1).map(f => f.text) : []));
+        const lead = short.length ? `Yes, short in ${n(short.length, 'report')} ${label}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.` : over.length ? `Not short ${label}. ${role === 'owner' ? `${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}.` : 'It came out in profit.'}` : l.some(o => o.diff !== null) ? `No. Every report balanced ${label}.` : `Saved ${label}. There's nothing to compare it with yet.`;
         return say(lead, lines, ['Who was short most?', 'What happened today?']);
       }
       case 'story': {
@@ -7720,19 +7775,20 @@
         return all.length ? say(`Here is ${dayOf(day) === 'today' ? 'today' : dayText(day)} so far:`.replace(dayOf(day) === 'today' ? '' : ' so far', ''), upTo(all, 12), ['Were we short?', 'Who owes me?']) : say(`Nothing was recorded ${when.label}.`);
       }
     }
-    return say("I didn't understand that one, so I won't guess. Try asking about profit, transactions, shortages, fees, or who owes you.", [], ASK_START);
+    return say("I didn't understand that one, so I won't guess. Try asking about profit, transactions, shortages, fees, or who owes you.", [], ASK_START, true);
   }
   const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   let askLog = [], askLast = null, askShop = null, askBusy = false;
   function askHtml(){
     const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}</div></div>`;
-    const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : ASK_START;
-    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>Ask about your shop</b><small>I answer from what is recorded in Ledger. I never change anything.</small></div>`)
+    const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from what is recorded in Ledger. I never change anything.' : "I can show you what to do, who owes, and your own transactions. For anything the owner must decide, wait for them."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next">${next.map(q => `<button type="button" data-ask="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
-    if(askShop !== bizId){ askShop = bizId; askLog = []; askLast = null; askBusy = false; }
+    if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
+      askLog = []; askLast = null; askBusy = false; }
     const body = $('#sheetBody');
     if(!$('#askForm')){
       body._html = 'ask';
@@ -7742,8 +7798,8 @@
     $('#askLog').innerHTML = askHtml();
   }
   async function ask(q){
-    if(askBusy || role !== 'owner') return;
-    const shop = bizId, draw = ()=>{ if(sheet === 'ask' && bizId === shop){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+    if(askBusy || !role) return;
+    const who = currentUser.uid, shop = bizId, still = () => bizId === shop && currentUser && currentUser.uid === who, draw = ()=>{ if(sheet === 'ask' && still()){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
     askLog.push({ me: true, text: q }); askBusy = true; draw();
     let a;
     try{
@@ -7751,13 +7807,13 @@
       const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare'].includes(r.about) && needs.toISOString() < recentSinceISO();
       if(older && olderState === 'idle') await loadOlderTransactions();
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
-      if(bizId !== shop || !role) return;
+      if(!still() || !role) return;
       if(!txReady || !countsReady || !pendingReady) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
       else { a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
-    }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: ASK_START }; }
-    finally{ if(bizId === shop) askBusy = false; }
-    if(bizId !== shop) return;
+    }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: [] }; }
+    finally{ if(still()) askBusy = false; }
+    if(!still()) return;
     askLog.push(a); if(askLog.length > 60) askLog = askLog.slice(-60);
     draw();
   }
@@ -7767,7 +7823,7 @@
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : '';
+    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>What to do, who owes, your transactions</small></span>${GO_ICON}</button></div>`;
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');

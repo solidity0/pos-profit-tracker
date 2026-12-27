@@ -158,7 +158,11 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check("...and one from another shop opens that shop, at its report", await isShop(op, 'Second Shop · Big Boss · OWNER') && await until(async()=> await op.isVisible('#countContent') && await op.isVisible('#countPart button.active[data-val="afternoon"]') && /Short by ₦1,000/.test(await op.textContent('#countResult'))), await label(op));
   await sp.click('#bellBtn'); await wait(500); said = await sheet(sp);
   check('staff are not told of shortages, deletions or payments', !/Short|deleted|paid back|First Shop/.test(said) && (!after8 || /Mama Tee\s+is overdue/.test(said)), said);
-  await sp.click('#sheetClose');
+  await sp.click('[data-sheet="ask"]'); const staffAsk = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test(await sp.locator('.ask-it').last().innerText())); };
+  check('staff can ask what to do, and get the steps', await staffAsk("customer didn't pay for a transfer, what do i do", /Write down what they owe:[\s\S]*Add a customer who owes/), await sp.innerText('#askLog'));
+  await sp.screenshot({ path: path.join(OUT, 'ask-staff.png') });
+  check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
+  await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
 
   // ---------- All shops ----------
   const own = async ()=> { await card(op, 'summary'); await until(async()=> /₦/.test(await op.textContent('#pendingTotal'))); return { owed: (await op.textContent('#pendingTotal')).split(' owed')[0] }; };
