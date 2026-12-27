@@ -193,6 +193,13 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...and two questions in one message get two answers', await until(async()=> (await op.locator('.ask-it:not(.wait)').count()) === before + 2) && /owes? you ₦|Nobody owes/.test(await op.locator('.ask-it').nth(before).innerText()) && /paid back/.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
   await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-two.png') });
   check('...with the day said once', await bossAsk('how many transactions did we carry out yesterday and how much did we make?', /yesterday/) && !/today/.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
+  check('small talk is answered, with today in it', await bossAsk("what's up?", /logged/), await op.innerText('#askLog'));
+  check('...and "yes" takes up what it offered', /full story/.test(await op.locator('.ask-say').last().innerText()) && await bossAsk('yes please', /Here is today|Nothing|No /), await op.innerText('#askLog'));
+  check('...a hello before a question is returned', await bossAsk('Hi, how much did we make today?', /^Good (morning|afternoon|evening).* profit/), await op.innerText('#askLog'));
+  check('...what one withdrawal leaves', await bossAsk('How much will I make from a 5,000 naira withdrawal?', /You make ₦.* from a ₦5,000 withdrawal/), await op.innerText('#askLog'));
+  await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-earn.png') });
+  check('...and an amount is looked for', await bossAsk('What about the 987,654?', /can't find ₦987,654/), await op.innerText('#askLog'));
+  await bossAsk('how far?', /logged/); await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-chat.png') });
   check('...and how many staff there are', await bossAsk('how many staffs do i have now?', /^You have (\d+|no) staff/), await op.innerText('#askLog'));
   await op.goBack(); await until(()=> op.isVisible('[data-sheet="ask"]')); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet')));
 

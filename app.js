@@ -7522,7 +7522,7 @@
     const span = (from, to, label) => ({ from, to, label, day: +to - +from < 90000000 ? dayKey(from) : null }), one = (d, label) => span(d, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), label);
     const Y = d0.getFullYear(), M = d0.getMonth(), week = day(-((d0.getDay() + 6) % 7)), back = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
     if(is(/ day before yesterday /)) return one(day(-2), dayText(dayKey(day(-2))));
-    if(is(/ yesterday /)) return one(day(-1), 'yesterday');
+    if(is(/ yesterdays? | last night /)) return one(day(-1), 'yesterday');
     if(is(/ (last|past) week /)) return span(back(week, -7), week, 'last week');
     if(is(/ (last|past) month /)) return span(new Date(Y, M - 1, 1), new Date(Y, M, 1), 'last month');
     if(is(/ (last|past) year /)) return span(new Date(Y - 1, 0, 1), new Date(Y, 0, 1), 'last year');
@@ -7543,7 +7543,7 @@
     if(is(/ (this|the) month /)) return span(new Date(Y, M, 1), day(1), 'this month');
     if(is(/ (this|the) year /)) return span(new Date(Y, 0, 1), day(1), 'this year');
     if(is(/ (all time|ever|since i started|since we started|altogether|overall) /)) return span(new Date(2000, 0, 1), day(1), 'since you started');
-    if(is(/ (today|2day|tonight|now) /)) return one(d0, 'today');
+    if(is(/ (todays?|2day|tonight|now) /)) return one(d0, 'today');
     return null;
   }
   // Everyone a question could mean by a name: the full name, or a word of it nobody else has.
@@ -7644,7 +7644,7 @@
   }
   // What staff may ask. The rest is the owner's: the shop's money, everyone's figures, and how much
   // a report is over by (they are only told it's in profit).
-  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team', 'charge', 'tips', 'tip', 'now', 'fact', 'tx', 'lastreport', 'given'];
+  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team', 'charge', 'tips', 'tip', 'now', 'fact', 'tx', 'lastreport', 'given', 'earn', 'amount'];
   const STAFF_START = ['Tell me a story', 'How much do I charge for ₦5,000?', 'Who owes?', 'Common scams', 'A customer is rushing me', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
   // "What are staff doing right?", "Is Joy making mistakes?", "How am I doing?": how someone's work is
   // going, or (with nobody named) how the shop is. Which side of it is asked for is the mood.
@@ -7716,6 +7716,17 @@
     const m = q.toLowerCase().replace(/(\d),(?=\d{3})/g, '$1').match(/(\d+(?:\.\d+)?) ?(k|thousand|m|million)?(?![a-z0-9])/);
     return m ? +m[1] * (/^k|^t/.test(m[2] || '') ? 1000 : m[2] ? 1000000 : 1) : 0;
   }
+  // "26 dec", "the last 30 days", "2 staff": a number that isn't money.
+  const dayInWords = words => !!askWhen(words) && / \d{1,2} /.test(' ' + words.join(' ') + ' ') && !/ \d{1,3} \d{3} | \d{3,} | \d+k /.test(' ' + words.join(' ') + ' ');
+  // The service fee in the shop's own table for an amount: one figure, or the two nearest where the table has a gap.
+  function feeFor(amt){
+    const fees = settings.customerFees || {}, top = feeTiers[feeTiers.length - 1], over = k => Math.max(fees[top] || 0, k * (settings.customerFeeAboveRate || 0));
+    if(feeTiers.includes(amt)) return [fees[amt] || 0];
+    const two = amt > top ? [over(Math.floor(amt / 10000)), over(Math.ceil(amt / 10000))] : [feeTiers.filter(t => t < amt).pop(), feeTiers.find(t => t > amt)].filter(Boolean).map(t => fees[t] || 0);
+    return two[0] === two[1] ? [two[0]] : two;
+  }
+  // The part of the day a question names, but not the one in "good morning".
+  const askPart = words =>{ const s = (' ' + words.join(' ') + ' ').replace(/ good (morning|afternoon|evening|night) /, ' ').replace(' tonight ', ' night '); return ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => s.includes(` ${['morning', 'afternoon', 'evening', 'night'][i]} `)) || null; };
   // What to charge, the shop's own safety tips, and whether the money is safe.
   function askQuick(q, words, last, when){
     const any = re => re.test(' ' + words.join(' ') + ' '), amount = askAmount(q), combo = any(/ (withdraw|withdrawal|withdrew) .*(transfer|send) | (transfer|send) .*(withdraw|withdrawal) /);
@@ -7853,15 +7864,95 @@
     const done = TALES.filter((_, i) => read.includes(i)).length;
     return { text: r.picked === 0 ? "That's right. Well done!" : r.picked > 0 ? 'Good try. The better answer is:' : 'The answer is:', lines: [r.picked === 0 ? '' : t.pick[0] + '.', t.why, 'Try it today: ' + t.today, done === TALES.length ? `You have finished all ${done} stories. Read them again any time, or share one with a new staff member.` : `You have finished ${done} of ${TALES.length} stories.`].filter(Boolean), next: more };
   }
+  // ---------- Small talk ----------
+  // "What's up?", "how far", "thank you": answered like a person would, with a little of today in it. Only a message
+  // that is nothing but small talk is matched, so a question about the shop is never taken for one.
+  const CHAT_CALLS = ' ledger bro brother sis sister boss oga madam sir ma dear friend my guy buddy man o oh sha jare abeg please there again today too everyone ', chatSaid = {};
+  const HELLO = /^(?:hi+|hello+|hey+|helo|hallo|hy|yo|morning|afternoon|evening|good (?:morning|afternoon|evening|day)|greetings|sannu|kaabo|nnoo|bawo)( |$)/;
+  const dayPart = () =>{ const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+  const chatName = () =>{ const n = nameFor(currentUser.uid); return /^(owner|staff)$/i.test(n) ? '' : ', ' + n; };
+  // How today is going, said in a line or two. Staff hear only about their own work.
+  function chatPulse(r){
+    if(r.quiet) return [];
+    const from = +askWhen(['today']).from, own = role !== 'owner', l = transactions.filter(t => !t.deleted && Date.parse(t.date) >= from && (!own || t.loggedBy === currentUser.uid)), sum = money2(l.reduce((a, t)=> a + t.netProfit, 0)), many = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
+    const day = dayKey(new Date()), late = allPending().filter(p => !p.settled && p.dueDay && p.dueDay < day), short = own ? [] : askReports(askWhen(['today'])).filter(o => o.diff !== null && o.diff <= -1);
+    return [l.length ? `${own ? 'You have' : 'We have'} logged ${many(l.length, 'transaction')} today, with ${sum < 0 ? '−' : ''}${fmt(Math.abs(sum))} profit.${sum > 0 ? ' Keep it up.' : ''}` : own ? "You haven't logged anything yet today." : 'Nothing is logged yet today.',
+      short.length ? `One thing to look at: ${many(short.length, 'report')} came out short today.` : '', late.length ? `${many(late.length, 'customer')} ${late.length === 1 ? 'is' : 'are'} late to pay back.` : ''].filter(Boolean);
+  }
+  // [what was said, the ways to answer it, lines under it, what to offer next]
+  const CHAT = [
+    [/^$/, () => [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `Hello${chatName()}! I'm here.`], chatPulse, 1],
+    [/^(what ?s ?up|whats? ?sup|sup|wassup|wazzup|wats ?up|whatsup|how far|how far now|how now|wetin dey|wetin dey sup|wetin dey happen|how things?|how is it going|hows it going|how is everything|hows everything|how is life|hows life|whats new|what is new|whats good|whats the gist|any gist|any news|xup)$/, () => [`All good here${chatName()}! I'm keeping an eye on the books.`, `I'm good${chatName()}! Just watching the numbers.`, `Not much${chatName()}. Glad you came by.`], chatPulse, 1],
+    [/^(how are (you|u|we)( doing| feeling)?|how r u|how (you|u|una) dey|you dey|una dey|how is your day( going)?|hows your day( going)?|how body|how do you do|how have you been|you good|are you (ok|okay|fine|good)|hope (you are|youre|u are|you) (fine|good|ok|okay|well|dey))$/, () => [`I'm doing well, thank you for asking${chatName()}. How are you?`, "I'm fine! I don't get tired, that's the good part of being an app. And you?", `Very well, thank you. How is your day going${chatName()}?`], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
+    [/^(and )?(i am|im|i|am|we are|were)? ?(am |dey |doing |very |also |just )*(fine|good|great|ok|okay|well|kampe|alright|happy|excited|blessed|dey|not bad|it was (good|fine|great|ok|okay)|my day (was|is) (good|fine|great|going well|ok|okay)|no wahala)( thanks| thank you| and you| what about you| you nko| we thank god| thank god)*$/, () => ["Glad to hear it! Let's have a good day.", 'Good! That makes two of us.', "That's what I like to hear."], chatPulse, 1],
+    [/^(i am|im|am|i|we are|my day is|today is|it is|its)? ?(not (fine|good|ok|okay|great|happy|doing well|too good|feeling it)|bad|having a bad day|had a bad day|(a )?bad day|stressed|so stressed|stressed out|overwhelmed|frustrated|worried|fed up)( at all)?$/, () => ["I'm sorry. Some days are like that.", "Sorry to hear it. It won't always feel like this."], () => ['Take one small thing at a time, and drink some water.', 'Want to talk about it? Tell me what happened, in a few words. I also have advice, or a story if you need a break.'], 0, ['How do I calm down?', 'Tell me a story', 'Tell me a joke']],
+    [/^(what (are|r) (you|u) (doing|up to)|what do you do all day|are you busy|you busy|wetin you dey do)$/, () => ['Watching the books and waiting for you.', "Counting, checking, and hoping nobody forgets to log a transaction."], chatPulse, 1],
+    [/^(are you (there|here|awake|online|working|listening)|you there|anybody (there|home)|can you hear me|test|testing|knock knock)$/, () => [`I'm here${chatName()}. What do you need?`, 'Yes, right here. Go on.'], () => [], 0],
+    [/^(whats|what is|tell me) your name|do you have a name|what (should|can|do) i call you$/, () => ["I'm Ledger. I look after the books here, and I like a good chat too.", "Call me Ledger. I'm the one who never forgets a transaction."], () => [], 0],
+    [/^(where (are you from|do you live|are you)|how old are you|when were you (born|made)|whats your age)$/, () => ["I live inside this app, right next to your transactions. I have no birthday, but I have a very good memory for figures."], () => [], 0],
+    [/^(do|did|can|have|are) you (sleep|eat|eaten|chop|rest|slept|sleep well|dream|get tired|tired|bored|hungry|married|single|have (a )?(feelings|family|friends?|wife|husband|girlfriend|boyfriend|children))( yet| well| now)?$|^you don chop$/, () => ["No, I'm only an app, so there's no food, sleep or family for me. But I hope you have eaten!", "Not me! I'm an app: I run on your phone's battery. Look after yourself, though."], () => [], 0],
+    [/^(how was (your|the) (night|day|weekend)|did you sleep well|how did you sleep)$/, () => ["Quiet, thank you. Nothing was lost on my side. How was yours?", 'Peaceful! I kept the records safe. And yours?'], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
+    [/^(thank you|thanks|thank u|thx|tnx|ty|many thanks|god bless you|bless you|i appreciate( it| you)?|much appreciated|well done|good job|nice one|you do well|you try|weldone)( so much| very much| a lot| alot)?$/, () => [`You're welcome${chatName()}. Any time.`, "You're welcome! That's what I'm here for.", "You're welcome. It's a pleasure to help."], () => [], 1],
+    [/^(you are|youre|u are|ur|this is|thats|that is|ledger is|so|very)? ?(so |very |really |too |the |a )*(smart|clever|good|great|nice|cool|sweet|amazing|awesome|wonderful|helpful|funny|brilliant|intelligent|excellent|perfect|best|beautiful|lovely|genius)$/, () => ["Thank you! You just made my day.", "That's kind of you. I had a good teacher: your records.", "Thank you! You're not bad yourself."], () => [], 1],
+    [/^(l+o+l+|ha(ha)+h?|he(he)+|lmao|rofl|very funny|so funny|thats funny)$/, () => ["Ha! Glad you smiled.", "Good, a shop needs some laughter."], () => [], 0, ['Tell me another joke', 'Tell me a story']],
+    [/^(wow|really|seriously|omg|chai|ehen|ah|aha|hmm+|interesting|are you sure|you sure|for real|na wa)$/, () => ["Yes! I only say what is in the records.", 'True. If something looks wrong, ask me about it another way and we can check it.'], () => [], 1],
+    [/^(yes|yeah|yep|yea|sure|of course|alright|ok|okay|k|kk|cool|got it|i understand|understood|noted|no problem|fine then|oya|perfect then)( thanks| thank you)?$/, () => ["Good. What should we look at?", "Alright. I'm here when you need me."], () => [], 1],
+    [/^(no|nope|nah|no thanks|no thank you|not now|not really|nothing|never ?mind|forget it|later|dont worry|leave it)$/, () => ["No problem. I'm here when you need me.", 'Alright. Just ask when you are ready.'], () => [], 0],
+    [/^(sorry|i am sorry|im sorry|my bad|my mistake|pardon|excuse me)$/, () => ["No need to be sorry. We're fine!", "It's nothing. What can I do for you?"], () => [], 0],
+    [/^(can (we|you|i) (chat|talk|gist)( with me| to you)?|lets (chat|talk|gist)|(talk|chat|gist) (to|with) me|say something|tell me something|keep me company|i (want|need) to (talk|chat|gist)( to you| with you| to someone)?|i am lonely here|be my friend|are you my friend)$/, () => [`I'd like that${chatName()}. How is your day going?`, "Of course! Pull up a chair. What's on your mind?"], () => ["We can talk about the shop, work or life. Or I can tell you a story."], 0, ["I'm fine", 'Tell me a story', 'Tell me a joke', 'Life advice']],
+    [/^(happy|merry) (new year|christmas|xmas|sunday|monday|tuesday|wednesday|thursday|friday|saturday|weekend|new week|new month|independence day|birthday|easter|sallah|holidays?|eid)( in advance)?$|^(compliments of the season|eid mubarak|barka da sallah)$/, () => [`Thank you${chatName()}, and the same to you! May the shop be busy and every report balance.`], () => [], 0],
+    [/^(i am back|im back|i have come|i am here|im here|i have resumed|just got here|i just resumed)$/, () => [`Welcome back${chatName()}!`, `There you are${chatName()}. Welcome!`], chatPulse, 1],
+    [/^(i (miss|missed) (you|u)|did you miss me|long time|long time no see|its been a while)$/, () => [`Good to have you back${chatName()}!`, "It has been quiet without you."], chatPulse, 1],
+    [/^(have a (nice|good|great|lovely) (day|one|evening|night|weekend)|take care|stay safe|all the best|good luck)$/, () => [`Thank you${chatName()}, you too!`, 'And you! Come back any time.'], () => [], 0],
+    [/^(welcome|you are welcome|youre welcome)$/, () => ['Thank you! It is good to be here.'], () => [], 1],
+    [/^(congratulations|congrats)$/, () => ['Thank you! But the hard work is yours.'], () => [], 1],
+    [/^(guess what|(can|may) i ask (you )?(something|a question|you a question)|i have (a |one )?questions?|i want to ask (you )?(something|a question))$/, () => ["Go on, I'm listening.", `Ask me anything${chatName()}.`], () => [], 0],
+    [/^((what do you think|whats your opinion|what is your opinion|any (thoughts|ideas))( about (it|this|that))?)$/, () => ['I think a shop does well when every transaction is logged and every customer is greeted.', "Ask me about one thing, and I'll tell you what the records show."], () => [], 1],
+    [/^(tell me about (yourself|you)|introduce yourself)$/, () => ["I'm Ledger's helper. I read your shop's records and explain them in plain words."], () => ['I can look up profit, balances, reports, who owes, and any amount you name.', 'I also know POS work, scams to avoid, stories, and a joke or two.', "I'm an app, not a person. When I don't know, I say so."], 0],
+    [/^(you no try|you (did not|didnt) (help|try|do well)|i (hate|dont like) you|you are (annoying|slow|boring)|youre (annoying|slow|boring)|that is wrong|thats wrong|you are wrong|youre wrong|wrong answer|not correct|not what i asked)$/, () => ["I'm sorry. Let me try again.", 'Sorry about that. I can do better.'], () => ['Ask it another way, one thing at a time. If a figure looks wrong, check it on its own page.'], 0],
+    [/^(how (is|are) (your )?(the )?(family|kids|children|wife|husband|people)|sing( for me| a song)?|dance( for me)?)$/, () => ["No family and no singing voice here, I'm only an app! But thank you for asking.", "I'd scare your customers away. A joke, maybe?"], () => [], 0],
+    [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['Our chat clears after a few minutes, so that nobody else reads it.'], 0],
+    [/^(who is your (boss|owner|favou?rite)|do you (like|love) me|do you (like|love) (us|working here)|whats your favou?rite (colou?r|food|thing|terminal))$/, () => ["I like everyone who logs their transactions on time. That includes you, I hope!"], () => [], 0],
+  ];
+  function askChat(words){
+    let w = words.filter(x => !(words.length > 1 && CHAT_CALLS.includes(` ${x} `)));
+    const s = w.join(' '), plain = words.join(' '), rest = s.replace(HELLO, '').trim(), hello = HELLO.test(s);
+    if(!words.length || words.length > 12) return null;
+    return CHAT.slice(1).find(c => c[0].test(plain) || c[0].test(s) || (hello && rest && c[0].test(rest))) || (hello && !rest.replace(HELLO, '').trim() ? CHAT[0] : null);
+  }
+  // One of the ways to say it, not the one said last time.
+  function chatOne(key, l){ const from = l.length > 1 ? l.filter((_, i) => i !== chatSaid[key]) : l, x = from[Math.floor(Math.random() * from.length)]; chatSaid[key] = l.indexOf(x); return x; }
+  function tellChat(r){
+    const c = CHAT[r.chat], own = role !== 'owner', next = c[4] || (own ? ['How am I doing?', 'Who owes?', 'Tell me a story', 'Tell me a joke'] : ['What happened today?', 'Who owes me?', 'What is my staff doing now?', 'Tell me a joke']);
+    return { text: chatOne('c' + r.chat, c[1]()), lines: c[2](r), next, ...(c[3] && !r.quiet ? own ? { say: 'Want to see how you are doing?', offer: 'How am I doing?' } : { say: "Want the full story of today?", offer: 'What happened today?' } : {}) };
+  }
+  // A few words after a figure, and one more thing to look at. "Yes" is enough to ask for it.
+  function askAside(r, a){
+    if(a.unknown || a.pick || a.say || !a.text) return a;
+    const own = role !== 'owner', t = a.text, put = (l, offer) => Object.assign(a, { say: chatOne('a' + r.about, l), offer });
+    if(r.about === 'profit' && !r.shops && !r.part && /^(Yes\. )?₦/.test(t)) return put(own ? ['Nice work! Want to see which hour was best?', 'Well done. Shall I show your best hour?'] : ['Nice! Want to see which hour was best?', 'Well done to the team. Shall I show the best hour?'], 'Which hour was best?');
+    if(r.about === 'count' && !r.part && /^[1-9]/.test(t) && /with ₦/.test(t)) return put(['Busy hands! Want to see which hour was best?', 'Good going. Shall I show the best hour?'], 'Which hour was best?');
+    if(r.about === 'owe' && /owes? you ₦/.test(t)) return put(['Want to know who has owed the longest?', 'Shall I show who has owed the longest?'], 'Who has owed the longest?');
+    if(r.about === 'owe' && /^Nobody owes/.test(t)) return put(['Lovely. That is how I like it!']);
+    if(r.about === 'why' && /^Yes, short/.test(t)) return put(["Don't worry yet. First look for anything that wasn't logged."]);
+    if(r.about === 'due' && /^Nobody/.test(t)) return put(['Good news for once!']);
+    return a;
+  }
+  const askYes = q => /^(yes|yeah|yep|yea|sure|ok|okay|please|of course|alright|why not|oya|go ahead|show me|tell me|i do)( (please|sure|go ahead|show me|tell me|of course|ok|okay|i do))*$/.test(askWords(q).join(' '));
+  // "Hi, how much did we make?": the hello is returned before the answer.
+  const askHello = q =>{ const s = askWords(q).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
   function askRead(q, was){
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
-    const r = { words, when: askWhen(words), how: askHow(words) };
+    const r = { words, when: askWhen(words), how: askHow(words), part: askPart(words) };
     if(r.when && / since /.test(q.toLowerCase()) && +r.when.from < Date.now()) r.when = { from: r.when.from, to: askWhen(['today']).to, label: 'since ' + r.when.label.replace(/^(in|on) /, ''), day: r.when.day === dayKey(new Date()) ? r.when.day : null };
     const said = ' ' + words.join(' ') + ' ', danger = LIFE.slice(0, 2).find(l => l[0].test(said));
     if(danger) return Object.assign(r, { about: 'life', life: danger, how: null, customers: [], staff: [] });
     const tale = askTale(q, words, last, r.when);
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
-    const life = !/ customers? /.test(said) && LIFE.find(l => l[0].test(said));
+    // "Evening" after a question about a report is that report, not a hello.
+    const chat = last.about && words.length === 1 && ['morning', 'afternoon', 'evening'].includes(words[0]) ? null : askChat(words);
+    if(chat) return Object.assign(r, { about: 'chat', chat: CHAT.indexOf(chat), how: null, customers: [], staff: [] });
+    const life = !/ customers? /.test(said) && !(askAmount(q) >= 100 && / (withdrawals?|withdraws?|transfers?) /.test(said)) && LIFE.find(l => l[0].test(said));
     if(life) return Object.assign(r, { about: 'life', life, how: null, customers: [], staff: [] });
     // "What is the pending balance?", "OPay balance", "closing balance": what there is, not whether a report balanced.
     if((any(/ (balances?|bal) /) || any(/ (how much|whats?|what is) (.* )?(in|inside|on) (the |my |our |each )*(terminals?|pos|drawer|till|cash ?box(es)?|cash) /) || (any(/ how much (.* )?(in|on) /) && PROVIDERS.some(p => said.includes(` in ${p.toLowerCase()} `) || said.includes(` on ${p.toLowerCase()} `)))) && !any(/ (own|short|made|make|did|earn|transactions?|stamp|why|over|not|didnt|doesnt|did|profit|charges?|fees?) /) && !(r.how && any(/ (how|cant|wont|failed) /))){
@@ -7882,6 +7973,12 @@
     if(known) return Object.assign(r, known, { how: null, customers: [], staff: [] });
     const now = !(r.how && role !== 'owner') && askNow(words, last, r.when);
     if(now) return Object.assign(r, now, { how: null, customers: [], by: 'day' });
+    // "How much will I make from a 5,000 withdrawal?" is a sum, not the future.
+    const amount = askAmount(q), aim = PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase()));
+    if(any(/ (withdrawals?|withdraws?|withdrew|transfers?|customer|cash out|naira) | (from|on) (a |an |every |each |one )*\d/) && any(/ (make|earn|gain|get|profit|left|remain|remains) /) && !any(/ (did|made|today|yesterday|week|month|was|were|have i|have we|transactions|customers|most|best|more|terminal is) /) && !r.when && (amount >= 100 || any(/ (a|one|each|every|per) (withdrawal|transfer|customer) /)))
+      return Object.assign(r, { about: 'earn', amount: amount >= 100 ? amount : 0, type: any(/ (transfers?|send) /) ? 'Transfer' : 'Withdrawal', terminal: aim, how: null, customers: [], staff: [] });
+    // "What about the 8,120?": every record with that amount in it.
+    if(amount >= 50 && last.about !== 'charge' && !any(/ (charges?|fees?|collect|price|make|made|earn|profit on|limit|stamp|should|can|how do|how to|if|sent|send|withdraw|withdrew|wants?|gave me|will|times) /) && !dayInWords(words) && any(/ (what|whats|where|wheres|which|who|why|explain|about|find|search|check|show|trace|look|see) |^ (the )?[\d ]+k? (naira )?$/)) return Object.assign(r, { about: 'amount', amount, how: null, customers: [], staff: [] });
     const quick = askQuick(q, words, last, r.when);
     if(quick) return Object.assign(r, quick, { how: null, customers: [], staff: [] });
     const review = askReview(words, last);
@@ -7921,13 +8018,19 @@
     else r.about = (does.find(d => d[1]) || [])[0];
     // "And yesterday?", "What about OPay?": the last question again, with that changed.
     const names = r.customers.length ? 'customers' : r.staff.length ? 'staff' : null;
-    if(last.about && !['charge', 'tips', 'safe'].includes(last.about) && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
+    if(last.about && !['charge', 'tips', 'safe'].includes(last.about) && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names || (askPart(words) && ['profit', 'count', 'fees', 'part'].includes(last.about)))){
       if(!(r.about === 'owe' && r.customers.length)) r.about = last.about;
       for(const k of ['when', 'terminal', 'type', 'mood']) if(!r[k]) r[k] = last[k];
       if(!r.staff.length && last.staff) r.staff = last.staff;
     }
-    const part = ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(['morning', 'afternoon', 'evening', 'night'][i]));
-    r.part = part || null; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
+    r.part = askPart(words);
+    // "Tell me about the evening report" is the whole report, not only whether it was short.
+    if(r.about === 'report' && r.part && !any(/ reports? /) && any(/ (transactions?|withdrawals?|transfers?|bills?|customers|logged|log) /)) r.about = 'count';
+    if(['report', 'why'].includes(r.about) && r.part && any(/ (profit|made|make|earned|gain) /) && !any(/ (reports?|short|shortage|over|missing|balance|balanced|why|who) /)) r.about = 'profit';
+    // "How much is 20,000?", "a customer wants to withdraw 50,000": what to charge.
+    if(!r.about && amount >= 100 && any(/ how much (is|for) | (wants?|want|came|come|is here|asked) to (withdraw|send|transfer) /)) Object.assign(r, { about: 'charge', amount, combo: false });
+    if(role === 'owner' && r.about === 'report' && r.part && any(/ report /) && !r.staff.length && !any(/ (who|staff|short|over|balance|balanced|missing|done|saved|entered|ready|reports) /)) r.about = 'part';
+    if(role === 'owner' && !r.part && r.about === 'report' && !r.staff.length && any(/ (tell me|show|see|explain|about|whats in|what is in|details?) /) && any(/ report /) && !any(/ (who|staff|short|over|balance|balanced|missing) /)) r.about = 'part'; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
     // "Must the gate be locked at night?" is about a tip that says so, not the Night report.
     if(['report', 'story', 'count', 'help'].includes(r.about) && !r.when && !r.staff.length && askTips(words, 3).length) r.about = 'tip';
     // "Am I making profit?" wants a yes or a no first. Without a day, it's about this month.
@@ -7939,7 +8042,7 @@
     return r;
   }
   // Two or three questions in one message are answered one by one: "Tell me about pending. Who paid?"
-  const ASK_FIGURES = ['profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'lost', 'deleted', 'took', 'capital', 'balance', 'report', 'lastreport', 'why', 'now', 'tx', 'fact'];
+  const ASK_FIGURES = ['part', 'profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'lost', 'deleted', 'took', 'capital', 'balance', 'report', 'lastreport', 'why', 'now', 'tx', 'fact'];
   function askParts(q, was){
     const known = x => !!askRead(x, was).about, all = askWords(q);
     if((was && was.about === 'tale' && !was.done) || LIFE.slice(0, 2).some(l => l[0].test(' ' + all.join(' ') + ' '))) return [q];
@@ -7952,7 +8055,9 @@
       return named.length > 1 && !askHas(askWords(x), 'compare better best most') ? named.slice(0, 3).map(p => askWords(x).filter(w => w !== 'and' && !named.some(o => o !== p && [o.toLowerCase(), providerDisplay(o).toLowerCase()].includes(w))).join(' ')) : [x];
     });
     // "Good morning. How much did we make?": what isn't a question is left out when another part is.
-    const real = parts.filter(x => known(x) && askRead(x, was).about !== 'help'), rest = parts.filter(x => !known(x) && askWords(x).length > 2 && !askWhen(askWords(x)));
+    const real = parts.filter(x => known(x) && !['help', 'chat'].includes(askRead(x, was).about)), rest = parts.filter(x => !known(x) && askWords(x).length > 2 && !askWhen(askWords(x)));
+    // Nothing but small talk, in more than one sentence: the last of it is answered.
+    if(!real.length && parts.length > 1 && !known(q)){ const talk = parts.filter(x => askRead(x, was).about === 'chat').pop(); if(talk) return [talk]; }
     return !real.length || parts.length < 2 ? [q] : parts.filter(x => real.includes(x) || rest.includes(x)).slice(0, 3);
   }
   const askGone = p => p.deleted || p.settled;
@@ -7963,6 +8068,7 @@
   // The answer: text, any lines under it, and what could be asked next.
   function askAnswer(r){
     if(r.about === 'tale') return tellTale(r);
+    if(r.about === 'chat') return tellChat(r);
     if(r.about === 'life') return { text: r.life[1], lines: r.life[2].map(l => typeof l === 'function' ? l(role === 'owner') : l), next: r.life[3].length ? r.life[3] : LIFE_NEXT };
     if(role === 'owner') return askWork(r);
     const me = currentUser.uid, mine = ['profit', 'count', 'tx', 'lost', 'best', 'compare'].includes(r.about), no = (text, next) => ({ text, lines: [], next: next || STAFF_START.slice(1, 4) });
@@ -7981,24 +8087,98 @@
     if(r.about === 'team' && !(r.staff || []).length) return no("Only the owner can ask about someone else's work. You can ask about your own.", ['How am I doing?', ...STAFF_START.slice(1, 3)]);
     if((r.staff || []).some(u => u !== me) || (['why', 'report', 'best'].includes(r.about) && (r.by === 'staff' || r.words.some(w => ['who', 'staff'].includes(w))))) return no("Only the owner can ask about someone else's work. You can ask about your own.");
     const a = askWork(mine || r.about === 'count' ? { ...r, staff: [me] } : r);
-    a.next = a.next.filter(q => /^(How am I doing|Teach me|Safety tips|Common scams|How much do I charge|What are my charges|How do I know|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
+    a.next = a.next.filter(q => /^(How am I doing|Teach me|Safety tips|Common scams|How much do I charge|What are my charges|How do I know|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|How much will I make|Were we short)/.test(q));
     if(r.about === 'help') a.next = STAFF_START;
     if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Say it in a few plain words, such as: transfer failed, customer is angry, or how do I save a report." });
     return a;
   }
+  // "This evening": what counts in that day's Evening report, with its hours said. What was logged after it is told
+  // too, since the evening goes on after the count. null: the question isn't about one part of a day.
+  function askSpan(r, today){
+    const w = r.when || today;
+    if(!r.part || !w.day || !['profit', 'count', 'fees', 'part', 'best', 'lost'].includes(r.about)) return null;
+    const c = counts[w.day], parts = partsIn(c).filter(p => !isHandover(p)), at = parts.indexOf(r.part), clock = ms => logTimeFormat.format(new Date(ms)), l = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === w.day), of = t => reportFor(t), name = PART_NAMES[r.part], which = w.label === 'today' ? "today's" : w.label === 'yesterday' ? "yesterday's" : 'the', on = /^(today|yesterday)$/.test(w.label) ? '' : ' ' + w.label;
+    if(at < 0){
+      const last = parts[parts.length - 1], left = l.filter(t => !of(t));
+      if(!last || PARTS.indexOf(last) > PARTS.indexOf(r.part) || w.day !== dayKey(new Date())) return { missing: name, when: w, list: [], after: [] };
+      return { when: { ...w, label: `since the ${PART_NAMES[last]} report at ${clock(profitTakenAt(c[last]))}` }, list: left, after: [], open: `The ${name} report isn't saved yet.` };
+    }
+    const from = at ? profitTakenAt(c[parts[at - 1]]) : null, to = profitTakenAt(c[r.part]), next = parts[at + 1], later = l.filter(t =>{ const x = of(t); return next ? x && x.day === w.day && x.part === next : !x; });
+    return { when: { ...w, label: `in ${which} ${name} report${on}, ${from ? `${clock(from)} to ${clock(to)}` : `up to ${clock(to)}`}` }, list: l.filter(t =>{ const x = of(t); return x && x.day === w.day && x.part === r.part; }), after: later,
+      afterLabel: next ? `After it, up to the ${PART_NAMES[next]} report at ${clock(profitTakenAt(c[next]))}` : w.day === dayKey(new Date()) ? 'After it, up to now' : 'After it, that day', all: l };
+  }
   function askWork(r){
     const say = (text, lines, next, unknown) => ({ text, lines: lines || [], next: next || [], unknown }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
-    const today = askWhen(['today']), when = r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
+    const today = askWhen(['today']), span = askSpan(r, today), when = span ? span.when : r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
     const inTime = w => { const a = w.from.toISOString(), b = w.to.toISOString(); return transactions.filter(t => t.date >= a && t.date < b); };
     const fits = t => (!r.terminal || t.provider === r.terminal) && (!r.type || t.type === r.type || (r.type === 'Withdrawal' && t.type === 'WithdrawTransfer')) && (!r.staff.length || r.staff.includes(t.loggedBy));
-    const list = inTime(when).filter(t => !t.deleted && fits(t)), clock = ms => logTimeFormat.format(new Date(ms)), dayOf = d => d === dayKey(new Date()) ? 'today' : dayText(d);
+    const list = (span ? span.list : inTime(when)).filter(t => !t.deleted && fits(t)), clock = ms => logTimeFormat.format(new Date(ms)), dayOf = d => d === dayKey(new Date()) ? 'today' : dayText(d);
     const kind = { Withdrawal: 'withdrawal', Transfer: 'transfer', Bill: 'bill' }[r.type] || 'transaction';
     const of = `${r.terminal ? ` on ${providerDisplay(r.terminal)}` : ''}${r.staff.length ? ` by ${r.staff.map(u => nameFor(u)).join(' and ')}` : ''}`, open = allPending().filter(p => !p.settled), owed = l => sumOf(l, owedLeft);
     const upTo = (l, k = 6) => l.length > k ? l.slice(0, k).concat(`…and ${l.length - k} more.`) : l;
     const none = `No ${kind}s logged${of} ${when.label}.`;
     const spread = (l, f, name) =>{ const by = {}; l.forEach(t => (by[f(t)] = by[f(t)] || []).push(t)); return Object.keys(by).map(k => ({ k, name: name(k), n: by[k].length, net: net(by[k]) })).sort((a, b)=> b.net - a.net); };
     const reportLine = o => `${dayText(o.day)}, ${PART_NAMES[o.part]}, by ${nameFor(loggerOf(o.x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`;
+    if(span && span.missing) return say(`No ${span.missing} report was saved ${when.label}, so I can't tell what was made then.`, [], [`How much did we make ${when.label}?`]);
+    const spanLines = () =>{ if(!span) return []; const mine = l => l.filter(fits), a = mine(span.after), all = mine(span.all || []); return [span.open, a.length ? `${span.afterLabel}: ${signedFmt(net(a))} from ${n(a.length, kind)}` : '', all.length > list.length ? `Whole day: ${signedFmt(net(all))} from ${n(all.length, kind)}` : ''].filter(Boolean); };
     switch(r.about){
+      // One report, all of it.
+      case 'part': {
+        const d = r.when ? r.when.day : r.part && !(counts[dayKey(new Date())] || {})[r.part] ? dayKey(new Date()) : null, o = r.when && !d ? null : askReports(d ? { from: new Date(d + 'T00:00:00'), to: new Date(+new Date(d + 'T00:00:00') + 86400000) } : null).filter(x => !r.part || x.part === r.part)[0];
+        if(!o) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report is saved ${when === today ? 'today' : r.when ? r.when.label : 'today'}.`, [], ['Tell me about the last report', 'What happened today?']);
+        const x = o.x, c = countCompare(o.day, o.part), b = c.base, lines = [];
+        lines.push(`Cash: ${fmt(x.cash || 0)}`, ...(x.terminals || []).map(t => `${t.name}: ${fmt(t.amount || 0)}`), `Owed by customers: ${fmt(c.pending)}`, `Total counted: ${fmt(c.total)}`);
+        if(b) lines.push(`Profit logged since ${PART_NAMES[b]}: ${signedFmt(c.profit)}`);
+        if(b && c.loan.amount) lines.push(`${c.loan.name || 'Deduction'} taken off: ${fmt(c.loan.amount)}`);
+        if(b) lines.push(`Should have been: ${fmt(c.expected)}`);
+        if(o.v && o.v.cls !== 'ok') lines.push(...whyOff(o.day, o.part).slice(0, 2).map(f => f.text), o.diff > 0 ? 'Over means more was counted than was written down. For instance, a transaction not logged, or money a customer paid back that nobody recorded.' : 'Short means less was counted than was written down. For instance, cash given out and not logged, or a customer who owes and was not added to Pending.');
+        return say(`${PART_NAMES[o.part]} report, ${dayOf(o.day)} at ${clock(firstAt(x))}, by ${nameFor(loggerOf(x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`, lines, [`How much was made ${/^closing/.test(o.part) ? 'at night' : 'in the ' + PART_NAMES[reportOf(o.part)].toLowerCase()}${o.day === dayKey(new Date()) ? '' : ' on ' + dayText(o.day)}?`, 'What happened today?', 'Were we short this week?']);
+      }
+      // What one withdrawal or transfer leaves, from the shop's own charges.
+      case 'earn': {
+        const type = r.type, what = type.toLowerCase(), used = r.terminal ? [r.terminal] : settings.providers.slice(), left = (p, a, fee) => money2(fee - computeBreakdown(p, type, a).total), word = x => x < 0 ? `a loss of ${fmt(-x)}` : fmt(x);
+        const parts = (p, a) =>{ const b = computeBreakdown(p, type, a); return [`${providerDisplay(p)} takes ${fmt(b.base)}`, b.vat ? `VAT ${fmt(b.vat)}` : '', b.stamp ? `stamp duty ${fmt(b.stamp)}` : '', b.autosave ? `auto save ${fmt(b.autosave)}` : ''].filter(Boolean).join(', '); };
+        if(!r.amount) return say(`What you make on a ${what} with ${providerDisplay(used[0])}, for instance:`, feeTiers.map(a => `${fmt(a)}: charge ${fmt(feeFor(a)[0])}, left with ${word(left(used[0], a, feeFor(a)[0]))}`), [`How much will I make from a ₦5,000 ${what}?`, 'What are my charges?']);
+        const a = r.amount, fees = feeFor(a), p = used[0], got = fees.map(f => left(p, a, f)), one = got[0], span2 = `between ${word(Math.min(...got))} and ${word(Math.max(...got))}`;
+        const lines = [`You charge ${fees.length > 1 ? `between ${fmt(Math.min(...fees))} and ${fmt(Math.max(...fees))}: your table has no charge for exactly ${fmt(a)}` : fmt(fees[0])}. ${parts(p, a)}.`];
+        used.slice(1).forEach(q2 => lines.push(`On ${providerDisplay(q2)}: ${fees.map(f => word(left(q2, a, f))).join(' or ')}. ${parts(q2, a)}.`));
+        if(fees.length === 1 && one > 0) lines.push(`For instance, 10 of them a day leave ${fmt(money2(one * 10))}, and ${fmt(money2(one * 260))} in 26 days.`);
+        if(fees.length === 1 && one <= 0) lines.push(`Your charge doesn't cover the fees on this one. Look at your charges in Settings.`);
+        const other = [2000, 10000, 20000].filter(x => x !== a).slice(0, 2).map(x => `${fmt(x)} leaves ${word(left(p, x, feeFor(x)[0]))}`); lines.push(`Other amounts on ${providerDisplay(p)}: ${other.join(', and ')}.`);
+        return say(fees.length > 1 ? `You make ${span2} from a ${fmt(a)} ${what} on ${providerDisplay(p)}.` : one < 0 ? `You lose ${fmt(-one)} on a ${fmt(a)} ${what} with ${providerDisplay(p)}.` : `You make ${fmt(one)} from a ${fmt(a)} ${what} on ${providerDisplay(p)}.`, lines, [type === 'Withdrawal' ? `How much will I make from a ${fmt(a)} transfer?` : `How much will I make from a ${fmt(a)} withdrawal?`, `How much do I charge for ${fmt(a)}?`]);
+      }
+      // Wherever an amount is written down.
+      case 'amount': {
+        const a = r.amount, same = x => Math.abs((x || 0) - a) < .5, found = [], own = role !== 'owner', put = (text, lines2) => found.push({ text, lines: lines2 || [] }), next = ['How much did we make today?', 'What happened today?'];
+        if(!own){
+          (settings.loanRepayments || []).filter(l => l.amount && same(l.amount)).slice(-1).forEach(l =>{
+            const d = dayKey(new Date()), on = l.from <= d && !(l.to && d > l.to), t = inTime(today).filter(x => !x.deleted), made = net(t);
+            put(`${fmt(a)} is ${l.name || 'your deduction'}, taken off every day at the ${PART_NAMES[l.part || 'closing']} report.`, [`From ${dayText(l.from)}${l.to ? ` to ${dayText(l.to)}` : ', with no end date'}.`, 'It left the account on purpose, so a report is not called short because of it.'].concat(on && made ? [`It is not taken off today's profit figure. ${signedFmt(made)} less ${fmt(a)} is ${signedFmt(money2(made - a))}.`] : []));
+          });
+          if(settings.capital && same(settings.capital)) put(`${fmt(a)} is your working capital, set in Settings.`);
+          (settings.takeOuts || []).filter(x => same(x.amount)).slice(-3).reverse().forEach(x => put(`${fmt(a)} was taken out on ${stampText(x.atMs)}${x.note ? `: ${x.note}` : ''}.`));
+          (settings.addIns || []).filter(x => same(x.amount)).slice(-3).reverse().forEach(x => put(`${fmt(a)} was added to the capital on ${stampText(x.atMs)}.`));
+          askReports(null).forEach(o =>{
+            const at = `the ${PART_NAMES[o.part]} report of ${dayOf(o.day)}`, c = countCompare(o.day, o.part);
+            if(o.diff !== null && same(Math.abs(o.diff)) ) put(`${fmt(a)} is how much ${at} was ${o.diff > 0 ? 'over' : 'short'} by.`, whyOff(o.day, o.part).slice(0, 1).map(f => f.text));
+            if(same(c.total)) put(`${fmt(a)} is the total counted in ${at}.`);
+            if(same(o.x.cash)) put(`${fmt(a)} is the cash counted in ${at}.`);
+            (o.x.terminals || []).filter(t => same(t.amount)).forEach(t => put(`${fmt(a)} is the ${t.name} balance in ${at}.`));
+            if(c.base && c.profit && same(c.profit)) put(`${fmt(a)} is the profit logged for ${at}.`);
+          });
+          const t = inTime(today).filter(x => !x.deleted); if(t.length && same(net(t))) put(`${fmt(a)} is today's profit, from ${n(t.length, 'transaction')}.`);
+        }
+        if(open.length && same(owed(open))) put(`${fmt(a)} is everything customers owe you, from ${n(open.length, 'customer')}.`);
+        allPending(true).filter(p => !p.deleted).forEach(p =>{
+          if(same(p.amount)) put(`${fmt(a)} was given to ${p.name} on ${dayText(p.givenDay)}. ${p.settled ? 'It is all paid back.' : `${fmt(owedLeft(p))} is left.`}`);
+          else if(!p.settled && same(owedLeft(p))) put(`${fmt(a)} is what ${p.name} still owes.`);
+          (p.payments || []).filter(y => same(y.amount) && !same(p.amount)).forEach(y => put(`${fmt(a)} was paid back by ${p.name} on ${stampText(y.atMs)}.`));
+        });
+        const all = transactions.filter(t => !t.deleted && same(t.amount) && (!own || t.loggedBy === currentUser.uid)).sort((x, y)=> Date.parse(y.date) - Date.parse(x.date));
+        if(all.length) put(`${n(all.length, 'transaction')} of ${fmt(a)}${own ? ' by you' : ''} in the records I have open, with ${signedFmt(net(all))} profit.`, all.slice(0, 3).map(t => `For instance, ${typeLabel(t)} on ${providerDisplay(t.provider)}, ${dayOf(dayKey(new Date(t.date)))} at ${clock(Date.parse(t.date))}, by ${nameFor(t.loggedBy)}: ${signedFmt(t.netProfit)} profit`));
+        if(!found.length) return say(`I can't find ${fmt(a)} in the records I have open.`, [`I looked at transactions, Pending${own ? '' : ', reports, deductions and money taken out or added'}.`, 'It may be older, or a sum of several things. Tell me what it was for and I can look again.'], own ? ['How much did we make today?', 'Who owes?'] : next);
+        return say(found[0].text, upTo(found[0].lines.concat(found.slice(1).flatMap(f => [f.text])), 8), next);
+      }
       case 'how': return say(r.how[1], r.how[2].filter(Boolean));
       case 'tips': {
         const tips = (settings.safetyTips || []).map(t => (t || '').trim()).filter(Boolean);
@@ -8037,8 +8217,13 @@
         return say(check.length ? `Not everything is settled. ${n(check.length, 'thing')} to check:` : 'Yes, as far as your records show.', check.concat(where, fine, blind), check.length ? ['Were we short this week?', 'What was deleted this week?', 'Who owes me?'] : ['Who owes me?', 'How are my staff doing?']);
       }
       case 'change': return say("I can only answer questions. I never change your records, so nothing here can be broken. Make that change on its own page.", [], ['What happened today?']);
-      case 'future': return say("I can't see the future or decide for you. I can tell you what your records show so far.", [], ['How much did we make this month?', 'Which day is best?']);
-      case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', [], ASK_START);
+      case 'future': {
+        // What the last days were like, as something to go by.
+        const by = {}; inTime({ from: new Date(+today.from - 7 * 86400000), to: today.from }).filter(t => !t.deleted && (role === 'owner' || t.loggedBy === currentUser.uid)).forEach(t =>{ const d = dayKey(new Date(t.date)); by[d] = (by[d] || 0) + t.netProfit; });
+        const d = Object.values(by), avg = d.length ? money2(d.reduce((a, x)=> a + x, 0) / d.length) : 0;
+        return say("I can't see the future or decide for you. I can tell you what your records show so far.", d.length && r.words.some(w => ['make', 'profit', 'earn', 'gain', 'get'].includes(w)) ? [`For instance, on ${n(d.length, 'day')} with transactions in the last 7, ${role === 'owner' ? 'the shop' : 'you'} made ${signedFmt(avg)} a day on average.`] : [], ['How much did we make this month?', 'Which day is best?']);
+      }
+      case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', ['For instance: How much was made this evening? What about the ₦5,000? How much will I make from a ₦10,000 withdrawal?', 'I can also tell you a story, give advice, or just chat.'], ASK_START);
       case 'profit': {
         // More than one shop: all of them together, then each. ask() has worked them out.
         if(r.shops){
@@ -8051,9 +8236,9 @@
           return say(`${r.yes ? (sum > 0) === (r.yes === 'profit') ? 'Yes. ' : 'No. ' : ''}${money(sum)[0].toUpperCase() + money(sum).slice(1)} ${when.label}, from ${n(k, 'transaction')} in ${r.shopId ? r.shops[0].name : n(got.length, 'shop')}.`, r.shopId && !missing ? [`Today: ${signedFmt(got[0].today)}`] : lines, next);
         }
         if(r.topShop) return say(`You have one shop in Ledger, with ${signedFmt(net(list))} profit ${when.label}.`, [], ['Which terminal made the most?']);
-        if(!list.length) return say(none, [], ['How much did we make yesterday?']);
+        if(!list.length) return say(none, spanLines(), ['How much did we make yesterday?']);
         if(!r.staff.length && r.words.some(w => ['each', 'every', 'per'].includes(w)) && r.words.some(w => /^(staffs?|workers?)$/.test(w))){ const by = spread(list, t => t.loggedBy, u => nameFor(u)); return say(`${signedFmt(net(list))} profit ${when.label}, by staff:`, by.map(x => `${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`), ['How are my staff doing?']); }
-        const lines = [], day = when.day, plain = !r.terminal && !r.type && !r.staff.length;
+        const lines = spanLines(), day = when.day, plain = !span && !r.terminal && !r.type && !r.staff.length;
         if(role === 'owner' && plain && day && counts[day]){
           const extra = money2(askReports(when).filter(o => comparedWith(counts[o.day], o.part)).reduce((a, o)=> a + (o.diff || 0), 0));
           if(Math.abs(extra) >= 1) lines.push(extra > 0 ? `Your reports counted ${fmt(extra)} more than that. Nobody has recorded where it came from, so I don't call it profit yet.` : `Your reports are also short by ${fmt(-extra)}, which isn't taken off this figure.`);
@@ -8070,9 +8255,9 @@
         return say(`${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.`, lines, [day ? 'Which hour was best?' : 'Which day was best?', 'How much did we pay in fees?', 'Were we short?']);
       }
       case 'count': {
-        if(!list.length) return say(none);
+        if(!list.length) return say(none, spanLines());
         const team = r.staff.length ? [] : spread(list, t => t.loggedBy, u => nameFor(u)).sort((a, b)=> b.n - a.n);
-        return say(`${n(list.length, kind)}${of} ${when.label}, worth ${fmt(sumOf(list, t => t.amount))}, with ${signedFmt(net(list))} profit.`, team.length > 1 ? team.map(x => `${x.name} logged ${x.n}, with ${signedFmt(x.net)} profit`) : [], ['Which hour was best?', 'Did any transaction lose money?']);
+        return say(`${n(list.length, kind)}${of} ${when.label}, worth ${fmt(sumOf(list, t => t.amount))}, with ${signedFmt(net(list))} profit.`, spanLines().concat(team.length > 1 ? team.map(x => `${x.name} logged ${x.n}, with ${signedFmt(x.net)} profit`) : []), ['Which hour was best?', 'Did any transaction lose money?']);
       }
       case 'fees': {
         if(!list.length) return say(none);
@@ -8089,7 +8274,7 @@
         return gone.length ? say(`${n(gone.length, 'deleted transaction')}${of} ${when.label}, worth ${fmt(sumOf(gone, t => t.amount))}.`, upTo(gone.map(t => `${providerDisplay(t.provider)} ${fmt(t.amount)}, logged ${when.day ? '' : dayText(dayKey(new Date(t.date))) + ' '}at ${clock(Date.parse(t.date))}${t.deletedBy ? `, deleted by ${nameFor(t.deletedBy)}` : ''}`))) : say(`No deleted transactions${of} ${when.label}.`);
       }
       case 'best': {
-        const w = r.when || (r.by === 'day' ? askWhen(['this', 'month']) : today), l = inTime(w).filter(t => !t.deleted && fits(t)), top = r.worst ? 'lowest' : 'highest';
+        const w = span ? { ...when, day: (r.when || today).day } : r.when || (r.by === 'day' ? askWhen(['this', 'month']) : today), l = span ? list : inTime(w).filter(t => !t.deleted && fits(t)), top = r.worst ? 'lowest' : 'highest';
         if(!l.length) return say(`No transactions logged${of} ${w.label}.`);
         const hour = h => logTimeFormat.format(new Date(2026, 0, 1, +h)).replace(':00', '');
         const by = r.by === 'day' && w.day ? 'hour' : r.by, s = by === 'hour' ? spread(l, t => new Date(t.date).getHours(), h => `${hour(h)} to ${hour(+h + 1)}`) : by === 'terminal' ? spread(l, t => t.provider, providerDisplay) : by === 'staff' ? spread(l, t => t.loggedBy, u => nameFor(u)) : spread(l, t => dayKey(new Date(t.date)), dayText);
@@ -8156,14 +8341,14 @@
         if(r.when && !day) return say('Ask for one day at a time, such as: OPay balance yesterday.');
         const d = day || last.day, at = r.part ? partsIn(counts[d]).find(p => reportOf(p) === r.part || p === r.part) : partsIn(counts[d]).pop();
         if(!at) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report was saved ${d === dayKey(new Date()) ? 'today' : 'on ' + dayText(d)}, so I don't know that balance.`, [], ['How much do I have?']);
-        const x = counts[d][at], whenAt = `${PART_NAMES[at]}, ${dayOf(d)} at ${clock(firstAt(x))}`, l = x.terminals || [], note = 'Entered in that report. I can\'t see the balance on the terminal itself.', next = ['How much do I have?', 'What is the pending balance?'];
+        const x = counts[d][at], whenAt = `${PART_NAMES[at]} report, ${dayOf(d)} at ${clock(firstAt(x))}`, l = x.terminals || [], note = 'Entered in that report. I can\'t see the balance on the terminal itself.', next = ['How much do I have?', 'What is the pending balance?'];
         if(r.terminal || r.all){
           const fit = l.filter(t => !r.terminal || terminalStem(t.name).toLowerCase() === terminalStem(providerDisplay(r.terminal)).toLowerCase());
-          if(!fit.length) return say(`${r.terminal ? providerDisplay(r.terminal) + ' has' : 'No terminal has'} ${r.terminal ? 'no ' : 'a '}balance in the ${whenAt} report.`, [], next);
-          return say(`${r.terminal ? providerDisplay(r.terminal) : 'All terminals'}: ${fmt(sumOf(fit, t => t.amount || 0))} at the ${whenAt} count.`, (fit.length > 1 ? fit.map(t => `${t.name}: ${fmt(t.amount || 0)}`) : []).concat(note), next);
+          if(!fit.length) return say(`${r.terminal ? providerDisplay(r.terminal) + ' has' : 'No terminal has'} ${r.terminal ? 'no ' : 'a '}balance in the ${whenAt}.`, [], next);
+          return say(`${r.terminal ? providerDisplay(r.terminal) : 'All terminals'}: ${fmt(sumOf(fit, t => t.amount || 0))} in the ${whenAt}.`, (fit.length > 1 ? fit.map(t => `${t.name}: ${fmt(t.amount || 0)}`) : []).concat(note), next);
         }
-        if(r.cash) return say(`Cash: ${fmt(x.cash || 0)} at the ${whenAt} count.`, ['Entered in that report.'], next);
-        if(r.part || r.when){ const c = countCompare(d, at); return say(`${fmt(c.total)} at the ${whenAt} count.`, [`In cash and terminals: ${fmt(money2(c.total - c.pending))}`, `Owed by customers: ${fmt(c.pending)}`], next); }
+        if(r.cash) return say(`Cash: ${fmt(x.cash || 0)} in the ${whenAt}.`, ['Entered in that report.'], next);
+        if(r.part || r.when){ const c = countCompare(d, at); return say(`${fmt(c.total)} in the ${whenAt}.`, [`In cash and terminals: ${fmt(money2(c.total - c.pending))}`, `Owed by customers: ${fmt(c.pending)}`], next); }
         return askWork({ ...r, about: 'capital' });
       }
       case 'expected': case 'capital': {
@@ -8316,23 +8501,23 @@
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   // The conversation is cleared 7 minutes after the last question, so the next person to pick up the phone doesn't read it.
   const ASK_KEEP_MS = 7 * 60000, plainHtml = t => escapeHtml(t);
-  let askLog = [], askLast = null, askShop = null, askBusy = false, askAt = 0, askTimer = null;
+  let askLog = [], askLast = null, askShop = null, askOffer = null, askBusy = false, askAt = 0, askTimer = null;
   function clearOldAsk(){
     if(!askLog.length || askBusy || Date.now() - askAt < ASK_KEEP_MS) return;
-    askLog = []; askLast = null;
+    askLog = []; askLast = null; askOffer = null;
     if(sheet === 'ask' && $('#askLog')) $('#askLog').innerHTML = askHtml();
   }
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}</div></div>`;
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from what is recorded in Ledger. I never change anything.' : "I can teach you the work, advise you, and tell you what to do when something goes wrong. For anything the owner must decide, wait for them."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
     if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
-      askLog = []; askLast = null; askBusy = false; }
+      askLog = []; askLast = null; askOffer = null; askBusy = false; }
     clearOldAsk();
     const body = $('#sheetBody');
     if(!$('#askForm')){
@@ -8346,7 +8531,7 @@
   // and go back RECENT_DAYS. null: there's only one shop, or the question is about part of this one.
   async function askShops(r, still){
     const list = shopList().filter(s => !shopOff(s) && (!r.shopId || s.id === r.shopId)), from = r.when ? r.when.from : new Date(new Date().setHours(0, 0, 0, 0)), to = r.when ? r.when.to : new Date(8.64e15);
-    if(role !== 'owner' || r.about !== 'profit' || (list.length < 2 && !r.shopId) || r.here || r.terminal || r.type || r.staff.length || r.customers.length) return null;
+    if(role !== 'owner' || r.about !== 'profit' || (list.length < 2 && !r.shopId) || r.here || r.part || r.terminal || r.type || r.staff.length || r.customers.length) return null;
     if(from.toISOString() < recentSinceISO()){ if(r.shopId) Object.assign(r, { about: 'fact', fact: 'elsewhere' }); else r.olderShops = true; return null; }
     watchOthers();
     list.forEach(s =>{ const o = others[s.id]; if(o && !o.txStop){ o.txReady = false; watchShopTx(o); } });
@@ -8365,6 +8550,8 @@
     const who = currentUser.uid, shop = bizId, still = () => bizId === shop && currentUser && currentUser.uid === who, draw = ()=>{ if(sheet === 'ask' && still()){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
     clearOldAsk();
     askLog.push({ me: true, text: q }); askBusy = true; askAt = Date.now(); draw();
+    if(askOffer && askYes(q)) q = askOffer;
+    askOffer = null;
     const answers = [];
     for(const part of askParts(q, askLast)){
       const one = await askOne(part, still, askWhen(askWords(q)));
@@ -8374,6 +8561,9 @@
     askBusy = false;
     askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     const last = answers[answers.length - 1];
+    if(!answers[0].chat && !answers[0].tale) answers[0].text = askHello(q) + answers[0].text;
+    answers.slice(0, -1).forEach(x =>{ x.say = null; });
+    askOffer = last.offer || null;
     if(answers.length > 1 && !last.pick) last.next = [...new Set(answers.flatMap(x => x.pick ? [] : x.next || []))].slice(0, 4);
     askLog.push(...answers); if(askLog.length > 60) askLog = askLog.slice(-60);
     draw();
@@ -8389,9 +8579,11 @@
       if(older && olderState === 'idle') await loadOlderTransactions();
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
       if(!still() || !role) return null;
-      if(!['tale', 'life'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
+      r.quiet = !txReady || !countsReady || !pendingReady;
+      if(!['tale', 'life', 'chat'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat'].includes(r.about)) askLast = r; }
+      if(r.about === 'chat') a.chat = true; else askAside(r, a);
     }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: [] }; }
     return still() ? a : null;
   }

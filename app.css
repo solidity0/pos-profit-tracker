@@ -1368,6 +1368,7 @@
   .ask-me{ width: fit-content; max-width: 85%; margin: 18px 0 10px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--text); color: var(--surface); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; scroll-margin-top: 12px; }
   .ask-it{ display: flex; gap: 10px; padding: 14px; border: 1.5px solid var(--line-soft); border-radius: 4px 16px 16px 16px; background: var(--surface); color: var(--text); } .ask-it > svg{ flex: none; width: 19px; height: 19px; margin-top: 1px; } .ask-it > div{ flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ask-it + .ask-it{ margin-top: 8px; } .ask-it p{ margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.45; } .ask-it.wait{ width: fit-content; font-size: 13px; color: var(--muted-strong); }
+  .ask-say{ display: block; margin-top: 10px; color: var(--muted-strong); font-size: 13px; line-height: 1.45; }
   .ask-it ul{ margin: 10px 0 0; padding: 0; list-style: none; } .ask-it li{ padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.45; } .ask-it li:last-child{ padding-bottom: 0; }
   .ask-next{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-hello + .ask-next{ justify-content: center; }
   .ask-next button{ min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
