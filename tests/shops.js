@@ -169,7 +169,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story.png') });
   check('...fits the screen', await sp.evaluate(()=> [...document.querySelectorAll('.ask-tale span, .ask-next.pick button')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth)));
   await sp.locator('.ask-next.pick button').first().click();
-  check('...and tapping an answer teaches the lesson', await until(async()=> /^(That's right\. Well done!|Good try\.)[\s\S]*Try it today:[\s\S]*finished 1 of 20 stories/.test(await sp.locator('.ask-it').last().innerText())), await sp.innerText('#askLog'));
+  check('...and tapping an answer teaches the lesson', await until(async()=> /^(That's right\. Well done!|Good try\.)[\s\S]*Try it today:[\s\S]*finished 1 of 35 stories/.test(await sp.locator('.ask-it').last().innerText())), await sp.innerText('#askLog'));
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story-answer.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
   // 7 minutes after the last question, the conversation is gone.
