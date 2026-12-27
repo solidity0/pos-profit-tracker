@@ -2816,9 +2816,10 @@
   // The Filter lives in the side menu; Transaction Log and Performance Overview both follow it and say what it's set to.
   function renderFilterSummary(){
     const periods = { today: 'Today', week: 'This week', month: 'This month', all: 'All time', custom: customRangeLabel() };
-    const provider = state.providerFilter === 'All' ? 'All providers' : providerDisplay(state.providerFilter);
+    const provider = state.providerFilter === 'All' ? 'All' : providerDisplay(state.providerFilter);
     const person = state.loggedByFilter === 'All' ? 'Everyone' : nameFor(state.loggedByFilter);
-    const html = `Showing: <strong>${escapeHtml(periods[state.period] || '')}</strong> · ${escapeHtml(provider)} · <strong>${escapeHtml(person)}</strong>`;
+    // A line each, the values lined up under one another. (A date is never split between lines.)
+    const html = [['Showing', (periods[state.period] || '').replace(/(\d) (\p{L}+) (\d{4})( –)?/gu, (m)=> m.replace(/ /g, '\u00a0'))], ['Providers', provider], ['Logged by', person]].map(([k, v]) => `<span>${k}: </span><strong>${escapeHtml(v)}</strong>`).join('');
     document.querySelectorAll('.filter-summary-text').forEach(el => { el.innerHTML = html; });
   }
   document.querySelectorAll('.filter-summary').forEach(b => b.addEventListener('click', ()=>{
