@@ -587,6 +587,11 @@
   .month-row > i::before{ content: ''; display: block; width: var(--w); height: 100%; border-radius: 4px; background: var(--text); }
   .month-row.then > i::before{ background: var(--muted); }
   .month-row.term-c > i::before{ background: var(--ts); }
+  .month-past{ display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; font-size: 13px; color: var(--text); }
+  .month-past + .month-past{ border-top: 1px solid var(--line-soft); }
+  .month-past small{ display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted); }
+  .month-past strong{ font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .month-more{ display: block; margin: 6px auto 0; padding: 8px 12px; background: none; border: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .month-term{ display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 600; }
   .month-term .provider-avatar{ margin-right: 0; flex: none; }
   .month-term small{ font-weight: 500; }

@@ -23,5 +23,7 @@ is('the provider and person picked in the Filter are followed', run('2026-12-15T
 const w = run('2026-12-15T12:00', [tx('2026-12-04T09:00', 100), tx('2026-12-04T10:00', 100), tx('2026-12-11T09:00', 400), tx('2026-12-07T09:00', 250)]).week;
 check('each day of the week is the average of its days', w[4] === 300 && w[0] === 250, JSON.stringify(w));
 check('...and one with nothing logged has no figure', w[6] === null && w[1] === null);
+const m = run('2027-02-10T12:00', [tx('2025-03-05T09:00', 9), tx('2026-12-31T23:59', 5), tx('2026-12-01T00:00', 6), tx('2027-01-01T00:00', 7), tx('2027-02-03T09:00', 8), tx('2026-12-09T09:00', 9e6, { deleted: true })]).months;
+check('past months are listed newest first, without this month, deleted ones or empty months', m.map(x => dayKey(x.at) + '=' + x.net + '/' + x.n).join() === '2027-01-01=7/1,2026-12-01=11/2,2025-03-01=9/1', m.map(x => dayKey(x.at) + '=' + x.net).join());
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
