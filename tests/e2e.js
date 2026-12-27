@@ -236,13 +236,14 @@ function sideAware(p){
   check('...with Activity, Settings and Tips as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
-  check('Performance Overview says what the Filter is set to', /^Showing: .+ · .+ · .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
+  check('Performance Overview says what the Filter is set to', /^Showing: .+Providers: All.*Logged by: .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
   if(!(await op.isVisible('#logContent'))) await op.click('#logToggle');
   check('Transaction Log says the same', (await op.textContent('#logFilterSummary .filter-summary-text')) === (await op.textContent('#filterSummaryText')));
+  check('...each on a line of its own, the values lined up', await op.evaluate(()=>{ const r = [...document.querySelectorAll('#logFilterSummary strong')].map(e => e.getBoundingClientRect()); return r.length === 3 && new Set(r.map(x => Math.round(x.left))).size === 1 && r[0].bottom <= r[1].top && r[1].bottom <= r[2].top; }));
   await op.click('#logFilterSummary');
   check('...and tapping it opens the Filter too', await until(()=> op.isVisible('#periodTabs')));
   await op.click('#periodTabs button[data-val="week"]');
-  check('...a new period shows in both', await until(()=> op.evaluate(()=> [...document.querySelectorAll('.filter-summary-text')].map(e => e.textContent).filter(t => /^Showing: This week · /.test(t)).length === 2)));
+  check('...a new period shows in both', await until(()=> op.evaluate(()=> [...document.querySelectorAll('.filter-summary-text')].map(e => e.textContent).filter(t => /^Showing: This weekProviders: /.test(t)).length === 2)));
   await op.click('#periodTabs button[data-val="today"]');
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   // Apply goes back to the list it was opened from.

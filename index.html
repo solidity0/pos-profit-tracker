@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=a39bb990" />
+<link rel="stylesheet" href="app.css?v=a0ab69ca" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -300,7 +300,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     </button>
     <div class="txcount log-count" id="logCount">0 transactions</div>
     <div id="logContent" class="scroll-panel" style="display:none;">
-      <button type="button" class="filter-summary" id="logFilterSummary" aria-label="Change the filter"><span class="filter-summary-text">Showing: Today</span><span class="filter-summary-change">Change ›</span></button>
+      <button type="button" class="filter-summary" id="logFilterSummary" aria-label="Change the filter"><span class="filter-summary-text"><span>Showing: </span><strong>Today</strong></span><span class="filter-summary-change">Change ›</span></button>
       <button class="clearbtn" id="clearLogBtn" style="display:none;">Clear</button>
       <button class="clearbtn sharebtn" id="logSharePdfBtn" type="button" style="display:none;">Share PDF</button>
       <div class="log-search field">
@@ -328,7 +328,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="summary-content" id="summaryContent" style="display:none;">
      <div class="perf-sections">
      <!-- Which entries everything shows; the Filter itself is in the side menu. -->
-     <button type="button" class="filter-summary" id="filterSummary" aria-label="Change the filter"><span class="filter-summary-text" id="filterSummaryText">Showing: Today</span><span class="filter-summary-change">Change ›</span></button>
+     <button type="button" class="filter-summary" id="filterSummary" aria-label="Change the filter"><span class="filter-summary-text" id="filterSummaryText"><span>Showing: </span><strong>Today</strong></span><span class="filter-summary-change">Change ›</span></button>
      <section class="perf-section" id="perfFilters">
       <button class="perf-section-toggle" type="button" aria-expanded="false" aria-controls="perfFiltersBody"><span class="perf-section-title">Money in &amp; out</span><span class="perf-caret">▶</span></button>
       <div class="perf-section-body" id="perfFiltersBody" hidden>
@@ -912,6 +912,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=30bdaa40"></script>
+<script src="app.js?v=fac2e5ee"></script>
 </body>
 </html>
