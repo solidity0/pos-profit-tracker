@@ -170,7 +170,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#countEditBtn');
   check('changing it brings every cash box back', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:3"]')) === '7,600' && (await op.$$('#cashBoxes input')).length === 4));
   await op.click('#countPart button[data-val="closing"]');
-  check('the closing starts with four empty cash boxes', await until(async()=> (await op.$$('#cashBoxes input')).length === 4 && (await op.inputValue('#countFields input[data-key="cash:0"]')) === ''));
+  check('the closing starts with as many cash boxes as the opening, empty', await until(async()=> (await op.$$('#cashBoxes input')).length === 4 && (await op.inputValue('#countFields input[data-key="cash:0"]')) === ''));
   await op.click('#countPart button[data-val="opening"]');
 
   // ---------- a day's work ----------
@@ -412,9 +412,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('under it, what was made between the two totals, and so far today', (await text(op, '.count-made')) === 'Total profit made ₦200Afternoon to Evening · Whole day ₦100', await text(op, '.count-made'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'profit-made.png') });
   await op.click('#countPart button[data-val="closing"]'); await wait(200);
-  check('a report opens with four cash boxes even when the one before used five', (await op.$$('#cashBoxes input')).length === 4, String((await op.$$('#cashBoxes input')).length));
+  check('a report opens with as many cash boxes as the one before used, when that was more than four', (await op.$$('#cashBoxes input')).length === 5 && await op.$$eval('#cashBoxes input', e => e.every(i => !i.value)), String((await op.$$('#cashBoxes input')).length));
   await op.click('#countPart button[data-val="evening"]'); await op.click('#countEditBtn'); await wait(200);
-  check('...but editing that one shows all five', (await op.$$('#cashBoxes input')).length === 5, String((await op.$$('#cashBoxes input')).length));
+  check('...and editing that one shows all five', (await op.$$('#cashBoxes input')).length === 5, String((await op.$$('#cashBoxes input')).length));
   await report('closing', { 'cash:0': 877, 't:Opay': 888 });
   check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,265Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,065Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));

@@ -5322,9 +5322,9 @@
       countFormKey = key;
       const from = saved || (countPart === 'opening' && prev && !handed ? prev.report : null);
       const start = {};
-      const parts = cashPartsOf(from);
-      // Four, or more when more than that are filled in already. Boxes added or removed (✕) on this form stay that way.
-      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : CASH_BOXES_START, parts.length);
+      const parts = cashPartsOf(from), used = handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
+      // Four, or as many as the last report used when that was more. Boxes added or removed (✕) on this form stay that way.
+      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : CASH_BOXES_START, used);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
