@@ -44,6 +44,12 @@ function mailServer(state){
   });
 }
 function parseMail(raw){
+  // With a file attached, the message itself is the first part and the file the second.
+  const mixed = raw.match(/^Content-Type: multipart\/mixed; boundary="([^"]+)"/m);
+  if(mixed){
+    const [head, first, file] = raw.split('--' + mixed[1]), top = head.slice(0, head.indexOf('Content-Type:')), cut = file.indexOf('\r\n\r\n');
+    return { ...parseMail(top + first.trimStart()), raw, attachment: { name: file.match(/filename="([^"]+)"/)[1], text: Buffer.from(file.slice(cut + 4), 'base64').toString() } };
+  }
   const cut = raw.indexOf('\r\n\r\n'), headers = {};
   raw.slice(0, cut).split('\r\n').forEach(l =>{ const i = l.indexOf(': '); headers[l.slice(0, i).toLowerCase()] = l.slice(i + 2); });
   const parts = raw.slice(cut).split('--' + headers['content-type'].match(/boundary="([^"]+)"/)[1]).slice(1, 3)
@@ -60,7 +66,7 @@ export async function startEmailService({ port = 0, ipLimit = null, addressLimit
   const env = {
     APP_URL: `${APP_ORIGIN}/index.html?emulator=1`, APP_ORIGIN, PROJECT_ID: 'ledger-3c7f0', WEB_API_KEY: 'test',
     SENDER_NAME: 'Ledger', SENDER_EMAIL: 'sender@test.com', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
-    IDENTITY_BASE: emu.AUTH + '/identitytoolkit.googleapis.com'
+    IDENTITY_BASE: emu.AUTH + '/identitytoolkit.googleapis.com', FIRESTORE_BASE: emu.DB
   };
   if(ipLimit) env.IP_LIMIT = limiter(ipLimit);
   if(addressLimit) env.ADDRESS_LIMIT = limiter(addressLimit);

@@ -531,14 +531,16 @@
   .settings-box .switchrow label{ font-size: 14.5px; font-weight: 600; }
   .settings-box .switchrow input[type="checkbox"]{ flex: none; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--line-soft); -webkit-appearance: none; appearance: none; cursor: pointer; transition: background .16s; }
   .settings-box .switchrow input[type="checkbox"]::after{ content:''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .16s; }
-  .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--deepgreen); }
-  .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); }
+  /* On is black in day mode and white in dark mode, with the knob the other way round. */
+  .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--text); }
+  .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); background: var(--surface); }
   .settings-box .switchrow input[type="checkbox"]:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   /* The terminals a shop uses: on or off in the company's own colour, with what each takes. */
   .settings-box .uses-row{ flex-wrap: wrap; row-gap: 0; }
   .settings-box .uses-row:first-child{ border-top: none; }
   .settings-box .uses-row label{ display: flex; align-items: center; flex: 1; min-height: 54px; cursor: pointer; }
   .settings-box.term-c .switchrow input[type="checkbox"]:checked{ background: var(--tc); }
+  .settings-box.term-c .switchrow input[type="checkbox"]:checked::after{ background: #fff; }
   .term-head{ display: flex; flex-direction: column; align-items: center; gap: 9px; margin: 0 -14px; padding: 16px 16px 14px; background: var(--surface-2); text-align: center; }
   .term-head .provider-avatar{ width: 36px; height: 36px; margin: 0; border-radius: 10px; }
   .term-head .provider-avatar.letter{ font-size: 17px; }
@@ -697,11 +699,26 @@
   .cash-card .field input[type="date"]{ min-width: 0; max-width: 100%; padding-left: 8px; padding-right: 8px; }
   @media (max-width: 420px){ .cash-card .field input[type="date"]{ font-size: 13.5px; } }
   @media (max-width: 420px) and (pointer: coarse){ .cash-card .field input[type="date"]{ font-size: 16px; } .cash-dates{ grid-template-columns: minmax(0, 1fr) !important; } }
+  /* The list of who owes comes first: adding one is behind a button that opens the form. */
+  .pending-new{ display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 48px; margin: 0; border: 1.5px solid var(--line-soft); border-radius: 12px; background: none; color: var(--text); font: 600 13.5px 'Inter', sans-serif; cursor: pointer; }
+  .pending-new svg{ width: 18px; height: 18px; transition: transform .16s; }
+  .pending-new[aria-expanded="true"] svg{ transform: rotate(45deg); }
+  #pendingForm{ margin-top: 16px; }
+  #pendingList{ margin-top: 14px; }
+  /* An iPhone shows an empty date as a flat, blank box: give it the height and words of the others. */
+  .cash-card .field input[type="date"]{ min-height: 48px; }
+  @supports (-webkit-touch-callout: none){
+    .cash-card .field input[type="date"]{ -webkit-appearance: none; appearance: none; }
+    .cash-card .field input[type="date"]:invalid::before{ content: 'Choose a date'; flex: 1; text-align: center; color: var(--muted); }
+    .cash-card .field input[type="date"]:invalid::-webkit-date-and-time-value{ display: none; }
+  }
   /* Four columns wide: Pending and Daily Reports take half the row each, with their boxes spread across. */
   @media (min-width: 1400px){
     .dashboard-row > .cash-card{ grid-column: span 2; }
-    #pendingContent[style*="block"]{ display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
-    #pendingContent > :not(.row2){ grid-column: 1 / -1; }
+    #pendingForm:not([hidden]){ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
+    #pendingForm > .row2{ display: contents; }
+    #pendingForm > .hint{ grid-column: 1 / -1; }
+    #pendingForm > .addbtn{ align-self: end; height: 48px; margin: 0 0 14px; }
     #pendingList:has(.owed-item + .owed-item){ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
     #countFields .row2:has(> :nth-child(3)){ grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #countFields .row2:has(> :nth-child(4)){ grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -721,6 +738,25 @@
   .paid-step strong, .paid-step span, .paid-step small{ display: block; overflow-wrap: anywhere; }
   .paid-step strong{ color: var(--text); }
   .paid-step small{ font-size: 11px; color: var(--muted); }
+  .owed-meta .due{ display: inline-block; }
+  .owed-info{ display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .owed-remind{ flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1.5px solid var(--line-soft); border-radius: 999px; background: none; color: var(--text); font: 600 12px 'Inter', sans-serif; text-decoration: none; cursor: pointer; }
+  .owed-remind svg, .owed-reach svg{ width: 16px; height: 16px; }
+  .owed-ways[aria-expanded="true"]{ background: var(--text); border-color: var(--text); color: var(--surface); }
+  /* The owner's two ways to reach a customer. */
+  .owed-reach{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .owed-reach a{ display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; color: var(--text); font: 600 13px 'Inter', sans-serif; text-decoration: none; }
+  /* Shortages by staff: a line for each person, opening to each report that was short. */
+  .short-item{ border-top: 1px solid var(--line-soft); }
+  .short-item > summary, .short-item.none{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 13.5px; font-weight: 700; color: var(--text); text-align: left; }
+  .short-item > summary{ list-style: none; }
+  .short-item > summary::-webkit-details-marker{ display: none; }
+  .short-item span{ min-width: 0; overflow-wrap: anywhere; }
+  .short-item small{ display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+  .short-item strong{ flex: none; font-variant-numeric: tabular-nums; }
+  .short-item.none strong{ color: var(--muted); font-weight: 600; }
+  .short-item .count-line{ padding: 8px 0 8px 12px; border-left: 2px solid var(--line-soft); }
+  .short-item .count-line:last-child{ margin-bottom: 12px; }
   .owed-actions{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
   .owed-actions button{ padding: 9px 12px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
   .owed-actions button.armed{ border-color: var(--accent); color: var(--accent); }

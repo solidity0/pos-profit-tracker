@@ -193,6 +193,10 @@ console.log('--- pending (the team adds and records payments; corrections leave 
   await expect('staff adds one as someone else', false, ()=>setDoc(owed('SA','p2'), debt(A)));
   await expect('staff adds one already paid', false, ()=>setDoc(owed('SA','p2'), debt(SA, { paid:30000, settled:true })));
   await expect('staff adds one with no amount', false, ()=>setDoc(owed('SA','p2'), debt(SA, { amount:0 })));
+  await expect('staff adds one with a phone number', true, ()=>setDoc(owed('SA','ph'), debt(SA, { phone:'2348031234567' })));
+  await expect('staff adds one with something else as the number', false, ()=>setDoc(owed('SA','ph2'), debt(SA, { phone:'0803 <b>' })));
+  await expect('staff corrects the number, leaving a record', true, ()=>updateDoc(owed('SA','ph'), { phone:'2348031234568', edits:[{ by:SA, atMs:1, from:30000, to:30000, name:'Ada', what:'x' }] }));
+  await expect('staff corrects the number with no record', false, ()=>updateDoc(owed('SA','ph'), { phone:'2348031234569' }));
   await expect('staff records a part payment', true, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 10000), settled:false }));
   const first = [{ amount:10000, day:'2026-12-24', by:SA, atMs:1 }];
   await expect('staff records more than is left', false, ()=>updateDoc(owed('SA','p1'), { ...pay(SA, 25000, first), settled:true }));

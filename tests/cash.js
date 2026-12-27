@@ -107,8 +107,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
 
   // ---------- pending, given before today ----------
   await card(op, 'pending');
-  const owe = async (p, name, amount, given, due) => { await p.fill('#pendingName', name); await p.fill('#pendingAmount', amount); await p.fill('#pendingGiven', given); if(due) await p.fill('#pendingDue', due); await p.click('#pendingAddBtn'); };
-  await op.click('#pendingAddBtn');
+  const owe = async (p, name, amount, given, due) => { if(!(await p.isVisible('#pendingForm'))) await p.click('#pendingNewBtn'); await p.fill('#pendingName', name); await p.fill('#pendingPhone', '0803 123 4567'); await p.fill('#pendingAmount', amount); await p.fill('#pendingGiven', given); if(due) await p.fill('#pendingDue', due); await p.click('#pendingAddBtn'); };
+  check('Pending opens on who owes, with the form for adding one closed', !(await op.isVisible('#pendingForm')) && await op.isVisible('#pendingNewBtn') && await op.isVisible('#pendingList'));
+  await op.click('#pendingNewBtn'); await op.click('#pendingAddBtn');
   check('pending needs a name', /customer's name/.test(await text(op, '#pendingStatus')));
   await owe(op, 'Ada', '30000', ymd(-3), ymd(-1)); await owe(op, 'Jim', '1500', ymd(-3)); await owe(op, 'Chidi', '39800', ymd(-3));
   await owe(op, 'Amaka', '27000', ymd(-3), ymd(2)); await owe(op, 'Anita <b>', '2000', ymd(-3));
@@ -353,7 +354,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the buttons of an entry fit on one line', await op.evaluate(()=> new Set([...document.querySelector('.owed-actions').children].map(b => b.offsetTop)).size === 1));
   await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-edit-phone.png') });
   await op.fill('#pendingEditAmount', '1250');
+  await op.evaluate(()=>{ const i = document.getElementById('pendingEditName'); i.focus(); i.setSelectionRange(1, 3); });
   await owe(sp, 'Zed', '100', ymd(0)); await until(async()=> /Zed/.test(await text(op, '#pendingList')));
+  check('...and the cursor stays where it was when a teammate adds one', await op.evaluate(()=>{ const i = document.activeElement; return i.id === 'pendingEditName' && i.selectionStart === 1 && i.selectionEnd === 3; }));
   check('...and keeps what is typed when a teammate adds one', (await op.inputValue('#pendingEditAmount')) === '1,250');
   await twice(op, '.owed-item:has-text("Zed") .owed-remove'); await until(async()=> !/Zed/.test(await text(op, '#pendingList')));
   await op.fill('#pendingEditName', 'Tunde B'); await op.click('.owed-edit-save');
@@ -721,6 +724,95 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=>{ const c = document.getElementById('countContent'); if(c.style.display !== 'block') document.getElementById('countToggle').click(); document.getElementById('countCard').scrollIntoView(); }); await wait(400);
   const was = await op.evaluate(()=> Math.round(scrollY)); await refresh();
   check('a refresh with Daily Reports open keeps it open, at the same place', await op.isVisible('#countPart') && await until(()=> op.evaluate(y => Math.abs(scrollY - y) < 60, was)), was + ' / ' + await op.evaluate(()=> scrollY));
+  // ---------- shortages by staff ----------
+  const V = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(V) } } : { mapValue: { fields: F(v) } };
+  const F = o => Object.fromEntries(Object.entries(o).map(([k, v])=> [k, V(v)]));
+  const rep = (by, ago, cash, more) => Object.assign({ by, atMs: Math.round(Date.now() - ago * 86400e3), cash, cashParts: [cash], terminals: [], profit: 0, txCount: 0, pending: 0 }, more);
+  const over = part => ({ basePart: part, basePending: 0, baseProfit: 0, added: 0, takenOut: 0 });
+  await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(-20)}`, F({ day: ymd(-20), opening: rep(STAFF, 20.4, 100000), closing: rep(STAFF, 20, 98500, over('opening')) }));
+  await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(-21)}`, F({ day: ymd(-21), opening: rep(STAFF, 21.4, 100000), closing: rep(STAFF, 21, 101000, over('opening')) }));
+  await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(-22)}`, F({ day: ymd(-22), opening: rep(OWNER, 22.4, 99300, { from: { day: ymd(-23), part: 'closing', by: STAFF, total: 100000, profit: 0 } }) }));
+  const person = (p, who) => p.evaluate(w =>{ const e = [...document.querySelectorAll('#shortList > .short-item')].find(x => x.querySelector('span').firstChild.textContent === w); return e ? { all: e.textContent, sum: e.querySelector('strong').textContent, lines: [...e.querySelectorAll('.past-report')].map(l => l.dataset.day + ' ' + l.dataset.part + ' ' + l.querySelector('strong').textContent) } : null; }, who);
+  check('a short report counts against whoever saved it', await until(async()=> (await person(op, 'Helper'))?.lines.includes(`${ymd(-20)} closing −₦1,500`)), JSON.stringify(await person(op, 'Helper')));
+  const helper = await person(op, 'Helper'), money = t => +t.replace(/[^\d.]/g, '');
+  check('...the total is the sum of theirs, and money over is not in it', money(helper.sum) === helper.lines.reduce((a, l)=> a + money(l.split('₦')[1]), 0) && !helper.lines.some(l => l.startsWith(ymd(-21))) && /Short in \d+ of \d+ reports/.test(helper.all), JSON.stringify(helper));
+  await until(async()=> (await person(op, 'At handovers'))?.lines.includes(`${ymd(-22)} opening −₦700`));
+  const handed = await person(op, 'At handovers');
+  check('less than was handed over is kept apart, on nobody\'s total', !!handed && handed.lines.includes(`${ymd(-22)} opening −₦700`) && /Helper to Boss/.test(handed.all) && !JSON.stringify(await person(op, 'Boss')).includes(ymd(-22)), JSON.stringify(handed));
+  check('staff do not see it', !(await sp.isVisible('#shortWrap')) && (await sp.textContent('#shortList')) === '');
+  await op.evaluate(()=>{ document.getElementById('shortWrap').open = true; document.querySelectorAll('#shortList details').forEach(d => d.open = true); });
+  await op.click(`#shortList .past-report[data-day="${ymd(-20)}"]`);
+  check('tapping one opens that report', await until(()=> op.evaluate(d => document.getElementById('countDay').value === d, ymd(-20))));
+  // ---------- a reminder on WhatsApp ----------
+  await op.evaluate(()=>{ if(!document.querySelector('#pendingList').offsetParent) document.getElementById('pendingToggle').click(); });
+  await owe(op, 'Late & Co', '4500', ymd(-9), ymd(-3)); await until(async()=> /Late & Co/.test(await text(op, '#pendingList')));
+  const wa = async name => { const item = op.locator(`.owed-item:has-text("${name}")`), a = item.locator('.owed-wa'); if(!(await a.count())) await item.locator('.owed-ways').click({ timeout: 2000 }); return { to: new URL(await a.getAttribute('href')), blank: await a.getAttribute('target') }; };
+  const late = await wa('Late & Co');
+  check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
+  check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
+  await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'No Phone'); await op.fill('#pendingAmount', '100');
+  for(const bad of ['', '0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /Enter the customer's phone number/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
+  await op.fill('#pendingPhone', '+234 0805-555 0000'); await op.click('#pendingAddBtn');
+  check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
+  await emu.adminWrite(`businesses/${OWNER}/pending/old`, Object.assign(F({ name: 'Old One', amount: 700, givenDay: ymd(-1), paid: 0, loggedBy: OWNER }), { payments: { arrayValue: {} }, settled: { booleanValue: false }, deleted: { booleanValue: false }, dueDay: { nullValue: null }, lastPaidAt: { nullValue: null }, createdAt: { timestampValue: new Date().toISOString() } }));
+  const oldOne = sp.locator('.owed-item:has-text("Old One")');
+  check('one added before has no number yet, and asks for it', await until(async()=> /Add number/.test(await oldOne.textContent())));
+  await oldOne.locator('.owed-number').click();
+  check('...opening its details at the number', await sp.evaluate(()=> document.activeElement.id === 'pendingEditPhone'));
+  await sp.keyboard.type('08077778888'); await sp.click('.owed-edit-save');
+  check('...and staff can then remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
+  check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
+  check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
+  const lateOne = op.locator('.owed-item:has-text("Late & Co")');
+  if(!(await lateOne.locator('.owed-reach').count())) await lateOne.locator('.owed-ways').click();
+  check('Remind gives the owner two ways: call and WhatsApp', await until(async()=> (await lateOne.locator('.owed-reach a').allTextContents()).join() === 'Call,WhatsApp') && (await lateOne.locator('.owed-call').getAttribute('href')) === 'tel:+2348031234567');
+  await lateOne.locator('.owed-ways').click();
+  check('...and closes them when tapped again', await until(async()=> (await op.locator('.owed-reach').count()) === 0));
+  check('staff go straight to WhatsApp', await until(async()=> /^https:\/\/wa\.me\/2348031234567\?/.test(await sp.locator('.owed-item:has-text("Late & Co") .owed-remind').getAttribute('href'))) && (await sp.locator('.owed-call').count()) === 0);
+  // ---------- the emails to the owner (the email service itself has its own tests) ----------
+  const posts = [], up = { ok: true };
+  for(const p of [op, sp]) await p.context().route('http://127.0.0.1:8787/**', r =>{
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+    if(r.request().method() === 'POST') posts.push({ path: new URL(r.request().url()).pathname, body: JSON.parse(r.request().postData()), ok: up.ok });
+    return r.fulfill({ status: up.ok ? 200 : 502, headers: cors, contentType: 'application/json', body: '{}' });
+  });
+  const mails = path => posts.filter(x => x.path === path && x.ok), week = ago => emu.adminWrite(`businesses/${OWNER}/settings/backup`, F({ atMs: Date.now() - ago * 86400e3, count: 5 }));
+  await week(2);
+  for(const p of [op, sp]) await p.evaluate(()=> Object.keys(localStorage).filter(k => k.startsWith('ledger_summaryDue_')).forEach(k => localStorage.removeItem(k))); // left by the reports saved above
+  await op.goto(PAGE + '&mail=1'); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 });
+  await op.evaluate(()=> document.querySelector('#periodTabs button[data-val="all"]').click()); await wait(5000);
+  check('no backup is sent when the last one is under a week old', mails('/backup').length === 0, String(posts.length));
+  await week(8);
+  check('a week after the last one, the next goes by itself', await until(()=> mails('/backup').length === 1, 10000), String(mails('/backup').length));
+  const sentFile = mails('/backup')[0], csv = sentFile ? Buffer.from(sentFile.body.file, 'base64').toString() : '';
+  check('...with every transaction in it', /^\ufeffDate,Time,Provider/.test(csv) && csv.trim().split('\n').length === sentFile.body.count + 1 && sentFile.body.count > 0 && sentFile.body.from === null, csv.slice(0, 80));
+  await wait(4000); check('...only once', mails('/backup').length === 1, String(mails('/backup').length));
+  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await op.click('#setCatBackup .settings-row');
+  check('Settings says when it went', await until(async()=> /Last sent .+, with \d+ transactions?\.$/.test(await text(op, '#autoBackupHint'))), await text(op, '#autoBackupHint'));
+  const knob = () => op.evaluate(()=>{ const i = document.getElementById('autoBackup'); i.style.transition = 'none'; return getComputedStyle(i).backgroundColor + ' ' + getComputedStyle(i, '::after').backgroundColor; });
+  check('a switch that is on is black with a white knob in day mode', (await knob()) === 'rgb(0, 0, 0) rgb(255, 255, 255)', await knob());
+  await op.click('#autoBackup'); await week(9); await wait(4000);
+  check('switched off, none goes', mails('/backup').length === 1, String(mails('/backup').length));
+  await op.click('#mailBackupBtn');
+  check('Email a backup now sends one all the same', await until(async()=> /^Sent to /.test(await text(op, '#mailBackupStatus'))) && mails('/backup').length === 2, await text(op, '#mailBackupStatus'));
+  up.ok = false; await op.click('#mailBackupBtn');
+  check('...and says so when it could not', await until(async()=> /Couldn't send it/.test(await text(op, '#mailBackupStatus'))), await text(op, '#mailBackupStatus'));
+  // The Night report, saved by staff while the emails can't go out.
+  await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, F({ day: ymd(0), opening: rep(OWNER, 0.01, 100000) }));
+  await sp.goto(PAGE + '&mail=1'); await sp.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(1000);
+  if(!await sp.isVisible('#countPart')) await sp.click('#countToggle');
+  await sp.click('#countPart button[data-val="closing"]'); await sp.waitForSelector('#countFields input[data-key^="cash"]');
+  for(const box of await sp.locator('#countFields input').all()) await box.fill('0');
+  await sp.fill('#countFields input[data-key^="cash"]', '50000'); await twice(sp, '#countSaveBtn');
+  check('the Night report tries to send the summary', await until(()=> posts.some(x => x.path === '/summary' && !x.ok)));
+  up.ok = true;
+  check('...and sends it once it can', await until(()=> mails('/summary').length === 1, 10000), JSON.stringify(posts.map(x => x.path + x.ok)));
+  const s = mails('/summary')[0] ? mails('/summary')[0].body : {};
+  check('...with the day\'s figures', s.business === OWNER && s.day === ymd(0) && s.figures.count > 0 && s.figures.owing > 0 && s.figures.overdue > 0 && typeof s.diffs.closing === 'number' && !/Late/.test(JSON.stringify(s)), JSON.stringify({ ...s, idToken: '' }));
+  await wait(4000); check('...once', mails('/summary').length === 1, String(mails('/summary').length));
+  await op.click('#dailySummary'); await wait(1500);
+  await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key^="cash"]', '51000'); await twice(sp, '#countSaveBtn'); await wait(4000);
+  check('with the summary switched off, none goes', mails('/summary').length === 1, String(mails('/summary').length));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);

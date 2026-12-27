@@ -102,6 +102,7 @@
     loanRepayments: [], // Deductions, what leaves the account every day: [{ from: day, to: last day or null, amount, name, part: the report it comes off }], oldest first
     capital: 0, // what the shop should always hold, for the owner's own view: 0 = not set
     takeOuts: [], // money the owner took out: [{ id, amount, note, atMs }], oldest first
+    // autoBackup and dailySummary (true or false once the owner has chosen): see mailOn
     addIns: [], // money the owner put in when raising the capital: [{ id, amount, atMs }], oldest first
     customerFeesCombo: { r1:'100', r2:'200', r3:'300', r4:'500', r5:'700 – 1,000', r6:'1,500 – 3,000' },
     safetyTips: [
@@ -1009,6 +1010,7 @@
     renderLoanEditor();
     renderCapital();
     renderCount();
+    renderMails();
   }
 
   async function loadData(){
@@ -1055,6 +1057,7 @@
     const inWas = was.addIns || [], inNow = now.addIns || [];
     inNow.forEach(t =>{ if(!inWas.some(x => x.id === t.id)) out.push(`Money added: ${fmt(t.amount)}`); });
     inWas.forEach(t =>{ if(!inNow.some(x => x.id === t.id)) out.push(`Money added, removed: ${fmt(t.amount)}`); });
+    [['autoBackup', 'Weekly backup email'], ['dailySummary', 'Daily summary email']].forEach(([k, label]) => add(label, mailOn(k, was), mailOn(k, now), v => v ? 'on' : 'off'));
     if(JSON.stringify(was.safetyTips) !== JSON.stringify(now.safetyTips)) out.push('Safety tips changed');
     return out;
   }
@@ -1605,7 +1608,7 @@
     const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
       Terminals: settings.providers.map(providerDisplay).concat((settings.terminals || []).filter(t => t.name).map(t => t.name)).join(', '),
-      Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: 'Download',
+      Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: mailOn('autoBackup') ? 'Every week' : 'Off',
       Admin: 'All businesses' };
     Object.keys(values).forEach(k =>{ $('#setVal' + k).textContent = values[k]; });
   }
@@ -3934,6 +3937,7 @@
     txReady = txTodayReady = txTodayLive = false;
     stopCashListeners();
     stopPresence();
+    stopMails();
   }
 
   // ---------- Who has the app open ----------
@@ -4193,6 +4197,7 @@
   let cashUnsubs = [], pendingReady = false, countsReady = false, cashError = false;
   let pendingEditId = null;      // the entry whose Edit boxes are open
   let pendingPartId = null;      // the entry whose "Part payment" box is open
+  let pendingRemindId = null;    // the entry whose Call and WhatsApp buttons are open (owner)
   let countPart = 'opening', countFormKey = '', countEditing = false;
   let lastToday = dayKey(new Date());
 
@@ -4200,7 +4205,7 @@
     cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
     pendingOpen = []; pendingRecent = []; counts = {};
     pendingReady = countsReady = cashError = false;
-    pendingPartId = pendingEditId = null; countFormKey = ''; countEditing = false;
+    pendingPartId = pendingEditId = pendingRemindId = null; countFormKey = ''; countEditing = false;
   }
   function startCashListeners(){
     stopCashListeners();
@@ -4245,18 +4250,44 @@
   const NOT_READY_MSG = "This isn't available yet. Check your connection and reload, or try again later.";
 
   // --- Pending
+  function openPendingForm(open){
+    $('#pendingForm').hidden = !open;
+    $('#pendingNewBtn').setAttribute('aria-expanded', String(open));
+    $('#pendingNewBtn').lastElementChild.textContent = open ? 'Close' : 'Add a customer who owes';
+  }
+  $('#pendingNewBtn').addEventListener('click', ()=>{
+    const open = $('#pendingForm').hidden;
+    openPendingForm(open);
+    if(open) $('#pendingName').focus({ preventScroll: true });
+  });
+  // Kept with the country code and no spaces, as WhatsApp needs it: 0803 123 4567 is 2348031234567.
+  // Nothing back means it isn't a phone number.
+  function phoneFrom(text){
+    let d = text.replace(/\D/g, '');
+    if(!d || /[^\d\s()+.-]/.test(text)) return '';
+    if(d.startsWith('00')) d = d.slice(2);
+    if(d.startsWith('2340')) d = '234' + d.slice(4);
+    if(/^0\d{10}$/.test(d)) d = '234' + d.slice(1);
+    else if(/^[789]\d{9}$/.test(d)) d = '234' + d;
+    return (d.startsWith('234') ? /^234[789]\d{9}$/ : /^[1-9]\d{9,14}$/).test(d) ? d : '';
+  }
+  const phoneText = d => /^234\d{10}$/.test(d || '') ? `0${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : d ? '+' + d : '';
+  const BAD_PHONE = "Enter the customer's phone number, e.g. 0803 123 4567.";
   $('#pendingAddBtn').addEventListener('click', ()=>{
     const name = $('#pendingName').value.trim(), amount = money2(numVal('#pendingAmount'));
     const today = dayKey(new Date()), givenDay = $('#pendingGiven').value || today, dueDay = $('#pendingDue').value || null;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     if(cashError || !pendingReady) return fail(NOT_READY_MSG);
+    const phone = phoneFrom($('#pendingPhone').value);
     if(!name) return fail("Enter the customer's name.");
+    if(!phone) return fail(BAD_PHONE);
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(givenDay > today) return fail("The date given can't be in the future.");
     if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    fb.setDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
+    fb.setDoc(bdoc('pending', id), { name, phone, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
       loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => fail('Not saved: ' + err.message));
+    $('#pendingPhone').value = ''; openPendingForm(false);
     $('#pendingName').value = ''; $('#pendingAmount').value = ''; $('#pendingDue').value = ''; $('#pendingGiven').value = today;
     cashStatus('#pendingStatus', 'Added ✓', 'deepgreen');
   });
@@ -4266,6 +4297,9 @@
     if(!p) return;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     const name = $('#pendingEditName').value.trim(), amount = money2(numVal('#pendingEditAmount')), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
+    // One added before numbers were kept can stay without one.
+    const phoneTyped = $('#pendingEditPhone').value.trim(), phone = phoneFrom(phoneTyped);
+    if(phoneTyped ? !phone : p.phone) return fail(BAD_PHONE);
     if(!name) return fail("Enter the customer's name.");
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(amount < p.paid) return fail(`${fmt(p.paid)} is already paid back, so the amount can't be less than that.`);
@@ -4277,9 +4311,10 @@
     if(amount !== p.amount) what.push(`${fmt(p.amount)} → ${fmt(amount)}`);
     if(givenDay !== p.givenDay) what.push(`date given ${dayText(p.givenDay)} → ${dayText(givenDay)}`);
     if(dueDay !== (p.dueDay || null)) what.push(dueDay ? `pay back by ${dayText(dueDay)}` : 'pay-back date removed');
+    if(phone !== (p.phone || '')) what.push(p.phone ? 'phone number changed' : 'phone number added');
     pendingEditId = null;
     if(what.length){
-      fb.updateDoc(bdoc('pending', id), { name, amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
+      fb.updateDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
         edits: (p.edits || []).concat({ by: currentUser.uid, atMs: Date.now(), from: p.amount, to: amount, name: p.name, what: (name === p.name ? name + ' · ' : '') + what.join(' · ') }) })
         .catch(err => fail('Not saved: ' + err.message));
       cashStatus('#pendingStatus', 'Changes saved ✓', 'deepgreen');
@@ -4322,6 +4357,13 @@
   // Date and time, written as in the Transaction Log.
   const stampText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ' · ' + logTimeFormat.format(d); };
   // Everything that happened to an entry, in order, and who did it.
+  const WHATSAPP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 20.500l1.300-4.200A8.500 8.500 0 1 1 8 19.400z"/><path d="M9 8.500c-.3 3.500 3 6.700 6.500 6.500l.6-1.700-2.100-1-1 .9c-1-.5-1.700-1.200-2.200-2.200l.9-1-1-2.100z"/></svg>';
+  const CALL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16.500v3a1.800 1.800 0 0 1-2 1.800A17 17 0 0 1 2.700 5 1.800 1.800 0 0 1 4.500 3h3l1.700 4.300-2.100 1.600a13 13 0 0 0 5.900 5.900l1.600-2.100z"/></svg>';
+  // Opens the customer's WhatsApp chat with the message written; the person sends it.
+  function remindLink(p, today){
+    const due = !p.dueDay ? '' : p.dueDay < today ? ` It was due on ${dayText(p.dueDay)}.` : p.dueDay === today ? ' It is due today.' : ` It is due on ${dayText(p.dueDay)}.`;
+    return `https://wa.me/${p.phone}?text=` + encodeURIComponent(`Hello ${p.name}, this is a reminder${bizName ? ' from ' + bizName : ''}. You have ${fmt(owedLeft(p))} left to pay back.${due} Thank you.`);
+  }
   const paidOpen = new Set(); // paid-back entries opened by a tap
   function pendingHistory(p){
     const edits = p.edits || [], pays = p.payments || [];
@@ -4350,24 +4392,29 @@
     const typed = partBox ? partBox.value : '', hadFocus = partBox && document.activeElement === partBox;
     // What's typed in the Edit boxes survives a redraw (e.g. a teammate adding an entry).
     const oldForm = list.querySelector('.owed-edit-form'), editTyped = {}, focusId = document.activeElement && document.activeElement.id;
+    const focused = document.activeElement, picked = oldForm && oldForm.contains(focused) && focused.type === 'text' ? [focused.selectionStart, focused.selectionEnd] : null;
     if(oldForm && oldForm.dataset.id === pendingEditId) oldForm.querySelectorAll('input').forEach(i =>{ editTyped[i.id] = i.value; });
     const today = dayKey(new Date());
     const open = allPending().filter(p => !p.settled).sort((a, b)=> (a.dueDay || '9999').localeCompare(b.dueDay || '9999') || a.givenDay.localeCompare(b.givenDay));
-    $('#pendingTotal').textContent = cashError ? 'Not available yet' : !pendingReady ? 'Loading…' : `${fmt(open.reduce((a, p)=> a + owedLeft(p), 0))} owed · ${open.length} customer${open.length === 1 ? '' : 's'}`;
+    const overdue = open.filter(p => p.dueDay && p.dueDay < today).length;
+    $('#pendingTotal').textContent = cashError ? 'Not available yet' : !pendingReady ? 'Loading…' : `${fmt(open.reduce((a, p)=> a + owedLeft(p), 0))} owed · ${open.length} customer${open.length === 1 ? '' : 's'}${overdue ? ` · ${overdue} overdue` : ''}`;
     if(cashError){ list.innerHTML = `<div class="empty">${NOT_READY_MSG}</div>`; return; }
     list.innerHTML = !pendingReady ? '<div class="empty">Loading…</div>' : !open.length ? '<div class="empty">Nobody owes you.</div>' : open.map(p =>{
       const late = p.dueDay && p.dueDay < today;
-      const due = p.dueDay ? ` · <span class="${late ? 'late' : ''}">${late ? 'overdue since' : p.dueDay === today ? 'due today,' : 'due'} ${dayText(p.dueDay)}</span>` : '';
+      const due = p.dueDay ? ` · <span class="due${late ? ' late' : ''}">${late ? 'overdue since' : p.dueDay === today ? 'due today,' : 'due'} ${dayText(p.dueDay)}</span>` : '';
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
-        <div class="owed-meta">Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}<br>Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>
+        <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
+        <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${p.phone && role === 'owner' ? `<button type="button" class="owed-remind owed-ways" aria-expanded="${pendingRemindId === p.id}" aria-label="Remind ${escapeHtml(p.name)}">Remind</button>` : p.phone ? `<a class="owed-remind" href="${escapeHtml(remindLink(p, today))}" target="_blank" rel="noopener" aria-label="Remind ${escapeHtml(p.name)} on WhatsApp">${WHATSAPP_ICON}Remind</a>` : `<button type="button" class="owed-remind owed-number" aria-label="Add a phone number for ${escapeHtml(p.name)}">Add number</button>`}</div>
+        ${pendingRemindId === p.id && p.phone && role === 'owner' ? `<div class="owed-reach"><a class="owed-call" href="tel:+${escapeHtml(p.phone)}" aria-label="Call ${escapeHtml(p.name)}">${CALL_ICON}Call</a><a class="owed-wa" href="${escapeHtml(remindLink(p, today))}" target="_blank" rel="noopener" aria-label="Message ${escapeHtml(p.name)} on WhatsApp">${WHATSAPP_ICON}WhatsApp</a></div>` : ''}
         <div class="owed-actions"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : ''}</div>
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
           <div class="field"><label>Customer name</label><input type="text" id="pendingEditName" maxlength="40" autocomplete="off" /></div>
+          <div class="field"><label>Phone number</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
-          <div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
-          <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" /></div></div>
+          <div class="row2 cash-dates"><div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
+          <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" required aria-required="false" /></div></div>
           <div class="hint">For correcting a mistake. If they collected more cash, add it as a new entry instead.</div>
           <button type="button" class="addbtn owed-edit-save">Save changes</button></div>` : ''}
       </div>`;
@@ -4382,17 +4429,30 @@
         const box = $('#pendingPartAmount'); if(box) box.focus();
       });
       const edit = el.querySelector('.owed-edit'), form = el.querySelector('.owed-edit-form');
+      const ways = el.querySelector('.owed-ways');
+      if(ways) ways.addEventListener('click', ()=>{
+        pendingRemindId = pendingRemindId === id ? null : id;
+        renderPending();
+        const again = [...document.querySelectorAll('.owed-item')].find(x => x.dataset.id === id);
+        if(again) again.querySelector('.owed-ways').focus({ preventScroll: true });
+      });
+      const number = el.querySelector('.owed-number');
+      if(number) number.addEventListener('click', ()=>{
+        pendingEditId = id; pendingPartId = null;
+        renderPending();
+        $('#pendingEditPhone').focus();
+      });
       if(edit) edit.addEventListener('click', ()=>{
         pendingEditId = pendingEditId === id ? null : id; pendingPartId = null;
         renderPending();
         const box = $('#pendingEditAmount'); if(box) box.focus();
       });
       if(form){
-        const start = { pendingEditName: p.name, pendingEditAmount: p.amount.toLocaleString('en-US'), pendingEditGiven: p.givenDay, pendingEditDue: p.dueDay || '' };
+        const start = { pendingEditName: p.name, pendingEditPhone: phoneText(p.phone), pendingEditAmount: p.amount.toLocaleString('en-US'), pendingEditGiven: p.givenDay, pendingEditDue: p.dueDay || '' };
         form.querySelectorAll('input').forEach(i =>{
           i.value = i.id in editTyped ? editTyped[i.id] : start[i.id];
           i.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ e.preventDefault(); editPending(id); } });
-          if(i.id === focusId) i.focus();
+          if(i.id === focusId){ i.focus(); if(picked && i.type === 'text') i.setSelectionRange(picked[0], picked[1]); }
         });
         attachCommaFormatting($('#pendingEditAmount'));
         form.querySelector('.owed-edit-save').addEventListener('click', ()=> editPending(id));
@@ -5105,8 +5165,36 @@
       const r = countCompare(d, p), v = verdictOf(d, p), x = counts[d][p];
       return `<div class="count-line past-report" role="button" tabindex="0" data-day="${d}" data-part="${p}"><span>${PART_NAMES[p]}<small>${isHandover(p) ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))}</small><small>${stampText(x.firstAtMs || x.atMs)}</small></span><strong>${fmt(r.total)}${v ? `<small class="count-${v.cls}">${v.text}</small>` : ''}</strong></div>`;
     }).join('')}</div>`).join('');
+    renderShortages(days);
     const t = counts[today] || {}, last = partsIn(t).pop(), lastCmp = last && verdictOf(today, last);
     $('#countSub').textContent = !last ? 'Not started today' : `${PART_NAMES[last]}: ${lastCmp ? lastCmp.text : 'saved'}`;
+  }
+  // For the owner: each person's short reports. When someone counts less than another person
+  // handed over, it could be either of them, so those are listed apart and added to nobody.
+  function renderShortages(days){
+    if(role !== 'owner') return;
+    const people = {}, handed = [];
+    days.forEach(d => partsIn(counts[d]).forEach(p =>{
+      const x = counts[d][p], who = loggerOf(x), diff = diffOf(d, p), base = comparedWith(counts[d], p);
+      const from = isHandover(p) && base ? loggerOf(counts[d][base]) : !base && x.from ? x.from.by : who;
+      const one = { d, p, diff, who, from }, me = people[who] = people[who] || { n: 0, list: [] };
+      if(!isHandover(p)) me.n++;
+      if(diff === null || diff > -1) return;
+      if(from !== who) handed.push(one); else me.list.push(one);
+    }));
+    const sum = l => money2(l.reduce((a, x)=> a - x.diff, 0));
+    const line = x => `<div class="count-line past-report" role="button" tabindex="0" data-day="${x.d}" data-part="${x.p}"><span>${dayText(x.d)}<small>${PART_NAMES[x.p]}${x.from !== x.who ? ` · ${escapeHtml(nameFor(x.from))} to ${escapeHtml(nameFor(x.who))}` : ''}</small></span><strong class="count-short">−${fmt(-x.diff)}</strong></div>`;
+    const group = (name, meta, list) => list.length
+      ? `<details class="short-item"><summary><span>${escapeHtml(name)}<small>${meta}</small></span><strong class="count-short">${fmt(sum(list))}</strong></summary>${list.map(line).join('')}</details>`
+      : `<div class="short-item none"><span>${escapeHtml(name)}<small>${meta}</small></span><strong>None</strong></div>`;
+    const rows = Object.keys(people).filter(u => people[u].n).sort((a, b)=> sum(people[b].list) - sum(people[a].list) || nameFor(a).localeCompare(nameFor(b)));
+    const html = `<div class="hint">From your last ${days.length} day${days.length === 1 ? '' : 's'} with reports. Tap a name to see each shortage.</div>`
+      + rows.map(u => group(nameFor(u), people[u].list.length ? `Short in ${people[u].list.length} of ${people[u].n} report${people[u].n === 1 ? '' : 's'}` : `${people[u].n} report${people[u].n === 1 ? '' : 's'}`, people[u].list)).join('')
+      + (handed.length ? group('At handovers', 'Less than the person before handed over', handed) : '');
+    const root = $('#shortList');
+    $('#shortWrap').style.display = rows.length ? '' : 'none';
+    if(root._html === html) return;
+    root._html = html; root.innerHTML = html;
   }
   function renderCountTotals(){
     const day = countDay(), pending = reportPending(day, countPart, reportBase(day, countPart, counts[day] || {}));
@@ -5147,9 +5235,13 @@
   }
   // How a saved report came out, or null if there was nothing to compare it with.
   function verdictOf(day, part){
+    const diff = diffOf(day, part);
+    return diff === null ? null : countCompare(day, part).base && !isHandover(part) ? countVerdict(diff) : handVerdict(diff);
+  }
+  function diffOf(day, part){
     const r = countCompare(day, part), from = counts[day][part].from;
-    if(r.base) return isHandover(part) ? handVerdict(r.diff) : countVerdict(r.diff);
-    return from ? handVerdict(money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount + handedMoved(tookBetween, from, day) - handedMoved(putInBetween, from, day))) : null;
+    if(r.base) return r.diff;
+    return from ? money2(r.total - from.total - handedProfit(from, day) + loanBetween(from, day).amount + handedMoved(tookBetween, from, day) - handedMoved(putInBetween, from, day)) : null;
   }
   // Pending and profit are as they stood when the report was saved, like the balances.
   function countCompare(day, part){
@@ -5236,8 +5328,7 @@
     renderCount();
     $('#countPart').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
-  $('#countHistory').addEventListener('click', openPastReport);
-  $('#countHistory').addEventListener('keydown', openPastReport);
+  ['#countHistory', '#shortList'].forEach(s => ['click', 'keydown'].forEach(ev => $(s).addEventListener(ev, openPastReport)));
   $('#countDay').addEventListener('change', ()=>{
     const box = $('#countDay');
     if(!box.value || box.value > box.max) box.value = box.max;
@@ -5274,7 +5365,9 @@
     if(prev) data.from = { day: prev.day, part: prev.part, by: loggerOf(prev.report), total: countCompare(prev.day, prev.part).total, profit: profitSince(prev, day, data.profit) };
     else if(c[part] && c[part].from) data.from = c[part].from;
     armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
+      if(part === 'closing') noteSummary(day);
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
+        .then(()=>{ if(part === 'closing') sendDueSummary(); })
         .catch(err => fail('Not saved: ' + err.message));
       countEditing = false;
       cashStatus('#countStatus', name + ' saved ✓', 'deepgreen');
@@ -5735,12 +5828,12 @@
     document.head.appendChild(link);
     setTimeout(()=> link.remove(), 10000);
   }
-  async function postEmailService(path, body){
+  async function postEmailService(path, body, wait = 10000){
     if(!EMAIL_SERVICE) return false;
     let res;
     try{
       // Plain text, so the browser doesn't first ask the service for permission and wait for the answer.
-      res = await fetch(EMAIL_SERVICE + path, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+      res = await fetch(EMAIL_SERVICE + path, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body: JSON.stringify(body), signal: AbortSignal.timeout(wait) });
     }catch(e){ return false; }
     if(res.status === 409) throw Object.assign(new Error('Email in use'), { code:'auth/email-already-in-use' });
     if(res.status === 429) throw Object.assign(new Error('Too many tries'), { code:'auth/too-many-requests' });
@@ -5757,6 +5850,124 @@
   async function sendChangeEmail(user, email){
     if(!await postEmailService('/change-email', { idToken: await user.getIdToken(), email })) await fb.verifyBeforeUpdateEmail(user, email);
   }
+
+  // ---------- Emails to the owner: a backup every week, and the day's summary ----------
+  // On for the platform's own shop, off elsewhere until the owner turns them on: a copy stays in Ledger's Gmail.
+  function mailOn(key, from = settings){ return typeof from[key] === 'boolean' ? from[key] : bizId === PLATFORM_ADMIN_UID; }
+  const MAIL_TEST = new URLSearchParams(location.search).get('mail') === '1';
+  const MAIL_AUTO = MAIL_TEST || new URLSearchParams(location.search).get('emulator') !== '1';
+  const BACKUP_EVERY = 7 * 86400e3, BACKUP_MAX = 400000; // a file of up to about this many characters can be emailed
+  let lastBackup = null, backupBusy = false, summaryBusy = false, mailTimer = null, mailRun = 0; // lastBackup: null = not known yet, atMs 0 = never
+  function stopMails(){ mailRun++; clearTimeout(mailTimer); lastBackup = null; }
+  function startMails(){
+    stopMails();
+    if(!MAIL_AUTO) return;
+    const run = mailRun;
+    const next = ms =>{ mailTimer = setTimeout(async ()=>{
+      try{ await checkMails(); }catch(e){}
+      if(run === mailRun) next(MAIL_TEST ? 1500 : 10 * 60000);
+    }, ms); };
+    next(MAIL_TEST ? 1500 : 60000); // out of the way of opening, and after the older transactions
+  }
+  async function checkMails(){
+    if(!fb || !role || !reachable()) return;
+    await sendDueSummary();
+    if(role !== 'owner' || !mailOn('autoBackup') || !txReady || olderState !== 'loaded') return;
+    const run = mailRun;
+    await readLastBackup(); // another phone may have sent it
+    if(run === mailRun && lastBackup && Date.now() - lastBackup.atMs > BACKUP_EVERY) await mailBackup();
+  }
+  async function readLastBackup(){
+    const run = mailRun;
+    try{
+      const snap = await fb.getDoc(bdoc('settings', 'backup')), d = snap.exists() ? snap.data() : {};
+      if(run === mailRun && !(snap.metadata.fromCache && !snap.exists())) lastBackup = { atMs: d.atMs || 0, count: d.count || 0, whole: d.whole === true };
+    }catch(e){}
+    renderMails();
+  }
+  // Everything, while that's small enough to email. After that, what was logged since a week
+  // before the last one, so together they still hold everything.
+  function backupFile(){
+    const all = transactions.slice().sort((a, b)=> a.date < b.date ? -1 : 1);
+    let list = all, csv = transactionsToCsv(all), from = null;
+    if(csv.length > BACKUP_MAX){
+      from = dayKey(new Date(lastBackup && lastBackup.atMs ? lastBackup.atMs - BACKUP_EVERY : Date.now() - 35 * 86400e3));
+      const start = new Date(from + 'T00:00:00').toISOString();
+      list = all.filter(t => t.date >= start); csv = transactionsToCsv(list);
+      if(csv.length > BACKUP_MAX) return null;
+    }
+    const bytes = new TextEncoder().encode(csv);
+    let raw = '';
+    for(let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return { day: dayKey(new Date()), count: list.length, from, whole: !from || !!(lastBackup && lastBackup.whole), file: btoa(raw).replace(/.{1,76}/g, '$&\r\n').trimEnd() };
+  }
+  // Returns what to say if it didn't go, or nothing if it did.
+  async function mailBackup(){
+    if(backupBusy) return 'Already sending one.';
+    backupBusy = true;
+    const run = mailRun;
+    try{
+      const file = backupFile();
+      if(!file) return 'Too big to email. Use Download full backup below.';
+      if(!await postEmailService('/backup', Object.assign({ idToken: await currentUser.getIdToken() }, file), 60000)) return "Couldn't send it. Check your internet connection and try again.";
+      if(run !== mailRun) return;
+      lastBackup = { atMs: Date.now(), count: file.count, whole: file.whole };
+      fb.setDoc(bdoc('settings', 'backup'), lastBackup).catch(()=>{});
+      logActivity('export', `Backup emailed · ${file.count} transaction${file.count === 1 ? '' : 's'}`);
+    }catch(err){
+      return err.code === 'auth/too-many-requests' ? 'One was just sent. Try again in a minute.' : "Couldn't send it. Check your internet connection and try again.";
+    }finally{ backupBusy = false; renderMails(); }
+  }
+  // The phone that saves the Night report sends the summary, once the report is online. Until it's gone it's remembered here.
+  const summaryKey = () => LS_PREFIX + 'summaryDue_' + bizId;
+  function noteSummary(day){
+    const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+    if(mailOn('dailySummary') && day >= dayKey(yesterday)) try{ localStorage.setItem(summaryKey(), day); }catch(e){}
+  }
+  async function sendDueSummary(){
+    let day = null;
+    try{ day = localStorage.getItem(summaryKey()); }catch(e){}
+    if(!day || !MAIL_AUTO || summaryBusy || !txReady || !countsReady || !pendingReady || !reachable()) return;
+    const key = summaryKey(), c = counts[day], old = new Date(); old.setDate(old.getDate() - 3);
+    if(day < dayKey(old) || !mailOn('dailySummary')){ localStorage.removeItem(key); return; }
+    if(!c || !c.closing) return;
+    summaryBusy = true;
+    const savedAt = c.closing.atMs;
+    try{
+      const open = allPending().filter(p => !p.settled), today = dayKey(new Date()), p = dayProfit(day), diffs = {};
+      partsIn(c).filter(x => !isHandover(x)).forEach(x =>{ diffs[x] = diffOf(day, x); });
+      const sent = await postEmailService('/summary', { idToken: await currentUser.getIdToken(), business: bizId, day, diffs, figures: { profit: p.profit, count: p.n, total: countCompare(day, 'closing').total,
+        pending: money2(open.reduce((a, x)=> a + owedLeft(x), 0)), owing: open.length, overdue: open.filter(x => x.dueDay && x.dueDay < today).length } });
+      // Corrected while it was being sent: that one still has to go.
+      if(sent && (counts[day] || c).closing.atMs === savedAt) localStorage.removeItem(key);
+    }catch(e){} // tried again shortly
+    finally{ summaryBusy = false; }
+  }
+  function renderMails(){
+    if(role !== 'owner') return;
+    $('#autoBackup').checked = mailOn('autoBackup');
+    $('#dailySummary').checked = mailOn('dailySummary');
+    const to = (currentUser && currentUser.email) || 'your email';
+    $('#autoBackupHint').textContent = `Your transactions, as a spreadsheet, to ${to}. Pending and Daily Reports aren't in it. It goes when you open Ledger. ${!lastBackup ? '' : lastBackup.atMs ? `Last sent ${stampText(lastBackup.atMs)}, with ${lastBackup.count.toLocaleString('en-US')} transaction${lastBackup.count === 1 ? '' : 's'}.` : 'None sent yet.'}`;
+    renderSettingsValues();
+  }
+  ['autoBackup', 'dailySummary'].forEach(key => $('#' + key).addEventListener('change', ()=>{
+    settings[key] = $('#' + key).checked;
+    saveSettings(); renderMails();
+    if(settings[key] && MAIL_AUTO) checkMails().catch(()=>{});
+  }));
+  $('#setCatBackup .settings-row').addEventListener('click', ()=>{ if(fb && role === 'owner') readLastBackup(); });
+  $('#mailBackupBtn').addEventListener('click', async ()=>{
+    const btn = $('#mailBackupBtn'), st = $('#mailBackupStatus'), say = (msg, cls) =>{ st.className = 'status ' + cls; st.textContent = msg; };
+    if(!fb || role !== 'owner' || offlineBlock(st)) return;
+    btn.disabled = true; say('Sending…', '');
+    try{
+      if(olderState !== 'loaded') await loadOlderTransactions();
+      if(!lastBackup) await readLastBackup();
+      const wrong = !txReady || olderState !== 'loaded' ? 'Still loading the transactions. Try again in a moment.' : await mailBackup();
+      say(wrong || `Sent to ${currentUser.email} ✓`, wrong ? 'error' : 'deepgreen');
+    }finally{ btn.disabled = false; }
+  });
 
   // Links in the app's emails open here rather than on the sign-in provider's own page.
   // The email templates' action URL has to point at this page for that to happen.
@@ -6148,6 +6359,7 @@
     preloadOlderTransactions();
     startPresence();
     startActivityListener();
+    startMails();
     if(signingIn){ signingIn = false; logActivity('login'); }
     render();
     openDesktopCardsOnce();

@@ -155,7 +155,7 @@ function sideAware(p){
   await p.fill('#amount', '3300'); await p.fill('#customerFee', '100'); await p.click('#addBtn');
   check('...and a new entry is logged, waiting to upload', await until(async()=> /3,300/.test(await p.textContent('#logList')) && /⏳ 1 to upload/.test(await p.textContent('#syncBadge'))), await p.textContent('#syncBadge'));
   // Money owed and a daily report are kept on the phone too.
-  await p.click('#pendingToggle'); await p.fill('#pendingName', 'Weak Net'); await p.fill('#pendingAmount', '1500'); await p.click('#pendingAddBtn');
+  await p.click('#pendingToggle'); await p.click('#pendingNewBtn'); await p.fill('#pendingName', 'Weak Net'); await p.fill('#pendingPhone', '08031234567'); await p.fill('#pendingAmount', '1500'); await p.click('#pendingAddBtn');
   check('...money owed is added', await until(async()=> /Weak Net/.test(await p.textContent('#pendingList'))), (await p.textContent('#pendingStatus')));
   await p.click('#countToggle'); await until(async()=> !(await p.isDisabled('#countSaveBtn')), 15000);
   await p.click('#countPart button[data-val="afternoon"]');
