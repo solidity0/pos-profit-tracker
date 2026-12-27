@@ -196,6 +196,20 @@ function sideAware(p){
   await p.evaluate(()=>{ window.__same = true; }); await wait(5000);
   check('...once, not again and again', await p.evaluate(()=> window.__same === true));
   await c.unroute(isRoot, root2);
+  // An owner's other shop, never opened on this phone before, still opens with no internet.
+  const own2 = emu.TEST_ACCOUNTS[0].uid, str = v => ({ stringValue: v });
+  await emu.adminWrite(`businesses/${own2}-2`, { name: str('Other Shop'), ownerUid: str(own2), ownerName: str(''), ownerEmail: str('owner@test.com'), ownerPhone: str('') });
+  await emu.adminWrite(`businesses/${own2}-2/staff/${own2}`, { name: str('Owner') });
+  const goShop = async name => { await p.click('#shopsBtn'); await p.click(`#sheetBody [data-shop]:has(b:text-is("${name}"))`); return until(async()=> await p.isVisible('#appWrap') && (await p.textContent('#whoLabel')).startsWith(name + ' · '), 20000); };
+  await p.click('#shopsBtn'); await until(async()=> (await p.locator('#sheetBody [data-shop]').count()) === 2); await p.click('#sheetClose'); await wait(3000);
+  await c.setOffline(true);
+  check('with no internet, an owner can still switch to their other shop', await goShop('Other Shop'), await p.evaluate(()=> document.body.innerText.slice(0, 160)));
+  await p.fill('#amount', '6100'); await p.fill('#customerFee', '100'); await p.click('#addBtn');
+  check('...log in it', await until(async()=> /⏳ 1 to upload/.test(await p.textContent('#syncBadge'))), await p.textContent('#syncBadge'));
+  check('...and go back', await goShop('Offline Shop'), await p.textContent('#whoLabel'));
+  await c.setOffline(false);
+  const inOther = async ()=> ((await (await fetch(`${emu.DB}/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${own2}-2/transactions`, { headers: { Authorization: 'Bearer owner' } })).json()).documents || []).length;
+  check('...and what was logged there uploads when the internet is back, though this shop is open', await until(async()=> await inOther() === 1, 60000), String(await inOther()));
   // A phone that has never opened this shop can't tell whether the login has access until Firebase answers.
   const c2 = await b.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
   await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));

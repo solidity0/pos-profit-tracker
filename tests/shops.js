@@ -1,0 +1,216 @@
+// Several shops under one owner, All shops and the notification bell, against the local
+// emulators, on a phone. Run via ./run.sh shops (see README.md).
+const { chromium } = require('playwright');
+const path = require('path');
+const emu = require('./emulator.cjs');
+const FB = path.join(__dirname, 'node_modules/firebase/');
+const PAGE = emu.WEB + '/index.html?emulator=1';
+let failures = 0;
+const check = (label, ok, extra='') => { if(!ok) failures++; console.log(`${ok?'PASS':'FAIL'}  ${label}${extra?'  ['+extra+']':''}`); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms=10000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(150); } return false; }
+const V = v => v === null ? { nullValue: null } : v instanceof Date ? { timestampValue: v.toISOString() } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { doubleValue: v }
+  : Array.isArray(v) ? { arrayValue: { values: v.map(V) } } : { mapValue: { fields: F(v) } };
+const F = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, V(v)]));
+const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const ADMIN = emu.TEST_ACCOUNTS[0].uid, BOSS = 'shopBoss00000000000000000001', HELP = 'shopHelper000000000000000001', RIVAL = 'rivalOwner000000000000000001', SECOND = BOSS + '-2';
+const docs = p => `${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/${p}`;
+const doc = async p => (await (await fetch(docs(p), { headers: emu.ADMIN })).json()).fields || null;
+const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { headers: emu.ADMIN })).json()).documents || []).map(d => d.fields);
+
+(async()=>{
+  await emu.reset([emu.TEST_ACCOUNTS[0], { uid: BOSS, email: 'boss@test.com', verified: true }, { uid: HELP, email: 'helper@test.com' }, { uid: RIVAL, email: 'rival@test.com', verified: true }]);
+  const now = Date.now(), H = 3600e3, midnight = new Date(ymd(0) + 'T00:00:00').getTime(), at = (day, h) => new Date(ymd(day) + 'T00:00:00').getTime() + h * H;
+  const biz = (id, name, owner, email) => emu.adminWrite(`businesses/${id}`, F({ name, ownerUid: id, ownerName: owner, ownerEmail: email, ownerPhone: '08031234567', approved: true, createdAt: new Date(now) }));
+  await biz(ADMIN, 'Admin Shop', 'Admin', 'owner@test.com'); await emu.adminWrite(`businesses/${ADMIN}/staff/${ADMIN}`, F({ name: 'Admin' }));
+  await biz(BOSS, 'First Shop', 'Boss', 'boss@test.com'); await emu.adminWrite(`businesses/${BOSS}/staff/${BOSS}`, F({ name: 'Boss', email: 'boss@test.com' }));
+  await biz(RIVAL, 'Rival Shop', 'Rival', 'rival@test.com'); await emu.adminWrite(`businesses/${RIVAL}/staff/${RIVAL}`, F({ name: 'Rival' }));
+  await emu.adminWrite(`businesses/${BOSS}/staff/${HELP}`, F({ name: 'Helper', email: 'helper@test.com', username: 'helper', active: true }));
+  await emu.adminWrite(`users/${HELP}`, F({ businessId: BOSS, role: 'staff' })); await emu.adminWrite('usernames/helper', F({ email: 'helper@test.com', businessId: BOSS }));
+  const tx = (shop, id, profit, when, by, more) => emu.adminWrite(`businesses/${shop}/transactions/${id}`, F({ provider: 'Moniepoint', type: 'Withdrawal', amount: 20000, customerFee: 300, netProfit: profit, loggedBy: by, deleted: false, date: new Date(when).toISOString(), createdAt: new Date(when), ...more }));
+  await tx(BOSS, 'a1', 200, now - 60e3, BOSS); await tx(BOSS, 'a2', 150, now - 50e3, HELP); await tx(BOSS, 'gone', 999, now - 40e3, HELP, { deleted: true, deletedBy: HELP, deletedAt: new Date(now) });
+  const rep = (by, atMs, cash, more) => ({ by, atMs, cash, cashParts: [cash], terminals: [], profit: 0, txCount: 0, pending: 0, ...more });
+  // The first shop enters Morning and Night every day; yesterday's Night was missed.
+  for(const d of [-5, -4, -3, -2]) await emu.adminWrite(`businesses/${BOSS}/counts/${ymd(d)}`, F({ day: ymd(d), opening: rep(HELP, at(d, 6.5), 50000), closing: rep(HELP, at(d, 21), 50000, { basePart: 'opening', basePending: 0, baseProfit: 0, added: 0, takenOut: 0 }) }));
+  await emu.adminWrite(`businesses/${BOSS}/counts/${ymd(-1)}`, F({ day: ymd(-1), opening: rep(HELP, at(-1, 6.5), 50000), afternoon: rep(HELP, at(-1, 12), 48500, { basePart: 'opening', basePending: 0, baseProfit: 0, added: 0, takenOut: 0 }) }));
+
+  const b = await chromium.launch(), errs = [];
+  async function page(size = { width: 390, height: 844 }){
+    const c = await b.newContext({ viewport: size, colorScheme: 'light', serviceWorkers: 'block' }); await emu.usePorts(c);
+    await c.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
+    await c.route('https://fonts.googleapis.com/**', r => r.abort());
+    const p = await c.newPage(); p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push(e.message));
+    return p;
+  }
+  async function signIn(p, email, as){
+    await p.goto(PAGE); await p.waitForSelector('#authForm', { state: 'visible' });
+    await p.click(`#authRole button[data-val="${as}"]`); await p.fill('#authEmail', email); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
+  }
+  const opened = p => p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });
+  const label = p => p.textContent('#whoLabel'), isShop = (p, who, ms = 20000) => until(async()=> (await p.isVisible('#appWrap')) && (await label(p)) === who, ms);
+  const sheet = p => p.innerText('#sheetBody');
+  const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
+  const openShop = async (p, name) => { await p.click('#shopsBtn'); await p.click(`#sheetBody [data-shop]:has(b:text-is("${name}"))`); };
+  const settingsPage = async (p, cat) => { await p.click('#sideMenuBtn'); await p.click('#settingsToggle'); await p.click(`#${cat} .settings-row`); };
+
+  // ---------- the shop card ----------
+  const op = await page(); await signIn(op, 'boss@test.com', 'owner'); await opened(op);
+  check('the card shows the shop and its owner', await isShop(op, 'First Shop · Boss · OWNER'), await label(op));
+  await until(async()=> (await op.textContent('#syncBadge')) === 'Connected');
+  const boxes = await op.evaluate(()=>{ const b = q => { const r = document.querySelector('.top-context ' + q).getBoundingClientRect(); return { t: r.top, b: r.bottom, r: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), m: Math.round(r.top + r.height / 2) }; }; return { net: b('#syncBadge'), day: b('#todayLabel'), chip: b('.role-chip'), btn: b('#shopsBtn'), biz: b('.who-biz'), name: b('.who-name') }; });
+  check('Connected sits above the date, both ending where the Shops button does', boxes.net.b <= boxes.day.t && boxes.net.r === boxes.btn.r && boxes.day.r === boxes.btn.r, JSON.stringify(boxes));
+  check('the OWNER badge and the Shops button are the same size, on one line with the name', boxes.chip.w === boxes.btn.w && boxes.chip.h === boxes.btn.h && Math.abs(boxes.chip.m - boxes.btn.m) <= 1 && Math.abs(boxes.name.m - boxes.btn.m) <= 1, JSON.stringify(boxes));
+  for(const w of [320, 360]){
+    await op.setViewportSize({ width: w, height: 700 }); await wait(200);
+    const fit = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(); return { page: document.documentElement.scrollWidth, over: r('.role-chip').right > r('#shopsBtn').left, out: r('#signOutBtn').right > innerWidth, hit: r('#bellBtn').left < r('#sideMenuBtn').right }; });
+    check(`nothing overlaps or runs off a ${w}px phone`, fit.page <= w && !fit.over && !fit.out && !fit.hit, JSON.stringify(fit));
+  }
+  await op.setViewportSize({ width: 390, height: 844 });
+
+  // ---------- adding one ----------
+  await op.click('#shopsBtn');
+  check('Shops lists the one shop, and offers to add another', /First Shop/.test(await sheet(op)) && /You are here/.test(await sheet(op)) && !/All shops/.test(await sheet(op)) && await op.isVisible('[data-sheet="add"]'), await sheet(op));
+  await op.goBack(); check("the phone's back button closes it", await until(async()=> !(await op.isVisible('#sheet'))));
+  await op.click('#shopsBtn'); await op.click('[data-sheet="add"]');
+  check('a new shop starts with the same terminals as this one', (await op.$$eval('#newUses input[type=checkbox]', l => l.map(x => x.dataset.use).join())) === 'Moniepoint,Opay');
+  const says = () => op.textContent('#newShopStatus');
+  await op.click('#newShopBtn'); check('it needs a name', /Enter the shop's name/.test(await says()), await says());
+  await op.fill('#newShopName', ' first shop '); await op.click('#newShopBtn'); check('...not one already used', /already have a shop with that name/.test(await says()), await says());
+  await op.click('#newOpay'); await op.click('#newMoniepoint');
+  check('...and at least one terminal', /at least one terminal/.test(await says()) && await op.isChecked('#newMoniepoint'), await says());
+  await op.click('#newPalmPay');
+  check('one switched on moves up to In use', (await op.$$eval('#newUses input[type=checkbox]', l => l.map(x => x.dataset.use).join())) === 'Moniepoint,PalmPay');
+  await op.click('#newUses .uses-charges[data-p="PalmPay"]'); await op.fill('[data-rate="transfer"]', '35'); await op.click('#newUses .uses-charges[data-p="PalmPay"]');
+  check('what a terminal charges can be changed', /Transfer ₦35/.test(await op.innerText('#newUses .uses-charges[data-p="PalmPay"]')), await op.innerText('#newUses'));
+  await op.fill('#newShopName', 'Second Shop'); await op.click('#newShopBtn');
+  check('it joins the list', await until(async()=> /Second Shop added ✓/.test(await sheet(op)) && (await op.locator('#sheetBody [data-shop]').count()) === 2 && /All shops/.test(await sheet(op))), await sheet(op));
+  const made = await doc(`businesses/${SECOND}`), set = JSON.parse((await doc(`businesses/${SECOND}/settings/shop`)).json.stringValue);
+  check("...with the owner's details and no status of its own", made.ownerUid.stringValue === BOSS && made.ownerEmail.stringValue === 'boss@test.com' && !made.approved && !made.suspended, JSON.stringify(made));
+  check('...its terminals and charges, and nothing of the first shop\'s money', set.providers.join() === 'Moniepoint,PalmPay' && set.rates.PalmPay.transfer === 35 && set.capital === 0 && !set.takeOuts.length && !set.loanRepayments.length, JSON.stringify(set).slice(0, 200));
+  check('the first shop is untouched', (await doc(`businesses/${BOSS}`)).name.stringValue === 'First Shop' && (await list(`businesses/${BOSS}/transactions`)).length === 3);
+
+  // ---------- opening it ----------
+  await op.click(`#sheetBody [data-shop="${SECOND}"]`);
+  check('tapping it opens it', await isShop(op, 'Second Shop · Boss · OWNER'), await label(op));
+  check('...on the main screen', !(await op.isVisible('#sheet')) && !(await op.isVisible('#sideDrawer')));
+  await card(op, 'log'); await wait(1200);
+  check("...with none of the first shop's transactions", !/20,000/.test(await op.textContent('#logList')), (await op.textContent('#logList')).slice(0, 120));
+  check('...and its own terminals to log with', await op.isVisible('#providerSeg [data-val="PalmPay"]') && !(await op.isVisible('#providerSeg [data-val="Opay"]')));
+  await op.fill('#amount', '7000'); await op.fill('#customerFee', '150'); await op.click('#addBtn');
+  check('a transaction logged here is saved here', await until(async()=> (await list(`businesses/${SECOND}/transactions`)).length === 1) && (await list(`businesses/${BOSS}/transactions`)).length === 3);
+  await until(async()=> (await op.textContent('#syncBadge')) === 'Connected');
+  await op.reload(); check('a refresh stays in this shop', await isShop(op, 'Second Shop · Boss · OWNER'), await label(op));
+
+  // ---------- the owner's own details, changed from the second shop ----------
+  await settingsPage(op, 'setCatTeam');
+  const mine = `.team-name-input[data-uid="${BOSS}"]`; await op.fill(mine, 'Big Boss'); await op.press(mine, 'Tab');
+  check("the owner's name changes in both shops", await until(async()=> (await doc(`businesses/${BOSS}`)).ownerName.stringValue === 'Big Boss' && (await doc(`businesses/${SECOND}`)).ownerName.stringValue === 'Big Boss'
+    && (await doc(`businesses/${BOSS}/staff/${BOSS}`)).name.stringValue === 'Big Boss' && (await doc(`businesses/${SECOND}/staff/${BOSS}`)).name.stringValue === 'Big Boss'), JSON.stringify([(await doc(`businesses/${BOSS}`)).ownerName, (await doc(`businesses/${SECOND}`)).ownerName]));
+
+  // ---------- staff belong to one shop ----------
+  const addStaff = async (name, email, user) => { await op.fill('#newStaffName', name); await op.fill('#newStaffEmail', email); await op.fill('#newStaffUsername', user); await op.fill('#newStaffPassword', 'secret123'); await op.click('#addStaffBtn'); };
+  await addStaff('Helper', 'helper@test.com', 'helper');
+  check('someone working in the first shop is not taken from it', await until(async()=> /Helper works in First Shop\. Remove their access there first/.test(await op.textContent('#addStaffStatus'))) && (await doc(`users/${HELP}`)).businessId.stringValue === BOSS, await op.textContent('#addStaffStatus'));
+  await addStaff('Second Staff', 'second@test.com', 'second.staff');
+  check('new staff are added to the shop that is open', await until(async()=> /Second Staff added ✓/.test(await op.textContent('#addStaffStatus'))), await op.textContent('#addStaffStatus'));
+  const sp = await page(); await signIn(sp, 'second.staff', 'staff'); await opened(sp);
+  check('they sign in to that shop', await isShop(sp, 'Second Shop · Second Staff · STAFF'), await label(sp));
+  check('...without the Shops button, with the bell', !(await sp.isVisible('#shopsBtn')) && await sp.isVisible('#bellBtn'));
+  await sp.click('#loggedByFilter button[data-val="All"]').catch(()=>{}); await sp.fill('#amount', '9000'); await sp.fill('#customerFee', '200'); await sp.click('#addBtn');
+  check('...and log in it', await until(async()=> (await list(`businesses/${SECOND}/transactions`)).length === 2));
+  const peek = await sp.evaluate(async ([first, port])=>{ // straight at the database, as this login
+    const fs = await import('https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js'), app = await import('https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js');
+    const db = fs.getFirestore(app.getApp()), out = {};
+    for(const c of ['transactions', 'counts', 'pending', 'staff', 'activity']) out[c] = await fs.getDocsFromServer(fs.collection(db, 'businesses', first, c)).then(()=> 'read', e => e.code);
+    return out;
+  }, [BOSS]).catch(e => ({ error: e.message }));
+  check('...and can read nothing of the first shop', ['transactions', 'counts', 'pending', 'staff', 'activity'].every(k => peek[k] === 'permission-denied'), JSON.stringify(peek));
+
+  // ---------- the bell ----------
+  const SEC = (await list('users')).length && (await (async()=> { const u = await sp.evaluate(()=> null); return u; })(), Object.keys((await (await fetch(docs(`businesses/${SECOND}/staff`), { headers: emu.ADMIN })).json()).documents.reduce((o, d) => (o[d.name.split('/').pop()] = 1, o), {})).find(x => x !== BOSS));
+  await emu.adminWrite(`businesses/${SECOND}/counts/${ymd(0)}`, F({ day: ymd(0), opening: rep(SEC, midnight + 60e3, 30000), afternoon: rep(SEC, Date.now() - 1000, 29000, { basePart: 'opening', basePending: 0, baseProfit: 0, added: 0, takenOut: 0 }) }));
+  await emu.adminWrite(`businesses/${SECOND}/activity/x1`, F({ type: 'delete', uid: SEC, at: new Date(), detail: 'Withdrawal ₦9,000 · PalmPay' }));
+  await emu.adminWrite(`businesses/${SECOND}/pending/p1`, F({ name: 'Mama Tee', amount: 5000, givenDay: ymd(-3), dueDay: ymd(-1), paid: 2000, payments: [{ amount: 2000, day: ymd(0), by: SEC, atMs: Date.now() - 2000 }], settled: false, deleted: false, loggedBy: SEC, createdAt: new Date(now), lastPaidAt: new Date() }));
+  await emu.adminWrite(`businesses/${BOSS}/pending/p9`, F({ name: 'Uncle Joe', amount: 700, givenDay: ymd(-3), dueDay: ymd(-1), paid: 0, payments: [], settled: false, deleted: false, loggedBy: HELP, createdAt: new Date(now), lastPaidAt: null }));
+  await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'Second Shop · Big Boss · OWNER');
+  await openShop(op, 'First Shop'); check('and back to the first shop', await isShop(op, 'First Shop · Big Boss · OWNER'), await label(op));
+  const after8 = new Date().getHours() >= 8;
+  check('the bell counts what is new, in every shop', await until(async()=> Number(await op.textContent('#bellCount')) >= 3), await op.textContent('#bellCount'));
+  await op.click('#bellBtn'); await until(async()=> /Transaction deleted/.test(await sheet(op)));
+  let said = await sheet(op);
+  check('it tells of a short report in the other shop, and by how much', /Short by ₦1,000\s+Second Shop · Afternoon · Second Staff/.test(said), said);
+  check('...a transaction deleted there', /Transaction deleted\s+Second Shop · Second Staff · Withdrawal ₦9,000/.test(said));
+  check('...money paid back, and what is left', /Mama Tee\s+paid back ₦2,000\s+Second Shop · ₦3,000 left/.test(said));
+  check("...yesterday's missed Night report in this one", /Night report not entered\s+First Shop/.test(said), said);
+  check('...and a shortage here from yesterday', /Short by ₦1,500\s+First Shop · Afternoon · Helper/.test(said), said);
+  if(after8) check('...customers overdue in both', /Mama Tee\s+is overdue\s+Second Shop · ₦3,000/.test(said) && /Uncle Joe\s+is overdue\s+First Shop · ₦700/.test(said), said);
+  await emu.adminWrite(`businesses/${SECOND}/pending/p2`, F({ name: 'Mr Tunji Provisions and Cold Drinks', amount: 90000, givenDay: ymd(-3), dueDay: ymd(5), paid: 45000, payments: [{ amount: 45000, day: ymd(0), by: SEC, atMs: Date.now() - 1000 }], settled: false, deleted: false, loggedBy: SEC, createdAt: new Date(now), lastPaidAt: new Date() }));
+  const longRow = op.locator('.bell-row:has-text("Mr Tunji")'); await longRow.waitFor();
+  check('a long name is shortened, never the amount', await longRow.locator('.named').evaluate(b => { const [n, r] = b.children; return n.scrollWidth > n.clientWidth && r.scrollWidth <= r.clientWidth + 1 && r.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1; }));
+  check('opening it clears the count', await op.isHidden('#bellCount') && (await op.locator('.bell-at i.new').count()) >= 3);
+  await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); await wait(500);
+  check('...and it stays cleared', await op.isHidden('#bellCount'));
+  await op.click('#bellBtn'); check('...with nothing marked new the next time', (await op.locator('.bell-row').count()) >= 5 && (await op.locator('.bell-at i.new').count()) === 0);
+  await op.click('.bell-row:has-text("Night report not entered")');
+  check('tapping one goes to it', await until(async()=> !(await op.isVisible('#sheet')) && await op.isVisible('#countContent') && (await op.inputValue('#countDay')) === ymd(-1) && await op.isVisible('#countPart button.active[data-val="closing"]')), await op.inputValue('#countDay'));
+  await op.click('#bellBtn'); await op.click('.bell-row:has-text("Short by ₦1,000")');
+  check("...and one from another shop opens that shop, at its report", await isShop(op, 'Second Shop · Big Boss · OWNER') && await until(async()=> await op.isVisible('#countContent') && await op.isVisible('#countPart button.active[data-val="afternoon"]') && /Short by ₦1,000/.test(await op.textContent('#countResult'))), await label(op));
+  await sp.click('#bellBtn'); await wait(500); said = await sheet(sp);
+  check('staff are not told of shortages, deletions or payments', !/Short|deleted|paid back|First Shop/.test(said) && (!after8 || /Mama Tee\s+is overdue/.test(said)), said);
+  await sp.click('#sheetClose');
+
+  // ---------- All shops ----------
+  const own = async ()=> { await card(op, 'summary'); await until(async()=> /₦/.test(await op.textContent('#pendingTotal'))); return { owed: (await op.textContent('#pendingTotal')).split(' owed')[0] }; };
+  const second = await own();
+  await op.click('#shopsBtn'); await op.click('[data-sheet="all"]');
+  await until(async()=> !/…/.test(await sheet(op)), 20000);
+  const all = await op.evaluate(()=>({ total: document.querySelector('.all-total strong').textContent, three: [...document.querySelectorAll('.all-three b')].map(x => x.textContent), cards: [...document.querySelectorAll('.shop-card')].map(c => ({ name: c.querySelector('.shop-head b').textContent, lines: Object.fromEntries([...c.querySelectorAll('.shop-line')].map(l => [l.querySelector('span').textContent, l.querySelector('b').textContent])) })) }));
+  const saved = async id => (await list(`businesses/${id}/transactions`)).filter(t => !t.deleted.booleanValue).reduce((a, t) => a + Number(t.netProfit.doubleValue ?? t.netProfit.integerValue), 0);
+  const naira = t => Number(t.replace(/[₦,]/g, '').replace('−', '-')), one = await saved(BOSS), two = await saved(SECOND);
+  check("each shop's profit today is its own", naira(all.cards[0].lines['Profit today']) === one && one === 350 && naira(all.cards[1].lines['Profit today']) === two && two > 0, JSON.stringify([one, two, all]));
+  check('the total is all of them together', naira(all.total) === one + two && all.three[1] === '4', JSON.stringify(all));
+  check('what customers owe is there for each, as in the shop itself', all.cards[0].lines['Customers owe'] === '₦700' && all.cards[1].lines['Customers owe'] === second.owed && second.owed === '₦48,000' && all.three[2] === '₦48,700', JSON.stringify([all, second]));
+  check('...and how the latest report came out, and whose', /^Short by ₦1,000Second Staff, /.test(all.cards[1].lines['Afternoon report']) && /^Short by ₦1,500Helper, /.test(all.cards[0].lines['Afternoon report']), JSON.stringify(all.cards));
+  await tx(BOSS, 'late1', 50, Date.now(), HELP);
+  check('it follows what is logged while it is open', await until(async()=> naira(await op.textContent('.all-total strong')) === one + two + 50), await op.textContent('.all-total strong'));
+  await op.reload(); await opened(op);
+  check('a refresh stays on All shops', await until(async()=> await op.isVisible('.shop-cards') && naira(await op.textContent('.all-total strong')) === one + two + 50, 20000), await op.textContent('#sheetBody').catch(()=> ''));
+  await op.click('.shop-card:has-text("First Shop")'); check('tapping a shop there opens it', await isShop(op, 'First Shop · Big Boss · OWNER'), await label(op));
+
+  // ---------- moving someone from one shop to the other ----------
+  const hp = await page(); await signIn(hp, 'helper', 'staff'); await isShop(hp, 'First Shop · Helper · STAFF');
+  await settingsPage(op, 'setCatTeam'); const rm = `.team-remove[data-uid="${HELP}"]`; await op.click(rm); await wait(450); await op.click(rm);
+  check('removed from the first shop, they are out', await until(async()=> /access to this ledger has been removed/.test(await hp.textContent('#authBlocked'))), await hp.textContent('#authBlocked'));
+  await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'First Shop · Big Boss · OWNER'); await openShop(op, 'Second Shop'); await isShop(op, 'Second Shop · Big Boss · OWNER');
+  await settingsPage(op, 'setCatTeam'); await addStaff('Helper', 'helper@test.com', 'helper');
+  check('they can then be added to the second', await until(async()=> /Helper added back ✓/.test(await op.textContent('#addStaffStatus'))) && (await doc(`users/${HELP}`)).businessId.stringValue === SECOND, await op.textContent('#addStaffStatus'));
+  await hp.click('#authBlockedSignOut'); await signIn(hp, 'helper', 'staff');
+  check('...and their login opens it', await isShop(hp, 'Second Shop · Helper · STAFF'), await label(hp));
+  await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'Second Shop · Big Boss · OWNER'); await openShop(op, 'First Shop'); await isShop(op, 'First Shop · Big Boss · OWNER');
+  await settingsPage(op, 'setCatTeam'); await op.click(`.team-restore[data-uid="${HELP}"]`); await wait(1500);
+  check('the first shop cannot take them back meanwhile', (await doc(`businesses/${BOSS}/staff/${HELP}`)).active.booleanValue === false && (await doc(`users/${HELP}`)).businessId.stringValue === SECOND);
+  const del = `.team-delete[data-uid="${HELP}"]`; await op.click(del); await wait(450); await op.click(del);
+  check('...and deleting their old row there leaves their login alone', await until(async()=> !(await doc(`businesses/${BOSS}/staff/${HELP}`))) && (await doc(`users/${HELP}`))?.businessId.stringValue === SECOND && !!(await doc('usernames/helper')));
+
+  // ---------- another owner ----------
+  const rp = await page(); await signIn(rp, 'rival@test.com', 'owner'); await isShop(rp, 'Rival Shop · Rival · OWNER');
+  await rp.click('#shopsBtn'); await wait(800); check("another owner's list has only their own", (await rp.locator('#sheetBody [data-shop]').count()) === 1 && !/First|Second/.test(await sheet(rp)), await sheet(rp));
+  await rp.evaluate(([me, theirs])=>{ for(const s of [sessionStorage, localStorage]) Object.keys(s).filter(k => /shop_/.test(k)).forEach(k => s.setItem(k, theirs)); }, [RIVAL, SECOND]);
+  await rp.goto('about:blank'); await rp.goto(PAGE); check("...and tampering with which shop is open doesn't open someone else's", await isShop(rp, 'Rival Shop · Rival · OWNER'), await label(rp));
+  await rp.evaluate(me =>{ for(const s of [sessionStorage, localStorage]) Object.keys(s).filter(k => /shop_/.test(k)).forEach(k => s.setItem(k, me + '-7')); }, RIVAL);
+  await rp.goto('about:blank'); await rp.goto(PAGE); check('a shop that is not there falls back to the first', await isShop(rp, 'Rival Shop · Rival · OWNER'), await label(rp));
+
+  // ---------- the platform admin ----------
+  const ap = await page(); await signIn(ap, 'owner@test.com', 'owner'); await opened(ap);
+  await settingsPage(ap, 'setCatAdmin'); await ap.click('#adminRefreshBtn');
+  check('the admin sees each owner once, with their other shops on the card', await until(async()=> (await ap.locator('.admin-biz').count()) === 3 && /Second Shop/.test(await ap.textContent(`.admin-biz[data-id="${BOSS}"]`)) && /^3 businesses/.test(await ap.textContent('#adminStatus'))), await ap.textContent('#adminStatus'));
+  await ap.click(`.admin-biz[data-id="${BOSS}"] .admin-suspend`); await ap.click('.admin-confirm-yes');
+  check('suspending the owner shuts every shop', await until(async()=> (await op.isVisible('#authBlocked')) && (await sp.isVisible('#authBlocked')) && (await hp.isVisible('#authBlocked')), 15000), JSON.stringify([await op.isVisible('#authBlocked'), await sp.isVisible('#authBlocked')]));
+  await ap.click(`.admin-biz[data-id="${BOSS}"] .admin-restore`); await until(async()=> (await doc(`businesses/${SECOND}`)).suspended?.booleanValue === false);
+  await signIn(op, 'boss@test.com', 'owner').catch(()=>{}); await op.reload();
+  check('...and restoring opens them again', await until(async()=> /Shop · Big Boss · OWNER/.test(await label(op)), 20000), await label(op));
+
+  check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 400));
+  console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  await b.close(); process.exit(failures ? 1 : 0);
+})().catch(e=>{ console.error('CRASH', e.message.slice(0, 1500)); console.log(`${failures} failed before that`); process.exit(2); });

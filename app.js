@@ -1494,7 +1494,7 @@
   const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
   window.addEventListener('pagehide', ()=>{
-    if(!role || !currentUser) return;
+    if(!role || !currentUser || switching) return;
     try{
       sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), card: cardInView(), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
         panels: PLACE_PANELS.map(p => $(p).scrollTop) }));
@@ -1541,6 +1541,7 @@
     try{
       if(mine) PLACE_CARDS.forEach(id =>{ if((at.open || []).includes(id) && $(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
       if(step.ledgerCalc) openCalculator(false);
+      else if(step.ledgerSheet && SHEETS[step.ledgerSheet]) openSheet(step.ledgerSheet);
       else if(step.ledgerSide || step.ledgerSettings || step.ledgerTips || step.ledgerActivity){
         openSide(true);
         if(step.ledgerTips) $('#safetyToggle').click();
@@ -1619,7 +1620,7 @@
   }
   // What's on the right of the menu's own rows.
   function renderMenuValues(){
-    const online = staffUids().filter(uid => uid !== bizId && isLive(uid)).length;
+    const online = staffUids().filter(isLive).length;
     $('#menuValActivity').textContent = online ? `${online} staff online` : 'No staff online';
     $('#menuValActivity').classList.toggle('live', online > 0);
     $('#menuValSettings').textContent = bizName;
@@ -1628,7 +1629,7 @@
   function renderSettingsValues(){
     if(role !== 'owner') return;
     renderMenuValues();
-    const staff = Object.keys(teamMembers).filter(uid => uid !== bizId && teamMembers[uid].active !== false).length;
+    const staff = staffCount(teamMembers);
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
       Terminals: settings.providers.map(providerDisplay).concat((settings.terminals || []).filter(t => t.name).map(t => t.name)).join(', '),
       Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: mailOn('autoBackup') ? 'Every week' : 'Off',
@@ -1731,6 +1732,7 @@
     $('#sideMenuBtn').title = title;
     $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
     if(!on){
+      hideSheet();
       // Signed out from inside one of its screens: none is left open over the sign-in page.
       closeSide(true);
       if($('#settingsCard').classList.contains('settings-full')){ closeSettingsPage(true); hideSettingsPanels(true); }
@@ -3219,7 +3221,7 @@
         const bylineParts = [];
         // Records uploaded from a phone's old local history don't say who logged them;
         // everything logged since the switch does.
-        if(t.loggedBy && !t.imported) bylineParts.push('<span class="byline-name">by: ' + escapeHtml(nameFor(t.loggedBy, t.loggedByName)) + (t.loggedBy === bizId ? '' : wasTraineeAt(t.loggedBy, Date.parse(t.date)) ? ' (TRAINEE STAFF)' : ' (STAFF)') + '</span>');
+        if(t.loggedBy && !t.imported) bylineParts.push('<span class="byline-name">by: ' + escapeHtml(nameFor(t.loggedBy, t.loggedByName)) + (t.loggedBy === ownerId() ? '' : wasTraineeAt(t.loggedBy, Date.parse(t.date)) ? ' (TRAINEE STAFF)' : ' (STAFF)') + '</span>');
         // Logged offline and uploaded later: show when Firebase actually received it.
         if(!t.imported && t.offline && t.createdAtMs && !t.pending) bylineParts.push('logged offline · uploaded ' + logDateFormat.format(new Date(t.createdAtMs)) + ' ' + logTimeFormat.format(new Date(t.createdAtMs)));
         // Logged online but the phone's clock disagreed with Firebase's: the time shown is
@@ -3825,7 +3827,10 @@
   const RECENT_DAYS = 35;
 
   let fb = null;
-  let bizId = null;   // the signed-in person's business (= its owner's UID)
+  let bizId = null;   // the shop that's open: its owner's UID, or {UID}-2 to -10 for their other shops
+  let ownerMeta = {}; // the owner's first shop's document, where their own details and status are kept
+  const MAX_SHOPS = 10;
+  const ownerOf = b => String(b || '').split('-')[0], ownerId = () => ownerOf(bizId);
   let bizName = '';
   let pendingSignup = null; // { bizName, ownerName } while a new owner's account is being created
   let currentUser = null;
@@ -3843,10 +3848,10 @@
   function bcol(name){ return fb.collection(fb.db, 'businesses', bizId, name); }
   function bdoc(name, id){ return fb.doc(fb.db, 'businesses', bizId, name, id); }
   function staffUids(){
-    return Object.keys(teamMembers).filter(uid => uid !== bizId)
+    return Object.keys(teamMembers).filter(uid => uid !== ownerId())
       .sort((a,b) => nameFor(a).localeCompare(nameFor(b)));
   }
-  function nameFor(uid, savedName){ return teamNames[uid] || savedName || (uid === bizId ? 'OWNER' : 'STAFF'); }
+  function nameFor(uid, savedName){ return teamNames[uid] || savedName || (uid === ownerId() ? 'OWNER' : 'STAFF'); }
   function recentSinceISO(){
     const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - RECENT_DAYS);
     return d.toISOString();
@@ -3938,11 +3943,11 @@
   // { newest: the latest createdAt this phone has, older: whether it has the entries before
   // RECENT_DAYS too, fullAt: when it was all last loaded }
   const KEPT_MARGIN = 10 * 60000, KEPT_FOR = 30 * 86400e3;
-  const keptKey = () => LS_PREFIX + 'txKept_' + bizId;
-  function readKept(){
+  const keptKey = (id = bizId) => LS_PREFIX + 'txKept_' + id;
+  function readKept(id = bizId){
     if(!fb.keepsCopy) return null;
     try{
-      const k = JSON.parse(localStorage.getItem(keptKey()));
+      const k = JSON.parse(localStorage.getItem(keptKey(id)));
       return k && k.newest > 0 && Date.now() - k.fullAt < KEPT_FOR ? k : null;
     }catch(e){ return null; }
   }
@@ -4173,6 +4178,7 @@
       renderPending();
       renderCount();
       render();
+      bellSoon();
     }, ()=>{});
   }
 
@@ -4185,6 +4191,7 @@
     stopCashListeners();
     stopPresence();
     stopMails();
+    stopShops();
   }
 
   // ---------- Who has the app open ----------
@@ -4304,6 +4311,7 @@
     activityUnsub = fb.onSnapshot(fb.query(bcol('activity'), fb.where('at', '>=', since), fb.orderBy('at', 'desc')), (snap)=>{
       activityEvents = snap.docs.map(activityDoc);
       renderActivity();
+      bellSoon();
     }, ()=>{});
   }
   function agoText(ms){
@@ -4359,12 +4367,12 @@
     if(!teamEl || !listEl || role !== 'owner') return;
     const lastLogin = {};
     activityEvents.forEach(e => { if(e.type === 'login' && !(lastLogin[e.uid] > e.atMs)) lastLogin[e.uid] = e.atMs; });
-    const people = [bizId].concat(staffUids().filter(uid => teamMembers[uid].active));
+    const people = [ownerId()].concat(staffUids().filter(uid => teamMembers[uid].active));
     teamEl.innerHTML = people.map(uid => {
       const live = isLive(uid), seen = presence[uid] && presence[uid].lastSeenMs;
       const status = live ? 'Online now' : (seen ? 'Last seen ' + agoText(seen) : 'Not seen yet');
       const login = lastLogin[uid] ? 'Last sign-in: ' + whenText(lastLogin[uid]) : `No sign-in in the last ${ACTIVITY_DAYS} days`;
-      const roleText = uid === bizId ? 'OWNER' : (isTrainee(uid) ? 'TRAINEE STAFF' : 'STAFF');
+      const roleText = uid === ownerId() ? 'OWNER' : (isTrainee(uid) ? 'TRAINEE STAFF' : 'STAFF');
       return `<div class="activity-person"><div><span class="activity-name">${escapeHtml(nameFor(uid))}</span><span class="activity-role">${roleText}</span></div>
         <div class="activity-status${live ? ' live' : ''}">${status}</div><div class="activity-meta">${login}</div></div>`;
     }).join('');
@@ -4460,7 +4468,7 @@
     const row = d => Object.assign({}, d.data({ serverTimestamps: 'estimate' }), { id: d.id });
     let openIn = false, recentIn = false;
     const since = fb.Timestamp.fromMillis(Date.now() - PENDING_PAID_DAYS * 86400e3);
-    const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); };
+    const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); bellSoon(); };
     cashFromPhone = ()=>{ if(cashError) return; openIn = recentIn = countsReady = true; pendingIn(); };
     cashUnsubs = [
       fb.onSnapshot(fb.query(bcol('pending'), fb.where('settled', '==', false)), snap =>{ pendingOpen = snap.docs.map(row); openIn = true; pendingIn(); }, failed),
@@ -4468,7 +4476,7 @@
       fb.onSnapshot(fb.query(bcol('counts'), fb.orderBy('day', 'desc'), fb.limit(31)), snap =>{
         counts = {};
         snap.docs.forEach(d => { counts[d.id] = d.data({ serverTimestamps: 'estimate' }); });
-        countsReady = true; renderCount(); renderActivity();
+        countsReady = true; renderCount(); renderActivity(); bellSoon();
       }, failed)
     ];
     $('#pendingGiven').value = lastToday;
@@ -5767,16 +5775,17 @@
 
   // Staff still in training: set by the owner with the Trainee box in Settings > Team.
   // It only labels them "TRAINEE STAFF"; they can do everything other staff can.
-  const isTrainee = uid => !!(teamMembers[uid] && teamMembers[uid].trainee && uid !== bizId);
+  const isTrainee = uid => !!(teamMembers[uid] && teamMembers[uid].trainee && uid !== ownerId());
   // Whether they were a trainee when an entry was logged: now (since the box was ticked; no
   // start = from the beginning), or during an earlier stretch noted when the box was unticked.
   function wasTraineeAt(uid, ms){
     const m = teamMembers[uid];
-    if(!m || uid === bizId || isNaN(ms)) return false;
+    if(!m || uid === ownerId() || isNaN(ms)) return false;
     if(m.trainee && (m.traineeSince === null || ms >= m.traineeSince)) return true;
     return m.traineeHistory.some(p => (p.from === null || p.from === undefined || ms >= p.from) && ms < p.to);
   }
   function updateWhoLabel(){
+    $('#shopsBtn').hidden = role !== 'owner'; $('#bellBtn').hidden = !role;
     if(!currentUser || !role) { $('#whoLabel').textContent = ''; return; }
     const roleLabel = role === 'owner' ? 'OWNER' : (isTrainee(currentUser.uid) ? 'TRAINEE STAFF' : 'STAFF');
     const name = teamNames[currentUser.uid];
@@ -5794,10 +5803,10 @@
     const el = $('#teamInputs');
     if(!el || role !== 'owner') return;
     if(el.querySelector('input:focus')) return; // don't wipe a name being typed
-    const members = [bizId].concat(staffUids());
+    const members = [ownerId()].concat(staffUids());
     el.innerHTML = members.map(uid=>{
       const m = teamMembers[uid] || { name: '', email: '', active: true };
-      const isOwnerRow = uid === bizId;
+      const isOwnerRow = uid === ownerId();
       const loginBits = [];
       if(m.username || isUsernameLogin(m.email)) loginBits.push('username: ' + (m.username || displayLogin(m.email)));
       if(m.email && !isUsernameLogin(m.email)) loginBits.push(m.email);
@@ -5813,7 +5822,7 @@
       inp.value = teamNames[inp.dataset.uid] || '';
       inp.addEventListener('change', ()=>{
         const v = inp.value.trim();
-        if(inp.dataset.uid === bizId){ renameOwner(inp, v); return; }
+        if(inp.dataset.uid === ownerId()){ renameOwner(inp, v); return; }
         const was = teamNames[inp.dataset.uid] || 'blank';
         // merge, so renaming never touches someone's access or email
         fb.setDoc(bdoc('staff', inp.dataset.uid), { name: v }, { merge: true })
@@ -5848,20 +5857,35 @@
       btn.addEventListener('click', ()=>{
         armTapTwice(btn, 'Delete permanently', 'Tap again to delete', ()=>{
           // Removes them from this business and frees their login to be added elsewhere.
-          const batch = fb.writeBatch(fb.db);
-          batch.delete(bdoc('staff', btn.dataset.uid));
-          batch.delete(fb.doc(fb.db, 'users', btn.dataset.uid));
-          const uname = (teamMembers[btn.dataset.uid] || {}).username;
-          if(uname) batch.delete(fb.doc(fb.db, 'usernames', uname));
-          const who = nameFor(btn.dataset.uid);
-          batch.commit().then(()=> logActivity('staff_deleted', who)).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
+          const uid = btn.dataset.uid, uname = (teamMembers[uid] || {}).username, who = nameFor(uid);
+          otherShopOf(uid).then(there =>{
+            const batch = fb.writeBatch(fb.db);
+            batch.delete(bdoc('staff', uid));
+            // Their login stays if they work in another of the owner's shops now.
+            if(!there){
+              batch.delete(fb.doc(fb.db, 'users', uid));
+              if(uname) batch.delete(fb.doc(fb.db, 'usernames', uname));
+            }
+            return batch.commit();
+          }).then(()=> logActivity('staff_deleted', who)).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
         });
       });
     });
     el.querySelectorAll('.team-restore').forEach(btn=>{
       btn.addEventListener('click', ()=>{
-        fb.updateDoc(bdoc('staff', btn.dataset.uid), { active: true, removedAt: null })
-          .then(()=> logActivity('staff_restored', nameFor(btn.dataset.uid)))
+        const uid = btn.dataset.uid;
+        otherShopOf(uid).then(there =>{
+          if(there && there.active) throw worksElsewhere(nameFor(uid), there);
+          const batch = fb.writeBatch(fb.db);
+          batch.update(bdoc('staff', uid), { active: true, removedAt: null });
+          // They worked in another of the owner's shops since: their login opens this one again.
+          if(there){
+            batch.set(fb.doc(fb.db, 'users', uid), { businessId: bizId, role: 'staff' });
+            const m = teamMembers[uid] || {};
+            if(m.username && m.email) batch.set(fb.doc(fb.db, 'usernames', m.username), { email: m.email, businessId: bizId });
+          }
+          return batch.commit();
+        }).then(()=> logActivity('staff_restored', nameFor(btn.dataset.uid)))
           .catch(err => setStatus('Could not restore: ' + err.message, 'error'));
       });
     });
@@ -5900,7 +5924,21 @@
     return (err && err.message) || 'Could not add.';
   }
 
+  // A login works in one shop. Where this one works now, if that's another shop of this owner's.
+  async function otherShopOf(uid){
+    if(shopList().length < 2) return null;
+    let at;
+    try{ at = await fb.getDoc(fb.doc(fb.db, 'users', uid)); }
+    catch(e){ if(e.code === 'permission-denied') return null; throw e; } // no shop yet, or another owner's
+    const id = at.exists() ? at.data().businessId : null;
+    if(!id || id === bizId || ownerOf(id) !== ownerId()) return null;
+    const row = await fb.getDoc(fb.doc(fb.db, 'businesses', id, 'staff', uid));
+    return { id, name: shopNameOf(id), active: row.exists() && row.data().active !== false };
+  }
+  const worksElsewhere = (who, shop) => Object.assign(new Error(`${who} works in ${shop.name}. Remove their access there first, then add them here.`), { code: 'other-shop' });
   async function grantStaffAccess(uid, name, email, username){
+    const there = await otherShopOf(uid);
+    if(there && there.active) throw worksElsewhere(name, there);
     // Written together: their place in this business's team, the users/{uid} pointer their
     // login uses to find this business, and (if given) their username. The rules refuse the
     // pointer if the login belongs to a different business, and the username if it's taken.
@@ -5936,7 +5974,7 @@
     if(username){
       try{
         const taken = await fb.getDoc(fb.doc(fb.db, 'usernames', username));
-        if(taken.exists() && (taken.data().businessId !== bizId || (taken.data().email || '').toLowerCase() !== email.toLowerCase())){
+        if(taken.exists() && (ownerOf(taken.data().businessId) !== ownerId() || (taken.data().email || '').toLowerCase() !== email.toLowerCase())){
           const suffix = (bizName || 'shop').toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0,10) || 'shop';
           st.textContent = `The username "${username}" is already taken. Choose a different one (for example ${username}.${suffix}).`; return;
         }
@@ -5971,7 +6009,7 @@
           throw signInErr;
         }
       }
-      if(uid === bizId){ const e3 = new Error("That's your own login — it can't be added as staff."); e3.code = 'own-login'; throw e3; }
+      if(uid === ownerId()){ const e3 = new Error("That's your own login — it can't be added as staff."); e3.code = 'own-login'; throw e3; }
       await grantStaffAccess(uid, name, email, username);
       logActivity('staff_added', existing ? name + ' (added back)' : name);
       st.className = 'status deepgreen';
@@ -5981,7 +6019,7 @@
       $('#newStaffName').value = ''; $('#newStaffEmail').value = ''; $('#newStaffUsername').value = ''; $('#newStaffPassword').value = '';
     }catch(err){
       st.className = 'status error';
-      st.textContent = (err && (err.code === 'existing-login-wrong-password' || err.code === 'own-login')) ? err.message : addStaffError(err);
+      st.textContent = (err && ['existing-login-wrong-password', 'own-login', 'other-shop'].includes(err.code)) ? err.message : addStaffError(err);
     }finally{
       btn.disabled = false;
     }
@@ -6007,7 +6045,7 @@
     st.className = 'status error';
     if(offlineBlock(st)) return;
     if(!uid || !name){ st.textContent = 'Enter their name above and paste their User UID.'; return; }
-    if(uid === bizId || /[\/\s]/.test(uid)){ st.textContent = "That UID doesn't look right."; return; }
+    if(uid === ownerId() || /[\/\s]/.test(uid)){ st.textContent = "That UID doesn't look right."; return; }
     try{
       await grantStaffAccess(uid, name, email);
       logActivity('staff_added', name);
@@ -6023,13 +6061,13 @@
     // People whose access was removed drop out of the filter; their entries still count
     // under Everyone.
     const staff = staffUids().filter(uid => teamMembers[uid].active);
-    if(state.loggedByFilter !== 'All' && state.loggedByFilter !== bizId && !staff.includes(state.loggedByFilter)
+    if(state.loggedByFilter !== 'All' && state.loggedByFilter !== ownerId() && !staff.includes(state.loggedByFilter)
         && !(role === 'staff' && currentUser && state.loggedByFilter === currentUser.uid && !Object.keys(teamMembers).length)){ // (own name kept while the team list loads)
       state.loggedByFilter = 'All';
     }
     // Owner and staff alike filter everything by person (see matchesLoggedBy).
     if(!role || staff.length === 0){ el.style.display = 'none'; return; }
-    const opts = [['All', 'Everyone']].concat([bizId].concat(staff).map(uid => [uid, nameFor(uid)]));
+    const opts = [['All', 'Everyone']].concat([ownerId()].concat(staff).map(uid => [uid, nameFor(uid)]));
     el.style.display = 'grid';
     // Anyone with the app open right now is shown "breathing" (see isLive).
     el.innerHTML = opts.map(([val, label]) => {
@@ -6062,7 +6100,7 @@
   function importIgnoredFor(ids){ try{ return localStorage.getItem(importIgnoreKey()) === ids.slice().sort().join(','); }catch(e){ return false; } }
   async function checkImportUploaded(){
     if(importCheckedFor !== bizId){ importCheckedFor = bizId; importMissing = null; }
-    if(!fb || role !== 'owner' || !currentUser || currentUser.uid !== LEGACY_OWNER_UID) return;
+    if(!fb || role !== 'owner' || !currentUser || bizId !== LEGACY_OWNER_UID) return;
     if(importChecking || importMissing !== null || legacyTransactions.length === 0) return;
     importChecking = true;
     try{
@@ -6248,7 +6286,7 @@
     try{
       const file = backupFile();
       if(!file) return 'Too big to email. Use Download full backup below.';
-      if(!await postEmailService('/backup', Object.assign({ idToken: await currentUser.getIdToken() }, file), 60000)) return "Couldn't send it. Check your internet connection and try again.";
+      if(!await postEmailService('/backup', Object.assign({ idToken: await currentUser.getIdToken(), ...(bizId === ownerId() ? {} : { business: bizId }) }, file), 60000)) return "Couldn't send it. Check your internet connection and try again.";
       if(run !== mailRun) return;
       lastBackup = { atMs: Date.now(), count: file.count, whole: file.whole };
       fb.setDoc(bdoc('settings', 'backup'), lastBackup).catch(()=>{});
@@ -6408,6 +6446,7 @@
   // users/{uid}, or neither yet (a new owner finishing setup, or someone not added).
   function findBusiness(user){
     stopAccessListeners();
+    shopWatched = shopMeta = null; ownerOk = false; ownerMeta = {};
     showGate('loading', 'Checking access…');
     let decided = false, answered;
     const answer = new Promise(done => { answered = done; }); // Firebase itself has said whether they own a business
@@ -6435,15 +6474,10 @@
         if(loginUsername && loginUsername !== snap.data().ownerUsername && snap.metadata.fromCache && navigator.onLine) return;
         decided = true;
         if(rejectUsernameCase(snap.data().ownerUsername || '')) return;
-        bizId = user.uid;
-        bizName = (snap.data().name || '').trim();
-        ownerUsername = snap.data().ownerUsername || '';
-        bizMeta = snap.data() || {};
-        renderEditLimits();
+        ownerMeta = snap.data() || {};
+        ownerUsername = ownerMeta.ownerUsername || '';
         if(document.activeElement !== $('#ownerUsernameInput')) $('#ownerUsernameInput').value = ownerUsername;
-        if(role !== 'owner') enterApp('owner'); else updateWhoLabel();
-        renderEditLimits();
-        if(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) syncOwnerEmail();
+        openOwnerShop(user, !snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
         return;
       }
       if(decided) return;
@@ -6469,6 +6503,8 @@
       if(waitForAnswer(snap)) return;
       const now = snap.exists() ? snap.data().businessId : '';
       if(now === known) return;
+      // Moved to another of the owner's shops, while this phone's copy still said the old one: open afresh.
+      if(known && now){ switching = true; stopListeners(); stopAccessListeners(); location.reload(); return; }
       known = now;
       if(!snap.exists()){
         // Not on anyone's team. Never offered a new business before it's sure they don't own one already.
@@ -6649,6 +6685,7 @@
   });
 
   function waitForApproval(declined){
+    ownerOk = false;
     stopListeners();
     role = null; settingsUnlocked = false;
     placeSideCards();
@@ -6705,10 +6742,13 @@
     startPresence();
     startActivityListener();
     startMails();
+    startShops();
     if(signingIn){ signingIn = false; logActivity('login'); }
     render();
     openDesktopCardsOnce();
     returnAfterRefresh();
+    goAfterSwitch();
+    bellSoon();
   }
   // On a computer, Transaction Log, Performance Overview and Calculator start open each time
   // the app opens (each can still be closed); on a phone they start closed.
@@ -6719,6 +6759,519 @@
     if($('#logContent').style.display !== 'block') openLogDropdown();
     if($('#summaryContent').style.display !== 'block'){ $('#summaryContent').style.display = 'block'; $('#summaryCaret').classList.add('open'); }
     if($('#calcBody').style.display !== 'block') toggleCalculatorDropdown();
+  }
+
+  // ---------- Several shops ----------
+  // An owner's first shop is businesses/{their UID}, and any more are {UID}-2 up to {UID}-10, each
+  // with its own records, staff and settings. One is open at a time: opening another loads Ledger
+  // afresh, so nothing of one shop can end up in another. The owner's name, email and phone are
+  // kept on the first and copied to the rest (syncShops).
+  const shopNo = id => Number(String(id).split('-')[1] || 1);
+  const pickKey = uid => LS_PREFIX + 'shop_' + uid, GO_KEY = LS_PREFIX + 'goTo';
+  function pickedShop(uid){
+    let id = null;
+    try{ id = sessionStorage.getItem(pickKey(uid)) || localStorage.getItem(pickKey(uid)); }catch(e){}
+    return id && ownerOf(id) === uid && /^[^-]+(-([2-9]|10))?$/.test(id) ? id : uid;
+  }
+  // (Kept for this tab as well, so two tabs can each have their own shop open.)
+  function pickShop(uid, id){ try{ sessionStorage.setItem(pickKey(uid), id); localStorage.setItem(pickKey(uid), id); }catch(e){} }
+  let shopWatched = null, shopMeta = null, ownerOk = false;
+  // Their first business is in order: open the shop they were last in.
+  function openOwnerShop(user, live){
+    ownerOk = true;
+    const id = role === 'owner' ? bizId : pickedShop(user.uid);
+    if(id === user.uid) shopMeta = ownerMeta;
+    else if(shopWatched !== id){
+      shopWatched = id; shopMeta = null;
+      accessUnsubs.push(fb.onSnapshot(fb.doc(fb.db, 'businesses', id), { includeMetadataChanges: true }, snap =>{
+        if(currentUser !== user || shopWatched !== id) return;
+        if(waitForAnswer(snap)) return;
+        const gone = !snap.exists() || snap.data().suspended || snap.data().removed === true;
+        if(gone && snap.metadata.fromCache && navigator.onLine) return;
+        if(gone) return backToFirstShop(user.uid);
+        shopMeta = snap.data();
+        if(ownerOk) shopReady(id);
+      }, ()=>{ if(currentUser === user && shopWatched === id) backToFirstShop(user.uid); }));
+    }
+    if(shopMeta) shopReady(id);
+    if(live){ syncOwnerEmail(); syncShops(); }
+  }
+  function shopReady(id){
+    const first = id === ownerOf(id);
+    bizId = id;
+    bizName = (shopMeta.name || '').trim();
+    // The limits on the owner's own details are the first shop's; each shop's name has its own.
+    bizMeta = first ? ownerMeta : Object.assign({}, ownerMeta, { name: shopMeta.name, nameChangedAt: shopMeta.nameChangedAt || null, providers: null });
+    renderEditLimits();
+    if(role !== 'owner'){ try{ sessionStorage.setItem(pickKey(ownerOf(id)), id); }catch(e){} enterApp('owner'); } else updateWhoLabel();
+    renderEditLimits();
+  }
+  function backToFirstShop(uid){
+    pickShop(uid, uid);
+    if(role === 'owner') return switchShop(uid);
+    shopWatched = null; shopMeta = ownerMeta;
+    if(ownerOk) shopReady(uid);
+  }
+  // go: where to be once it's open (see goTo).
+  let switching = false;
+  function switchShop(id, go){
+    // Without a copy on this phone, anything not uploaded yet would be lost.
+    if(!fb.keepsCopy && pendingUploads > 0) return `${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet. Wait a moment, then try again.`;
+    pickShop(currentUser.uid, id);
+    if(pickedShop(currentUser.uid) !== id) return "This browser doesn't let Ledger remember which shop to open. Turn off private browsing, then try again.";
+    try{ sessionStorage.removeItem(PLACE_KEY); if(go) sessionStorage.setItem(GO_KEY, JSON.stringify(go)); else sessionStorage.removeItem(GO_KEY); }catch(e){}
+    switching = true;
+    writePresence(false);
+    try{ history.replaceState({}, ''); }catch(e){}
+    location.reload();
+  }
+
+  let shops = [], shopsLive = false, shopsUnsub = null;
+  const shopList = () => shops.some(s => s.id === ownerId()) ? shops : [{ id: ownerId(), name: ownerMeta.name || bizName }];
+  const shopOff = s => !!s.suspended || s.removed === true;
+  const shopNameOf = id => id === bizId ? bizName : ((shops.find(s => s.id === id) || {}).name || 'Shop').trim();
+  function startShops(){
+    if(role !== 'owner') return;
+    const uid = currentUser.uid;
+    shopsUnsub = fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses'), fb.where('ownerUid', '==', uid)), { includeMetadataChanges: true }, snap =>{
+      shops = snap.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(s => ownerOf(s.id) === uid).sort((a, b)=> shopNo(a.id) - shopNo(b.id));
+      shopsLive = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+      syncShops();
+      othersTimer = othersTimer || setTimeout(watchOthers, 3000); // out of the way of opening
+      if(othersOn) watchOthers();
+      renderSheet(); bellSoon();
+    }, ()=>{ shops = []; shopsLive = false; renderSheet(); });
+  }
+  function stopShops(){
+    if(shopsUnsub) shopsUnsub();
+    shopsUnsub = null; shops = []; shopsLive = false;
+    clearTimeout(othersTimer); othersTimer = null; othersOn = false;
+    Object.values(others).forEach(stopOther); others = {};
+    clearTimeout(bellTimer); bellTimer = null; bellItems = []; showBellCount();
+  }
+  // Brings a change to the owner's name, email or phone over to their other shops.
+  const OWNER_DETAILS = ['ownerName', 'ownerEmail', 'ownerPhone'];
+  let syncedShops = '';
+  async function syncShops(){
+    if(role !== 'owner' || !shopsLive || !ownerMeta.ownerUid || !reachable()) return;
+    const uid = currentUser.uid, first = shops.find(s => s.id === uid);
+    // Only once both copies of the first shop agree, so an older one is never copied out.
+    if(!first || OWNER_DETAILS.some(k => (first[k] || null) !== (ownerMeta[k] || null))) return;
+    const behind = shops.filter(s => s.id !== uid && !shopOff(s) && OWNER_DETAILS.some(k => (s[k] || null) !== (first[k] || null)));
+    const now = JSON.stringify([behind.map(s => s.id), OWNER_DETAILS.map(k => first[k])]);
+    if(!behind.length || now === syncedShops) return;
+    syncedShops = now;
+    behind.forEach(s =>{
+      const change = {}, batch = fb.writeBatch(fb.db);
+      OWNER_DETAILS.forEach(k =>{ if((s[k] || null) !== (first[k] || null)) change[k] = first[k] === undefined ? fb.deleteField() : first[k]; });
+      batch.update(fb.doc(fb.db, 'businesses', s.id), change);
+      batch.set(fb.doc(fb.db, 'businesses', s.id, 'staff', uid), { name: first.ownerName || '', email: first.ownerEmail || '' }, { merge: true });
+      batch.commit().catch(()=>{}); // tried again the next time Ledger opens
+    });
+  }
+
+  // --- The owner's other shops, for All shops and the bell
+  // What they need is small and is kept up to date while Ledger is open: the team, settings, the
+  // latest reports, money owed and the last two days of activity. Their transactions are fetched
+  // only while All shops is open (watchShopTx).
+  let others = {}, othersTimer = null, othersOn = false;
+  const sinceYesterday = () =>{ const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 1); return d.getTime(); };
+  function watchOthers(){
+    othersOn = true;
+    if(role !== 'owner' || !fb) return;
+    const want = shops.filter(s => s.id !== bizId && !shopOff(s)).map(s => s.id);
+    Object.keys(others).forEach(id =>{ if(!want.includes(id)){ stopOther(others[id]); delete others[id]; } });
+    want.forEach(id =>{
+      if(others[id]) return;
+      const o = others[id] = { id, team: {}, names: {}, settings: DEFAULT_SETTINGS, counts: {}, open: [], recent: [], activity: [], moved: [], tx: null, got: {}, stops: [] };
+      const col = name => fb.collection(fb.db, 'businesses', id, name), since = fb.Timestamp.fromMillis(sinceYesterday());
+      const row = d => Object.assign({}, d.data({ serverTimestamps: 'estimate' }), { id: d.id });
+      const listen = (key, query, take) => o.stops.push(fb.onSnapshot(query, snap =>{
+        take(snap);
+        o.got[key] = true; o.ready = ['team', 'settings', 'counts', 'open', 'recent', 'activity', 'moved'].every(k => o.got[k]);
+        renderSheet(); bellSoon();
+      }, ()=>{ o.failed = true; renderSheet(); }));
+      listen('team', col('staff'), snap =>{
+        o.team = {}; o.names = {};
+        snap.docs.forEach(d =>{ const x = d.data(); o.team[d.id] = { name: x.name || '', active: x.active !== false }; if((x.name || '').trim()) o.names[d.id] = x.name.trim(); });
+      });
+      listen('settings', fb.doc(fb.db, 'businesses', id, 'settings', 'shop'), snap =>{ try{ o.settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(snap.data().json)); }catch(e){} });
+      listen('counts', fb.query(col('counts'), fb.orderBy('day', 'desc'), fb.limit(9)), snap =>{ o.counts = {}; snap.docs.forEach(d =>{ o.counts[d.id] = d.data({ serverTimestamps: 'estimate' }); }); });
+      listen('open', fb.query(col('pending'), fb.where('settled', '==', false)), snap =>{ o.open = snap.docs.map(row); });
+      listen('recent', fb.query(col('pending'), fb.where('lastPaidAt', '>=', since)), snap =>{ o.recent = snap.docs.map(row); });
+      listen('activity', fb.query(col('activity'), fb.where('at', '>=', since), fb.orderBy('at', 'desc'), fb.limit(300)), snap =>{ o.activity = snap.docs.map(activityDoc); });
+      // Transactions the owner moved to another report change how a report came out.
+      listen('moved', fb.query(col('transactions'), fb.where('changedAt', '>=', fb.Timestamp.fromMillis(Date.now() - 9 * 86400e3))), snap =>{ o.moved = snap.docs.map(docToTx); });
+    });
+  }
+  function stopOther(o){ o.stops.forEach(f => f()); if(o.txStop) o.txStop(); }
+  // Runs fn as if that shop were the one open, so its figures come from the very same sums as in the shop
+  // itself. fn only reads, and finishes before anything else runs.
+  function inShop(id, fn){
+    const o = others[id];
+    if(id === bizId || !o) return fn();
+    const was = [bizId, counts, settings, transactions, pendingOpen, pendingRecent, teamNames, teamMembers, pendingReady, countsReady, movedFrom, moved];
+    try{
+      [bizId, counts, settings, transactions, pendingOpen, pendingRecent, teamNames, teamMembers, pendingReady, countsReady, movedFrom, moved]
+        = [id, o.counts, o.settings, o.tx || o.moved, o.open, o.recent, o.names, o.team, true, true, null, []];
+      return fn();
+    }finally{ [bizId, counts, settings, transactions, pendingOpen, pendingRecent, teamNames, teamMembers, pendingReady, countsReady, movedFrom, moved] = was; }
+  }
+  // Another shop's last RECENT_DAYS of transactions. As with the open one, a phone that has them
+  // already asks only for what's new (see "What this phone already has").
+  function watchShopTx(o){
+    if(o.txStop) return;
+    const col = fb.collection(fb.db, 'businesses', o.id, 'transactions'), recent = recentSinceISO(), stops = [], parts = {}, sure = {};
+    const kept = o.base ? { newest: o.newest } : readKept(o.id);
+    let over = false, checked = false;
+    o.txStop = ()=>{ over = true; stops.forEach(f => f()); o.txStop = null; };
+    o.txFailed = false;
+    const newestOf = list => list.reduce((a, t)=> t.pending || !t.createdAtMs ? a : Math.max(a, t.createdAtMs), 0);
+    const show = ()=>{
+      const byId = new Map();
+      [o.base, parts.changed, parts.late, parts.live].forEach(l => (l || []).forEach(t => byId.set(t.id, t)));
+      o.tx = [...byId.values()];
+      renderSheet();
+    };
+    // Counted once, in case this phone's copy has lost something: then it's all fetched again.
+    const check = async ()=>{
+      for(let i = 0; i < 2; i++){
+        let n;
+        try{ n = (await fb.getCountFromServer(fb.query(col, fb.where('date', '>=', recent), fb.orderBy('date', 'desc')))).data().count; }catch(e){ return; }
+        if(over || n === o.tx.filter(t => t.phoneDate >= recent).length) return;
+        await new Promise(res => setTimeout(res, 4000));
+      }
+      if(over || o.rechecked) return;
+      o.rechecked = true; o.txStop(); o.base = null; o.tx = null;
+      try{ localStorage.removeItem(keptKey(o.id)); }catch(e){}
+      watchShopTx(o);
+    };
+    (async ()=>{
+      if(!o.base){
+        const snap = await (kept ? fb.getDocsFromCache : fb.getDocs)(fb.query(col, fb.where('date', '>=', recent), fb.orderBy('date', 'desc')));
+        if(over) return;
+        if(!kept && snap.metadata.fromCache && reachable()) throw new Error('not loaded');
+        o.base = snap.docs.map(docToTx); o.baseSure = !!kept || !snap.metadata.fromCache;
+      }
+      const from = new Date(sinceYesterday()).toISOString(), since = fb.Timestamp.fromMillis(Math.max(0, (kept ? kept.newest : newestOf(o.base)) - KEPT_MARGIN));
+      const listen = (name, query) => stops.push(fb.onSnapshot(query, { includeMetadataChanges: true }, snap =>{
+        if(over) return;
+        parts[name] = snap.docs.map(docToTx); sure[name] = !snap.metadata.fromCache;
+        const all = sure.live && sure.late && sure.changed;
+        o.txReady = o.txReady || all || !reachable();
+        show();
+        if(!all || !o.baseSure) return;
+        const was = (o.base && readKept(o.id)) || { older: false, fullAt: Date.now() }, newest = newestOf(o.tx);
+        o.newest = newest;
+        if(newest && fb.keepsCopy) try{ localStorage.setItem(keptKey(o.id), JSON.stringify(Object.assign(was, { newest }))); }catch(e){}
+        if(!checked && kept){ checked = true; check(); }
+      }, ()=>{ if(!over){ o.txFailed = true; renderSheet(); } }));
+      listen('live', fb.query(col, fb.where('date', '>=', from), fb.orderBy('date', 'desc')));
+      listen('late', fb.query(col, fb.where('createdAt', '>=', since), fb.orderBy('createdAt', 'desc')));
+      listen('changed', fb.query(col, fb.where('changedAt', '>=', since), fb.orderBy('changedAt', 'desc')));
+    })().catch(()=>{ if(!over){ o.txFailed = true; o.txStop(); renderSheet(); } });
+  }
+
+  // --- The page over everything: Your shops, All shops, Add a shop and Notifications
+  let sheet = null, sheetNote = '', sheetErr = '';
+  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications' };
+  const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const SHOP_ICON = ICON('<path d="M4 10v9.500h16V10"/><path d="M3 9.500L5 4.500h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 19.500v-5h4v5"/>');
+  const GO_ICON = '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const HERE_ICON = '<svg class="here" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
+  let sheetFocus = null;
+  function openSheet(name){
+    if(!role || (role !== 'owner' && name !== 'bell')) return;
+    if(!sheet) sheetFocus = document.activeElement;
+    showSheet(name);
+    addStep({ ledgerSheet: name });
+  }
+  function showSheet(name){
+    if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; }
+    sheet = name;
+    $('#sheet').hidden = false; $('#sheet').scrollTop = 0;
+    $('#sheetTitle').textContent = SHEETS[name];
+    $('#sheetBody')._html = null;
+    document.documentElement.classList.add('sheet-open');
+    if(name === 'shops' || name === 'all') watchOthers();
+    if(name !== 'all') stopShopTx();
+    renderSheet();
+    $('#sheetClose').focus({ preventScroll: true });
+  }
+  function stopShopTx(){ Object.values(others).forEach(o =>{ if(o.txStop) o.txStop(); }); }
+  function hideSheet(){
+    if(!sheet) return;
+    sheet = null; sheetNote = sheetErr = ''; newShop = null;
+    $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
+    document.documentElement.classList.remove('sheet-open');
+    stopShopTx();
+    if(sheetFocus && sheetFocus.isConnected) sheetFocus.focus({ preventScroll: true });
+  }
+  function closeSheet(){ if(history.state && history.state.ledgerSheet) history.back(); else hideSheet(); }
+  $('#sheetClose').addEventListener('click', closeSheet);
+  window.addEventListener('popstate', ()=>{
+    const name = history.state && history.state.ledgerSheet;
+    if(name && SHEETS[name] && role && (role === 'owner' || name === 'bell')) showSheet(name); else hideSheet();
+  });
+  // (Ahead of the Esc of whatever is under it.)
+  document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet(); } }, true);
+  $('#shopsBtn').addEventListener('click', ()=> openSheet('shops'));
+  $('#bellBtn').addEventListener('click', ()=>{ if(sheet !== 'bell') openSheet('bell'); });
+
+  function renderSheet(){
+    if(!sheet || !role) return;
+    const body = $('#sheetBody');
+    if(sheet === 'add'){ if(!body._html){ body._html = 'add'; drawNewShop(); } return; }
+    const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml }[sheet]();
+    if(body._html === html) return;
+    body._html = html; body.innerHTML = html;
+  }
+  const staffCount = team => Object.keys(team).filter(uid => uid !== ownerId() && team[uid].active !== false).length;
+  function shopsHtml(){
+    const list = shopList(), used = list.length;
+    const row = s =>{
+      const here = s.id === bizId, team = here ? teamMembers : (others[s.id] || { got: {} }).got.team ? others[s.id].team : null;
+      const bits = [shopOff(s) ? 'Not available' : team ? `${staffCount(team)} staff` : '', here ? 'You are here' : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="sheet-row" data-shop="${s.id}"${shopOff(s) ? ' disabled' : ''}${here ? ' aria-current="true"' : ''}>${SHOP_ICON}<span><b>${escapeHtml((s.name || 'Shop').trim())}</b><small>${bits || '&nbsp;'}</small></span>${here ? HERE_ICON : GO_ICON}</button>`;
+    };
+    return `${sheetNote ? `<p class="sheet-note good" role="status">${escapeHtml(sheetNote)}</p>` : ''}${sheetErr ? `<p class="sheet-note bad" role="alert">${escapeHtml(sheetErr)}</p>` : ''}
+      ${used > 1 ? `<div class="settings-rows"><button type="button" class="sheet-row" data-sheet="all">${ICON('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>')}<span><b>All shops</b><small>Compare profit, reports and Pending</small></span>${GO_ICON}</button></div>` : ''}
+      <div class="sheet-cap">${used > 1 ? 'Open a shop' : 'Your shop'}</div><div class="settings-rows">${list.map(row).join('')}</div>
+      ${used < MAX_SHOPS ? '<button type="button" class="addbtn sheet-add" data-sheet="add">+ Add a shop</button>' : `<p class="sheet-note">You have ${MAX_SHOPS} shops, the most one owner can have.</p>`}
+      ${used > 1 ? '' : '<p class="sheet-note">Run more than one shop? Add each one here and see them all from this login.</p>'}`;
+  }
+  // One shop's figures, worked out inside inShop.
+  function shopFigures(id){
+    const o = others[id], here = id === bizId, ready = here ? countsReady && pendingReady : !!(o && o.ready), gotTx = here ? txReady : !!(o && o.tx && o.txReady);
+    return inShop(id, ()=>{
+      const out = { ready, gotTx, failed: !here && !!o && (o.failed || o.txFailed) };
+      if(gotTx){
+        const d = new Date(), start = new Date(d.getFullYear(), d.getMonth(), 1).getTime(), today = dayProfit(dayKey(d));
+        out.today = today.profit; out.n = today.n;
+        out.month = money2(transactions.reduce((a, t)=> t.deleted || Date.parse(t.date) < start ? a : a + t.netProfit, 0));
+      }
+      if(ready){
+        out.owed = money2(allPending().filter(p => !p.settled).reduce((a, p)=> a + owedLeft(p), 0));
+        const day = Object.keys(counts).filter(k => partsIn(counts[k]).length).sort().pop();
+        if(day){
+          const part = partsIn(counts[day]).pop(), x = counts[day][part], v = verdictOf(day, part), at = x.firstAtMs || x.atMs;
+          out.report = { name: PART_NAMES[part], v: v || { cls: '', text: 'Saved' }, by: nameFor(loggerOf(x)), at: dayKey(new Date(at)) === dayKey(new Date()) ? logTimeFormat.format(new Date(at)) : stampText(at) };
+        }
+      }
+      return out;
+    });
+  }
+  function allShopsHtml(){
+    const list = shopList().filter(s => !shopOff(s));
+    list.forEach(s =>{ const o = others[s.id]; if(o && !o.txStop && !o.txFailed) watchShopTx(o); });
+    const all = list.map(s => ({ s, f: shopFigures(s.id) })), done = k => all.every(x => x.f[k]), sum = k => money2(all.reduce((a, x)=> a + (x.f[k] || 0), 0));
+    const wait = '…', sign = n => n < 0 ? 'down' : 'up', cls = { ok: 'up', over: 'up', short: 'down' };
+    const line = (label, value, c = '', small = '') => `<div class="shop-line"><span>${label}</span><b class="${c}">${value}${small ? `<small>${small}</small>` : ''}</b></div>`;
+    const failed = all.filter(x => x.f.failed);
+    return `<div class="settings-rows"><div class="all-total"><small>Profit today, ${list.length} shops</small><strong class="${done('gotTx') ? sign(sum('today')) : ''}">${done('gotTx') ? signedFmt(sum('today')) : wait}</strong></div>
+      <div class="all-three"><div><small>This month</small><b>${done('gotTx') ? signedFmt(sum('month')) : wait}</b></div><div><small>Transactions today</small><b>${done('gotTx') ? all.reduce((a, x)=> a + x.f.n, 0) : wait}</b></div><div><small>Customers owe</small><b>${done('ready') ? fmt(sum('owed')) : wait}</b></div></div></div>
+      ${failed.length ? `<p class="sheet-note bad" role="alert">Couldn't load everything for ${escapeHtml(failed.map(x => x.s.name).join(', '))}. Check your internet connection. <button type="button" class="linkish" data-again="1">Try again</button></p>` : ''}
+      <div class="shop-cards">${all.map(({ s, f }) => `<button type="button" class="settings-rows shop-card" data-shop="${s.id}"><span class="shop-head"><b>${escapeHtml((s.name || 'Shop').trim())}</b><span>${s.id === bizId ? 'You are here' : 'Open'} ${GO_ICON}</span></span>
+        ${line('Profit today', f.gotTx ? signedFmt(f.today) : wait, f.gotTx ? sign(f.today) : '')}${line('Profit this month', f.gotTx ? signedFmt(f.month) : wait)}
+        ${f.report ? line(`${f.report.name} report`, escapeHtml(f.report.v.text.replace(' ✓', '')), cls[f.report.v.cls] || '', escapeHtml(`${f.report.by}, ${f.report.at}`)) : line('Latest report', f.ready ? 'None yet' : wait)}
+        ${line('Customers owe', f.ready ? fmt(f.owed) : wait)}</button>`).join('')}</div>`;
+  }
+  $('#sheetBody').addEventListener('click', e =>{
+    const b = e.target.closest('button');
+    if(!b) return;
+    if(b.dataset.sheet) return openSheet(b.dataset.sheet);
+    if(b.dataset.again){ Object.values(others).forEach(o =>{ o.txFailed = false; if(o.failed){ stopOther(o); delete others[o.id]; } }); watchOthers(); return renderSheet(); }
+    if(b.dataset.shop){
+      if(b.dataset.shop === bizId){ sheetFocus = null; return sheet === 'all' && history.state && history.state.ledgerSheet ? history.go(-2) : closeSheet(); }
+      const problem = switchShop(b.dataset.shop);
+      if(problem){ sheetErr = problem; renderSheet(); }
+      return;
+    }
+    if(b.dataset.note) openNotice(bellItems.find(x => x.key === b.dataset.note));
+  });
+
+  // --- Add a shop: its name, and the terminals it uses with what each charges
+  let newShop = null;
+  function drawNewShop(){
+    newShop = { on: settings.providers.slice(), rates: JSON.parse(JSON.stringify(settings.rates)), open: null };
+    $('#sheetBody').innerHTML = `<form class="settings new-shop" id="newShopForm" novalidate>
+      <div class="field"><label for="newShopName">Shop name</label><input type="text" id="newShopName" maxlength="60" autocomplete="off" /></div>
+      <div class="settings-section"><h3>In use</h3><div class="hint">The terminals this shop uses. Tap Edit to change what one charges.</div><div class="settings-box"><div id="newUses"></div></div></div>
+      <div class="settings-section" id="newRestWrap"><h3>Not in use</h3><div class="hint">Switch one on to use it in this shop.</div><div class="settings-box"><div id="newRest"></div></div></div>
+      <p class="sheet-note">The new shop starts empty, with its own staff, Daily Reports, Pending and Capital. ${escapeHtml(bizName)} stays exactly as it is.</p>
+      <div class="status" id="newShopStatus" role="status"></div>
+      <button type="submit" class="addbtn" id="newShopBtn">Add this shop</button></form>`;
+    drawNewTerminals();
+    $('#newShopForm').addEventListener('submit', e =>{ e.preventDefault(); addShop(); });
+    $('#newShopForm').addEventListener('change', e =>{
+      const p = e.target.dataset.use;
+      if(!p) return;
+      if(!e.target.checked && newShop.on.length === 1){ e.target.checked = true; return newShopSays('Keep at least one terminal on.', 'error'); }
+      newShopSays('');
+      newShop.on = PROVIDERS.filter(x => x === p ? e.target.checked : newShop.on.includes(x));
+      if(newShop.open === p) newShop.open = null;
+      drawNewTerminals();
+      $('#new' + p).focus({ preventScroll: true });
+    });
+    $('#newShopForm').addEventListener('click', e =>{
+      const b = e.target.closest('.uses-charges');
+      if(!b) return;
+      newShop.open = newShop.open === b.dataset.p ? null : b.dataset.p;
+      drawNewTerminals();
+      const box = newShop.open && $('#newUses .new-rates input'); if(box) box.focus({ preventScroll: true }); else $(`#newShopForm .uses-charges[data-p="${b.dataset.p}"]`).focus({ preventScroll: true });
+    });
+    $('#newShopForm').addEventListener('input', e =>{
+      const k = e.target.dataset.rate;
+      if(k) newShop.rates[newShop.open][k] = Math.max(0, Number(e.target.value.replace(/,/g, '')) || 0);
+    });
+  }
+  function newShopSays(text, cls){ const st = $('#newShopStatus'); if(st){ st.className = 'status' + (cls ? ' ' + cls : ''); st.textContent = text; } }
+  function drawNewTerminals(){
+    const field = (r, k, label) => `<label>${label}<input type="text" inputmode="decimal" autocomplete="off" data-rate="${k}" value="${k === 'pct' || k === 'vatRate' ? r[k] || 0 : withCommas(r[k] || 0)}" /></label>`;
+    const row = p =>{
+      const on = newShop.on.includes(p), r = newShop.rates[p], open = newShop.open === p;
+      return `<div class="switchrow uses-row term-c" style="${termStyle(p)}"><label for="new${p}">${termTile(p)}${TERMS[p].name}</label><input type="checkbox" id="new${p}" data-use="${p}"${on ? ' checked' : ''} />
+        ${on ? `<button type="button" class="uses-charges" data-p="${p}" aria-expanded="${open}"><span>Withdrawal ${r.pct || 0}%, ${fmt(r.flat || 0)} above ${fmt(r.threshold || 0)}<br>Transfer ${fmt(r.transfer || 0)}</span><strong>${open ? 'Done' : 'Edit ›'}</strong></button>` : ''}
+        ${open ? `<div class="new-rates">${field(r, 'pct', 'Withdrawal %')}${field(r, 'threshold', 'Up to (₦)')}${field(r, 'flat', 'Flat fee above that (₦)')}${field(r, 'transfer', 'Transfer fee (₦)')}${field(r, 'vatRate', 'VAT (%)')}</div>` : ''}</div>`;
+    };
+    $('#newUses').innerHTML = PROVIDERS.filter(p => newShop.on.includes(p)).map(row).join('');
+    const rest = PROVIDERS.filter(p => !newShop.on.includes(p));
+    $('#newRest').innerHTML = rest.map(row).join('');
+    $('#newRestWrap').hidden = !rest.length;
+  }
+  async function addShop(){
+    const st = $('#newShopStatus'), btn = $('#newShopBtn'), name = $('#newShopName').value.trim(), uid = currentUser.uid, low = v => (v || '').trim().toLowerCase();
+    if(!name){ newShopSays("Enter the shop's name.", 'error'); return $('#newShopName').focus(); }
+    if(shopList().some(s => low(s.name) === low(name))) return newShopSays('You already have a shop with that name.', 'error');
+    if(offlineBlock(st)) return;
+    if(!shopsLive) return newShopSays("Your shops haven't loaded yet. Wait a moment, then try again.", 'error');
+    const taken = shops.map(s => shopNo(s.id));
+    let n = 2; while(taken.includes(n)) n++;
+    if(n > MAX_SHOPS) return newShopSays(`You have ${MAX_SHOPS} shops, the most one owner can have.`, 'error');
+    const id = `${uid}-${n}`, doc = (...p) => fb.doc(fb.db, 'businesses', id, ...p), batch = fb.writeBatch(fb.db);
+    const details = {}; OWNER_DETAILS.forEach(k =>{ if(ownerMeta[k] !== undefined) details[k] = ownerMeta[k]; });
+    // Fees and tips start as they are here. Capital, deductions, extra terminals and emails are each shop's own.
+    const json = JSON.stringify(Object.assign({}, settings, { providers: newShop.on, rates: newShop.rates, terminals: [], loanRepayments: [], capital: 0, takeOuts: [], addIns: [], autoBackup: undefined, dailySummary: undefined }));
+    batch.set(doc(), Object.assign({ name, ownerUid: uid, createdAt: fb.serverTimestamp() }, details));
+    batch.set(doc('staff', uid), { name: ownerMeta.ownerName || '', email: currentUser.email || '' });
+    batch.set(doc('settings', 'shop'), { json, updatedAt: fb.serverTimestamp() });
+    btn.disabled = true; newShopSays('Adding…');
+    try{
+      await batch.commit();
+      logActivity('profile', `Shop added: ${name}`);
+      sheetNote = `${name} added ✓ Tap it to open.`;
+      if(sheet === 'add') closeSheet();
+    }catch(err){ newShopSays((err && err.code) === 'permission-denied' ? "It couldn't be added. Reload Ledger, then try again." : "It couldn't be added. Check your internet connection, then try again.", 'error'); }
+    finally{ btn.disabled = false; }
+  }
+
+  // --- Notifications
+  // Worked out from what's already there, so nothing extra is stored: reports and how they came out,
+  // reports not entered, customers due, money paid back and transactions deleted, today and yesterday.
+  // Nobody is told about what they did themselves. Staff see only their own shop's reports not
+  // entered and customers due. What has been seen is remembered on this phone.
+  let bellItems = [], bellTimer = null, bellFresh = null;
+  const BELL_ICONS = { warn: '<path d="M12 8v5"/><path d="M12 16.500h.01"/><circle cx="12" cy="12" r="9"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>',
+    ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', cash: '<rect x="3" y="6.500" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.500"/>' };
+  const midnightOf = day => new Date(day + 'T00:00:00').getTime();
+  // The reports this shop usually enters (most of its last 7 days), and an hour after the time it usually does.
+  function usualReports(today){
+    const days = Object.keys(counts).filter(d => d < today && partsIn(counts[d]).length).sort().slice(-7);
+    if(days.length < 3) return [];
+    return PARTS.filter(p => !isHandover(p)).map(part =>{
+      const at = days.filter(d => counts[d][part]).map(d => firstAt(counts[d][part]) - midnightOf(d)).filter(ms => ms > 0 && ms < 30 * 3600e3).sort((a, b)=> a - b);
+      return at.length >= days.length * 0.6 ? { part, due: at[at.length >> 1] + 3600e3 } : null;
+    }).filter(Boolean);
+  }
+  function noticesHere(events){
+    const out = [], now = Date.now(), since = sinceYesterday(), today = dayKey(new Date()), yesterday = dayKey(new Date(since)), me = currentUser.uid, owner = role === 'owner';
+    // who: a customer's name, shortened if there isn't room so the rest of the line still shows.
+    const add = (key, at, icon, colour, title, sub, go, who) => out.push({ key: `${bizId}|${key}`, shop: bizId, at, icon, colour, title, sub, go, who });
+    if(owner) Object.keys(counts).filter(d => midnightOf(d) >= since - 86400e3).forEach(day => partsIn(counts[day]).forEach(part =>{
+      const x = counts[day][part], at = x.atMs;
+      if(!(at >= since) || loggerOf(x) === me || x.by === me) return;
+      const v = verdictOf(day, part), who = nameFor(loggerOf(x)), go = { card: 'count', day, part };
+      if(!v){ if(!isHandover(part)) add(`report:${day}:${part}`, at, 'ok', '', `${PART_NAMES[part]} report saved`, who, go); }
+      else if(v.cls === 'ok'){ if(!isHandover(part)) add(`report:${day}:${part}:ok`, at, 'ok', 'green', `${PART_NAMES[part]} balanced`, who, go); }
+      else add(`report:${day}:${part}:${v.text}`, at, 'warn', v.cls === 'short' ? 'red' : 'green', v.text, `${PART_NAMES[part]} · ${who}`, go);
+    }));
+    const usual = usualReports(today);
+    [yesterday, today].forEach(day =>{
+      const c = counts[day] || {}, missed = usual.filter(u => !c[u.part] && now > midnightOf(day) + u.due && midnightOf(day) + u.due >= since);
+      if(!missed.length) return;
+      // A day with none at all (closed, perhaps) is said once.
+      if(!partsIn(c).length && missed.length > 1) add(`none:${day}`, midnightOf(day) + missed[0].due, 'clock', '', 'No reports entered', day === today ? 'Today' : 'Yesterday', { card: 'count', day, part: missed[0].part });
+      else missed.forEach(u => add(`missed:${day}:${u.part}`, midnightOf(day) + u.due, 'clock', '', `${PART_NAMES[u.part]} report not entered`, '', { card: 'count', day, part: u.part }));
+    });
+    const open = allPending().filter(p => !p.settled && p.dueDay), at8 = midnightOf(today) + 8 * 3600e3, sum = l => fmt(money2(l.reduce((a, p)=> a + owedLeft(p), 0)));
+    if(now >= at8) [[open.filter(p => p.dueDay === today), 'due today', ''], [open.filter(p => p.dueDay < today), 'overdue', 'red']].forEach(([l, word, colour])=>{
+      if(l.length > 2) add(`${word}:${today}:all`, at8, 'clock', colour, `${l.length} customers are ${word}`, sum(l), { card: 'pending' });
+      else l.forEach(p => add(`${word}:${today}:${p.id}`, at8, 'clock', colour, `is ${word}`, sum([p]), { card: 'pending' }, p.name));
+    });
+    if(!owner) return out;
+    allPending().forEach(p => (p.payments || []).forEach(x =>{
+      if(x.atMs >= since && x.by !== me) add(`paid:${p.id}:${x.atMs}`, x.atMs, 'cash', 'green', `paid back ${fmt(x.amount)}`, p.settled ? 'Paid in full' : `${fmt(owedLeft(p))} left`, { card: 'pending' }, p.name);
+    }));
+    events.filter(e => (e.type === 'delete' || e.type === 'clear') && e.atMs >= since && e.uid !== me).forEach(e =>
+      add(`deleted:${e.id}`, e.atMs, 'bin', 'red', e.type === 'delete' ? 'Transaction deleted' : 'Transactions deleted', `${nameFor(e.uid)} · ${e.detail}`, { page: 'activity' }));
+    return out;
+  }
+  function allNotices(){
+    if(!role || !currentUser || !countsReady || !pendingReady || cashError) return [];
+    const list = noticesHere(activityEvents);
+    if(role === 'owner') Object.values(others).filter(o => o.ready).forEach(o => list.push(...inShop(o.id, ()=> noticesHere(o.activity))));
+    return list.sort((a, b)=> b.at - a.at);
+  }
+  const seenKey = () => LS_PREFIX + 'bellSeen_' + currentUser.uid;
+  function bellSeen(){ try{ const l = JSON.parse(localStorage.getItem(seenKey())); return Array.isArray(l) ? l : null; }catch(e){ return null; } }
+  // The first time, only today's are new.
+  function unseenNotices(){ const seen = bellSeen(), today = midnightOf(dayKey(new Date())); return bellItems.filter(x => seen ? !seen.includes(x.key) : x.at >= today); }
+  function showBellCount(n = 0){
+    const el = $('#bellCount');
+    el.hidden = !n; el.textContent = n > 9 ? '9+' : n || '';
+    $('#bellBtn').setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications');
+  }
+  // Called whenever something it's worked out from arrives; many can at once.
+  function bellSoon(){ if(!bellTimer) bellTimer = setTimeout(()=>{ bellTimer = null; if(!role) return; bellItems = allNotices(); if(sheet === 'bell') renderSheet(); else showBellCount(unseenNotices().length); }, 200); }
+  setInterval(()=>{ if(role && !document.hidden) bellSoon(); }, 60000);
+  function bellHtml(){
+    bellItems = allNotices();
+    const fresh = unseenNotices().map(x => x.key), today = midnightOf(dayKey(new Date())), many = role === 'owner' && shopList().length > 1;
+    bellFresh = new Set([...(bellFresh || []), ...fresh]);
+    if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
+    showBellCount(0);
+    if(!bellItems.length) return `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
+    const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
+    return [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
+  }
+  function openNotice(x){
+    if(!x) return;
+    // Another shop's, or from inside Control Center: Ledger opens afresh at the right place.
+    if(x.shop !== bizId || sideOpen() || $('#calcCard').classList.contains('calc-full')){ const problem = switchShop(x.shop, x.go); if(problem) setStatus(problem, 'error'); return; }
+    sheetFocus = null;
+    if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return goTo(x.go); }
+    window.addEventListener('popstate', ()=> setTimeout(goTo, 60, x.go), { once: true });
+    history.back();
+  }
+  function goTo(go){
+    if(!go || !role) return;
+    if(go.page === 'activity'){ if(role === 'owner'){ openSide(); $('#activityToggle').click(); } return; }
+    if($(`#${go.card}Content`).style.display !== 'block') $(`#${go.card}Toggle`).click();
+    const card = $(`#${go.card}Toggle`).closest('.card');
+    if(go.card === 'count'){
+      if(go.day >= $('#countDay').min) $('#countDay').value = go.day;
+      const saved = (counts[go.day] || {})[go.part];
+      countPart = saved ? reportOf(go.part) : go.part; countEditing = false;
+      cashStatus('#countStatus', ''); renderCount();
+    }
+    card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function goAfterSwitch(){
+    let go = null;
+    try{ go = JSON.parse(sessionStorage.getItem(GO_KEY)); sessionStorage.removeItem(GO_KEY); }catch(e){}
+    if(!go) return;
+    const until = Date.now() + 8000;
+    (function wait(){ if(!role) return; if((countsReady && pendingReady) || Date.now() > until) goTo(go); else setTimeout(wait, 100); })();
   }
 
   function authErrorMessage(err){
@@ -6969,7 +7522,10 @@
     st.className = 'status'; st.textContent = 'Loading…';
     try{
       const snap = await fb.getDocs(fb.collection(fb.db, 'businesses'));
-      const rows = await Promise.all(snap.docs.map(async d=>{
+      // An owner's other shops are listed on their card, and follow whatever is done to it.
+      const more = {};
+      snap.docs.filter(d => ownerOf(d.id) !== d.id).forEach(d =>{ (more[ownerOf(d.id)] = more[ownerOf(d.id)] || []).push({ id: d.id, name: d.data().name || '' }); });
+      const rows = await Promise.all(snap.docs.filter(d => ownerOf(d.id) === d.id).map(async d=>{
         const data = d.data() || {};
         let email = data.ownerEmail || '';
         // The name in their Team row (kept up to date if they rename themselves), else the
@@ -6987,7 +7543,7 @@
         const removed = data.removed === true;
         const suspended = !!data.suspended;
         const status = suspended ? 'suspended' : removed ? 'removed' : pending ? 'pending' : declined ? 'declined' : 'active';
-        return { id: d.id, name: data.name || '', ownerName, email, phone: data.ownerPhone || '', createdAt, removedUntil, status,
+        return { id: d.id, name: data.name || '', ownerName, email, phone: data.ownerPhone || '', createdAt, removedUntil, status, more: more[d.id] || [],
           createdMs: createdAt ? createdAt.getTime() : 0 };
       }));
       // Waiting for approval first, then newest first.
@@ -7013,6 +7569,7 @@
         <div class="admin-top"><span class="admin-type${r.id === PLATFORM_ADMIN_UID ? ' master' : ''}">${r.id === PLATFORM_ADMIN_UID ? 'MASTER ADMIN' : 'BUSINESS OWNER'}</span></div>
         ${line('Name', r.ownerName ? escapeHtml(r.ownerName) : '<span class="admin-none">—</span>')}
         ${line('Business name', r.name ? `<span class="admin-name">${escapeHtml(r.name)}</span>` : '<span class="admin-none">—</span>')}
+        ${r.more.length ? line('Other shops', escapeHtml(r.more.map(s => s.name).join(', '))) : ''}
         ${line('Phone number', r.phone ? escapeHtml(formatPhone(r.phone)) : '<span class="admin-none">—</span>')}
         ${line('Email address', r.email ? escapeHtml(r.email) : '<span class="admin-none">—</span>')}
         ${line('Time created', r.createdAt ? `${adminDateFormat.format(r.createdAt)}, ${adminTimeFormat.format(r.createdAt)}` : '<span class="admin-none">—</span>')}
@@ -7037,10 +7594,16 @@
         catch(err){ st.className = 'status error'; st.textContent = `Could not ${label}: ` + err.message; }
       };
       const bizRef = id => fb.doc(fb.db, 'businesses', id);
+      const allOf = (batch, r, change) => [r.id, ...r.more.map(s => s.id)].forEach(id => batch.update(bizRef(id), change));
       list.querySelectorAll('.admin-approve').forEach(btn=>{
         btn.addEventListener('click', ()=>{
           btn.disabled = true;
-          run('approve', ()=> fb.updateDoc(bizRef(btn.dataset.id), { approved: true, approvedAt: fb.serverTimestamp(), declined: false }))
+          run('approve', ()=>{
+            const batch = fb.writeBatch(fb.db);
+            batch.update(bizRef(btn.dataset.id), { approved: true, approvedAt: fb.serverTimestamp(), declined: false });
+            byId(btn.dataset.id).more.forEach(s => batch.update(bizRef(s.id), { removed: false, removedUntil: null })); // applied again after a removal
+            return batch.commit();
+          })
             .finally(()=>{ btn.disabled = false; });
         });
       });
@@ -7077,7 +7640,7 @@
             'Yes, remove access', ()=> run('remove access', ()=>{
               const until = fb.Timestamp.fromDate(untilDate);
               const batch = fb.writeBatch(fb.db);
-              batch.update(bizRef(r.id), { removed: true, removedAt: fb.serverTimestamp(), removedUntil: until });
+              allOf(batch, r, { removed: true, removedAt: fb.serverTimestamp(), removedUntil: until });
               setBlocks(batch, r, until, 'removed');
               return batch.commit();
             }));
@@ -7089,7 +7652,7 @@
           askConfirm(btn, `Suspend ${bizLabel(r)} for good? Its owner and staff are locked out straight away, and the owner's email and phone number can <strong>never</strong> create another Ledger account. Only you can restore them.`,
             'Yes, suspend for good', ()=> run('suspend', ()=>{
               const batch = fb.writeBatch(fb.db);
-              batch.update(bizRef(r.id), { suspended: true, suspendedAt: fb.serverTimestamp() });
+              allOf(batch, r, { suspended: true, suspendedAt: fb.serverTimestamp() });
               setBlocks(batch, r, null, 'suspended');
               return batch.commit();
             }));
@@ -7099,7 +7662,7 @@
         btn.addEventListener('click', ()=> run('restore', ()=>{
           const r = byId(btn.dataset.id);
           const batch = fb.writeBatch(fb.db);
-          batch.update(bizRef(r.id), { suspended: false, suspendedAt: null, removed: false, removedUntil: null });
+          allOf(batch, r, { suspended: false, suspendedAt: null, removed: false, removedUntil: null });
           clearBlocks(batch, r);
           return batch.commit();
         }));
@@ -7115,7 +7678,7 @@
   // business doesn't. Checked once per session when Settings opens; after a full check the
   // old ledger's size is remembered on this device, so later checks cost a single read.
   let legacyLedgerState = 'unknown'; // unknown | checking | missing | done
-  const isLegacyOwnerNow = () => role === 'owner' && currentUser && currentUser.uid === LEGACY_OWNER_UID;
+  const isLegacyOwnerNow = () => role === 'owner' && bizId === LEGACY_OWNER_UID;
   function renderLegacyUI(){
     $('#legacySection').style.display = (isLegacyOwnerNow() && legacyLedgerState === 'missing') ? '' : 'none';
   }
@@ -7272,13 +7835,13 @@
   });
   // The owner's own name (their Team row) is kept on the business too, where the limit applies.
   function renameOwner(input, v){
-    const current = teamNames[bizId] || '';
+    const current = teamNames[ownerId()] || '';
     if(!v || v === current){ input.value = current; return; }
     const next = nextEditDate('ownerNameChangedAt', NAME_EDIT_DAYS);
     if(next){ input.value = current; setStatus(`You can change your name again on ${longDate(next)}.`, 'error'); return; }
     const batch = fb.writeBatch(fb.db);
-    batch.update(fb.doc(fb.db, 'businesses', bizId), { ownerName: v, ownerNameChangedAt: fb.serverTimestamp() });
-    batch.set(bdoc('staff', bizId), { name: v }, { merge: true });
+    batch.update(fb.doc(fb.db, 'businesses', ownerId()), { ownerName: v, ownerNameChangedAt: fb.serverTimestamp() });
+    batch.set(fb.doc(fb.db, 'businesses', ownerId(), 'staff', ownerId()), { name: v }, { merge: true });
     batch.commit().then(()=> logActivity('profile', `Name: ${current || 'blank'} → ${v}`)).catch(err => { input.value = current; setStatus('Name not saved: ' + err.message, 'error'); });
   }
   // Each Save shows only once there's something to save.
@@ -7301,7 +7864,7 @@
     const block = await activeBlock(blockKeyPhone(phone));
     if(block){ st.textContent = 'That phone number can\'t be used on Ledger.'; return; }
     try{
-      await fb.updateDoc(fb.doc(fb.db, 'businesses', bizId), { ownerPhone: phone, phoneChangedAt: fb.serverTimestamp() });
+      await fb.updateDoc(fb.doc(fb.db, 'businesses', ownerId()), { ownerPhone: phone, phoneChangedAt: fb.serverTimestamp() });
       logActivity('profile', 'Phone number');
       st.className = 'status deepgreen'; st.textContent = 'Phone number saved ✓';
     }catch(err){ st.textContent = 'Phone number not saved: ' + err.message; }

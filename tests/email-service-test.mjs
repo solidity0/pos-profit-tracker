@@ -204,7 +204,14 @@ check('a corrected Night report says so', latest().subject === 'Corrected: Your 
 n = sent();
 check('someone outside the business cannot send one', await ask('/summary', summary, { idToken: other.idToken }) === 403 && sent() === n);
 check('figures that are not numbers are refused', await ask('/summary', summary, { figures: { ...summary.figures, profit:'<b>1</b>' } }) === 400 && await ask('/summary', summary, { business:'../users' }) === 400 && sent() === n);
+// An owner's second shop.
+const B2 = B + '-2';
+await emu.adminWrite(`businesses/${B2}`, F({ name:'Ada Second', ownerUid: B, ownerName:'Ada', ownerEmail:'shop-owner@test.com' }));
+check('a backup of the second shop goes to the owner, under its own name', await ask('/backup', backup, { business: B2 }) === 200 && latest().to[0].email === 'shop-owner@test.com' && /Ada Second/.test(latest().htmlContent), latest().textContent.slice(0, 120)); n = sent();
+check('nobody else can ask for one', await ask('/backup', backup, { idToken: other.idToken, business: B2 }) === 403 && await ask('/backup', backup, { idToken: worker.idToken, business: B2 }) === 403 && sent() === n);
+check('nor for a shop that does not exist', await ask('/backup', backup, { business: B + '-3' }) === 403 && await ask('/backup', backup, { business: B + '-99' }) === 400 && sent() === n);
 await emu.adminPatch(`businesses/${B}`, 'suspended', { booleanValue: true });
+check('with the first shop suspended, the second gets no backup', await ask('/backup', backup, { business: B2 }) === 403 && sent() === n);
 check('a suspended business gets neither', await ask('/backup', backup) === 403 && await ask('/summary', summary) === 403 && sent() === n);
 await two.close();
 

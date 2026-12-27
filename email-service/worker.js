@@ -221,12 +221,20 @@ const sendSummary = (env, email, bizName, day, corrected, figures, reports) => w
 async function ownerEmails(env, path, body, user, reply){
   const bad = () => reply(400, { error:'bad_request' });
   if(typeof body.day !== 'string' || !DAY_RE.test(body.day) || isNaN(Date.parse(body.day))) return bad();
-  const id = path === '/backup' ? user.localId : body.business;
-  if(typeof id !== 'string' || !/^[A-Za-z0-9]{1,128}$/.test(id)) return bad();
+  // An owner's other shops are their own id with -2 to -10 after it.
+  const id = path === '/backup' && body.business === undefined ? user.localId : body.business;
+  if(typeof id !== 'string' || !/^[A-Za-z0-9]{1,128}(-([2-9]|10))?$/.test(id)) return bad();
+  const owner = id.split('-')[0];
+  if(path === '/backup' && owner !== user.localId) return reply(403, { error:'forbidden' });
   const biz = await readAs(env, body.idToken, `businesses/${id}`);
   if(!biz) return reply(403, { error:'forbidden' });
   const off = (f) => !!(biz[f] && biz[f].booleanValue === true);
   if(off('suspended') || off('removed') || (biz.approved && biz.approved.booleanValue === false)) return reply(403, { error:'forbidden' });
+  // Another shop works only while the owner's first one does. (For a summary, the rules see to that: its report can't be read.)
+  if(path === '/backup' && owner !== id){
+    const first = await readAs(env, body.idToken, `businesses/${owner}`), no = (f, v) => !!(first && first[f] && first[f].booleanValue === v);
+    if(!first || no('suspended', true) || no('removed', true) || no('approved', false)) return reply(403, { error:'forbidden' });
+  }
   const bizName = strOf(biz.name) || 'your business';
   if(path === '/backup'){
     if(typeof body.file !== 'string' || !body.file || !/^[A-Za-z0-9+/=\r\n]+$/.test(body.file) || !Number.isInteger(body.count) || body.count < 0
@@ -240,7 +248,7 @@ async function ownerEmails(env, path, body, user, reply){
   // The Night report has to be there, saved by the team. Who saved each one is read from it.
   const day = await readAs(env, body.idToken, `businesses/${id}/counts/${body.day}`);
   if(!day || !day.closing || !day.closing.mapValue) return reply(404, { error:'no_report' });
-  const to = strOf(biz.ownerEmail) || (user.localId === id ? user.email : '');
+  const to = strOf(biz.ownerEmail) || (user.localId === owner ? user.email : '');
   if(!EMAIL_RE.test(to)) return reply(404, { error:'no_email' });
   if(!await allowed(env.ADDRESS_LIMIT, 'summary:' + id)) return reply(429, { error:'slow_down' });
   const saved = REPORTS.filter(([part]) => day[part] && day[part].mapValue).map(([part, name]) =>{
