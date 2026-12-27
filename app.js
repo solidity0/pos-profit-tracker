@@ -4365,7 +4365,10 @@
   $('#pendingNewBtn').addEventListener('click', ()=>{
     const open = $('#pendingForm').hidden;
     openPendingForm(open);
-    if(open) $('#pendingName').focus({ preventScroll: true });
+    if(!open) return;
+    // On a phone the keyboard takes half the screen, so the form goes to the top, under the header, first.
+    if(innerWidth < 900) $('#pendingForm').scrollIntoView({ block: 'start' });
+    $('#pendingName').focus({ preventScroll: true });
   });
   // Kept with the country code and no spaces, as WhatsApp needs it: 0803 123 4567 is 2348031234567.
   // Nothing back means it isn't a phone number.
