@@ -96,7 +96,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
   const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard', 'perfCard', 'calcCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
-  check('on a phone the cards run: log, reports, pending, performance, calculator', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,perfCard,calcCard', await order());
+  check('on a phone the cards run: log, reports, pending, calculator, performance', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,calcCard,perfCard', await order());
   await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
   check('on a computer, Daily Reports and Pending share the second row', (await order()) === 'entryCard,txLogCard,perfCard,calcCard,countCard,pendingCard', await order());
   await op.setViewportSize(phone); await wait(300);
