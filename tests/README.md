@@ -10,7 +10,7 @@ time, and they wipe the emulator's data at the start of each run.
 | `e2e.js` | The whole app in a phone-sized browser: signing in as owner or salesperson, logging and deleting, offline logging, the team, reports, PDF, Excel/CSV and backup downloads, wrong phone clocks, sign-up with email confirmation, suspension, legal pages. |
 | `reads.js` | A phone that has the ledger does not load it all again, and never misses an entry. |
 | `cash.js` | Pending, Daily Reports, other terminals, Transaction Log search, Money out and stamp duty on Withdraw+Transfer, on a phone and a computer screen. |
-| `pwa.js` | The installed app: it has a manifest and icons, and once loaded it opens and works with no internet, then uploads when the connection is back. |
+| `pwa.js` | The installed app: it has a manifest and icons, and once loaded it opens and works with no internet, then uploads when the connection is back. A tab left open moves to a newer version by itself, but not while someone is typing. |
 | `emulator.cjs` | Shared helpers: reset the emulators, seed data, open email-confirmation links. |
 
 ## Run them

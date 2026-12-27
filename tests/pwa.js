@@ -175,6 +175,25 @@ function sideAware(p){
   const good = r => r.fulfill({ body: html.replace(/<title>[^<]*/, '<title>Newer'), contentType: 'text/html' }); await c.route(isPage, good); await p.reload();
   check('...and a whole one is used at once', await until(async()=> (await title()) === 'Newer' && await p.isVisible('#appWrap'), 20000), await title());
   await c.unroute(isPage, good);
+  // A tab left open moves to the newer version by itself, but not while something is being typed.
+  await p.reload(); await until(()=> p.isVisible('#appWrap'), 20000);
+  await p.evaluate(()=> ['#countDay', '#authEmail'].forEach(s =>{ const e = document.querySelector(s); if(s === '#authEmail') e.value = 'owner@test.com'; e.dispatchEvent(new Event('input', { bubbles: true })); })); // (a day picked and a login typed earlier don't hold it back)
+  const js2 = await (await fetch(emu.WEB + '/app.js')).text() + '\n// newer', v2 = require('crypto').createHash('sha256').update(js2).digest('hex').slice(0, 8);
+  const isRoot = u => /^\/(index\.html)?$/.test(u.pathname), root2 = r => r.fulfill({ body: html.replace(/app\.js\?v=\w{8}/, 'app.js?v=' + v2), contentType: 'text/html' });
+  const isJs2 = u => u.pathname === '/app.js' && u.search === '?v=' + v2, runs = () => p.evaluate(()=> document.querySelector('script[src*="app.js"]').src.split('=')[1]);
+  const comeBack = () => p.evaluate(()=>{ window.__same = true; document.dispatchEvent(new Event('visibilitychange')); });
+  await comeBack(); await wait(5000);
+  check('coming back with nothing new does not refresh', await p.evaluate(()=> window.__same === true));
+  await c.route(isJs2, r => r.fulfill({ body: js2, contentType: 'text/javascript' })); await c.route(isRoot, root2);
+  await p.fill('#amount', '7000'); await p.evaluate(()=> document.activeElement.blur()); await wait(10500); await comeBack();
+  check('a newer version is saved on the phone first', await until(()=> p.evaluate(async v => !!(await (await caches.open('ledger-v2')).match(new URL('app.js?v=' + v, location.href).href)), v2), 15000));
+  await wait(6000);
+  check('...it waits while an amount is typed in', (await p.evaluate(()=> window.__same === true)) && (await p.inputValue('#amount')).replace(/,/g, '') === '7000' && (await runs()) !== v2, await runs());
+  await p.fill('#amount', ''); await p.evaluate(()=> document.activeElement.blur());
+  check('...then the open tab refreshes itself to it', await until(async()=> (await runs()) === v2 && await p.isVisible('#appWrap'), 20000), await runs());
+  await p.evaluate(()=>{ window.__same = true; }); await wait(5000);
+  check('...once, not again and again', await p.evaluate(()=> window.__same === true));
+  await c.unroute(isRoot, root2);
   // A phone that has never opened this shop can't tell whether the login has access until Firebase answers.
   const c2 = await b.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
   await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
