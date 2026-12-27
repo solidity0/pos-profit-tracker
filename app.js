@@ -7658,7 +7658,7 @@
     if(role !== 'owner' && advice && !any(/ (staffs?|workers|team|shop|business) /) && !askNames(words, Object.keys(teamNames), u => teamNames[u]).some(u => u !== currentUser.uid)) return { about: 'team', mood: 'advice', staff: [currentUser.uid] };
     if(!good && !bad && !trust && !how && !advice) return null;
     // A figure, a report or a customer has an answer of its own; so has asking what to do.
-    if(any(/ (how much|how many|profit|money|short|shortage|shortages|owes?|owing|transactions?|terminals?|fees?|charges?|what (do|should|can|must) (i|we) do|how (do|can|should) (i|we) (?!improve|get better|do better|grow)|(best|better|worse) (day|hour|than)) /) && !trust) return null;
+    if(any(/ (how much|how many|profit|money|short|shortage|shortages|owes?|owing|pending|balance|debts?|transactions?|terminals?|fees?|charges?|what (do|should|can|must) (i|we) do|how (do|can|should) (i|we) (?!improve|get better|do better|grow)|(best|better|worse) (day|hour|than)) /) && !trust) return null;
     const mood = trust ? 'trust' : advice && !good && any(/ (advice|advise|tips?|help) /) ? 'advice' : good && !bad ? 'good' : bad && !good ? 'bad' : 'both';
     const named = askNames(words, Object.keys(teamNames), u => teamNames[u]);
     if(named.length) return { about: 'team', mood, staff: named };
@@ -7868,6 +7868,9 @@
       if(any(/ (pending|owe|owes|owed|owing|debts?|debtors?|customers?|outstanding|unpaid) /)) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [], recent: true });
       return Object.assign(r, { about: 'balance', how: null, customers: [], staff: [], terminal: PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, ''))), part: ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(p) || words.includes(['morning', 'afternoon', 'evening', 'night'][i])) || null, all: any(/ (terminals?|pos|machines?|each|every) /), cash: any(/ (cash|drawer|till|cashbox|cashboxes) /) });
     }
+    if(any(/ (who|which|how many|list|any) .*(hasnt|havent|has not|have not|not|yet to|still to|didnt|did not|never) (yet )?(paid|pay|paying)( back)? /) || (any(/ how much (is |are |do they |they )*(still )?(left|remaining|outstanding) /) && !any(/ (profit|capital|cash|terminals?|battery) /))) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [] });
+    if(any(/ (did|has|have) (anyone|anybody|someone|somebody|any customers?|any customer|they|customers?) .*(pay|paid) /) && !r.how) return Object.assign(r, { about: 'paid', how: null, customers: [], staff: [] });
+    if(role === 'owner' && any(/ (any|a) (problems?|issues?|trouble) | everything (is )?(ok|okay|fine|alright|good|correct|in order) /) && !any(/ (customers?|staffs?|my (wife|husband|family)) /) && !r.how) return Object.assign(r, { about: 'review', mood: 'bad', how: null, customers: [], staff: [], by: 'day' });
     // One record: the last or the biggest transaction, the last report, who was added to Pending.
     if(any(/ (last|latest|biggest|largest|highest|smallest) (transaction|withdrawal|transfer|bill)s? | (logged|log|transaction) last /) && !any(/ (online|how long|when|compare|week|month|night) /)) return Object.assign(r, { about: 'tx', how: null, customers: [], staff: [], big: any(/ (biggest|largest|highest) /), small: any(/ smallest /), type: any(/ withdrawals? /) ? 'Withdrawal' : any(/ transfers? /) ? 'Transfer' : any(/ bills? /) ? 'Bill' : null });
     if(any(/ (last|latest) (daily )?report /) && !r.how) return Object.assign(r, { about: 'lastreport', how: null, customers: [], staff: [] });
@@ -7895,7 +7898,7 @@
       ['future', any(/ (will|predict|forecast|tomorrow|next (week|month|year)|should i) /) && !(r.customers.length && any(/ when /))],
       ['expected', any(/ (supposed to|should (i|we|be|have)|expected|expect) /)],
       ['why', any(/ (short|shortage|shortages|over by|over|missing|incomplete|why) /) || has('shortage missing') || any(/ (balanced|balancing|did .* balance|not balance|doesnt balance|didnt balance) /)],
-      ['took', any(/ (take out|took out|taken out|takeout|taken|i took|we took) /)],
+      ['took', any(/ who (took|removed|collected) (the |some |our |my )*(money|cash) | (take out|took out|taken out|takeout|taken|i took|we took) /)],
       ['paid', !r.customers.length && any(/ (customers?|people) (have |has |that |who )*paid /) || !r.customers.length && any(/ (paid back|paid me|pay back|has paid|who paid|payments?|repaid|refunded) /)],
       ['due', has('overdue') || any(/ (due|late) /)],
       ['owe', r.customers.length || any(/ (owe|owes|owed|owing|debt|debts|debtor|debtors|credit|unpaid) /) || has('pending')],
@@ -7934,6 +7937,23 @@
     r.here = any(/ (this|only|just) (one )?(shop|store|branch) | here /) || null;
     r.by = any(/ (hour|hours|time) /) ? 'hour' : any(/ (terminal|terminals|provider|bank|company) /) ? 'terminal' : any(/ (who|staff|worker|which person) /) ? 'staff' : 'day';
     return r;
+  }
+  // Two or three questions in one message are answered one by one: "Tell me about pending. Who paid?"
+  const ASK_FIGURES = ['profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'lost', 'deleted', 'took', 'capital', 'balance', 'report', 'lastreport', 'why', 'now', 'tx', 'fact'];
+  function askParts(q, was){
+    const known = x => !!askRead(x, was).about, all = askWords(q);
+    if((was && was.about === 'tale' && !was.done) || LIFE.slice(0, 2).some(l => l[0].test(' ' + all.join(' ') + ' '))) return [q];
+    const cut = q.split(/\?+|[\n;]+|(?<=[a-z]{3})[.!]+\s+/i).map(x => x.trim()).filter(x => askWords(x).length);
+    const parts = cut.flatMap(x =>{ const two = x.split(/,? (?:and|then) (?:also )?(?!what (?:should|do|can|must) (?:i|we)\b)(?=(?:who|what|whats|how|when|where|which|did|is|are|was|were|tell|show)\b)/i); if(two.length > 1 && two.every(known)) return two;
+      // "My profit today and pending balance": two figures. "On OPay and Moniepoint": one question for each terminal.
+      const pair = x.split(/ and /i), kinds = pair.map(p => askRead(p, null).about);
+      if(pair.length === 2 && kinds[0] !== kinds[1] && kinds.every(k => ASK_FIGURES.includes(k))) return pair;
+      const named = PROVIDERS.filter(p => askWords(x).includes(p.toLowerCase()) || askWords(x).includes(providerDisplay(p).toLowerCase()));
+      return named.length > 1 && !askHas(askWords(x), 'compare better best most') ? named.slice(0, 3).map(p => askWords(x).filter(w => w !== 'and' && !named.some(o => o !== p && [o.toLowerCase(), providerDisplay(o).toLowerCase()].includes(w))).join(' ')) : [x];
+    });
+    // "Good morning. How much did we make?": what isn't a question is left out when another part is.
+    const real = parts.filter(x => known(x) && askRead(x, was).about !== 'help'), rest = parts.filter(x => !known(x) && askWords(x).length > 2 && !askWhen(askWords(x)));
+    return !real.length || parts.length < 2 ? [q] : parts.filter(x => real.includes(x) || rest.includes(x)).slice(0, 3);
   }
   const askGone = p => p.deleted || p.settled;
   function askReports(when){
@@ -8345,22 +8365,35 @@
     const who = currentUser.uid, shop = bizId, still = () => bizId === shop && currentUser && currentUser.uid === who, draw = ()=>{ if(sheet === 'ask' && still()){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
     clearOldAsk();
     askLog.push({ me: true, text: q }); askBusy = true; askAt = Date.now(); draw();
+    const answers = [];
+    for(const part of askParts(q, askLast)){
+      const one = await askOne(part, still, askWhen(askWords(q)));
+      if(!one) return;
+      if(!answers.some(x => x.text === one.text && x.lines.join() === one.lines.join())) answers.push(one);
+    }
+    askBusy = false;
+    askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
+    const last = answers[answers.length - 1];
+    if(answers.length > 1 && !last.pick) last.next = [...new Set(answers.flatMap(x => x.pick ? [] : x.next || []))].slice(0, 4);
+    askLog.push(...answers); if(askLog.length > 60) askLog = askLog.slice(-60);
+    draw();
+  }
+  // One question's answer, or null if the person or the shop changed while it was being worked out.
+  async function askOne(q, still, day){
     let a;
     try{
-      const r = askRead(q, askLast), needs = r.about === 'profit' && r.yes ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : r.about === 'team' && !r.when ? askWhen(['last', '30', 'days']).from : r.about === 'compare' || (r.about === 'review' && !r.when) ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : ['best', 'review'].includes(r.about) && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
+      const r = askRead(q, askLast);
+      if(!r.when && ASK_FIGURES.includes(r.about) && !['owe', 'due', 'now', 'fact'].includes(r.about)) r.when = day; // "yesterday" is for every question in the message
+      const needs = r.about === 'profit' && r.yes ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : r.about === 'team' && !r.when ? askWhen(['last', '30', 'days']).from : r.about === 'compare' || (r.about === 'review' && !r.when) ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : ['best', 'review'].includes(r.about) && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
       const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare', 'team', 'review', 'now'].includes(r.about) && needs.toISOString() < recentSinceISO();
       if(older && olderState === 'idle') await loadOlderTransactions();
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
-      if(!still() || !role) return;
+      if(!still() || !role) return null;
       if(!['tale', 'life'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return; a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
     }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: [] }; }
-    finally{ if(still()) askBusy = false; }
-    if(!still()) return;
-    askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
-    askLog.push(a); if(askLog.length > 60) askLog = askLog.slice(-60);
-    draw();
+    return still() ? a : null;
   }
   function bellHtml(){
     bellItems = allNotices();

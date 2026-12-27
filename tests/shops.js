@@ -189,6 +189,10 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...a yes or no when that is asked', await bossAsk('am i making profit?', /^Yes\. ₦[\s\S]*in 2 shops/), await op.innerText('#askLog'));
   await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-shops.png') });
   check('...what is pending', await bossAsk('What is the new pending balance?', /owes? you ₦|^Nobody owes/), await op.innerText('#askLog'));
+  const before = await op.locator('.ask-it').count(); await op.fill('#askBox', 'Tell me about pending balance? Who paid?'); await op.press('#askBox', 'Enter');
+  check('...and two questions in one message get two answers', await until(async()=> (await op.locator('.ask-it:not(.wait)').count()) === before + 2) && /owes? you ₦|Nobody owes/.test(await op.locator('.ask-it').nth(before).innerText()) && /paid back/.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
+  await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-two.png') });
+  check('...with the day said once', await bossAsk('how many transactions did we carry out yesterday and how much did we make?', /yesterday/) && !/today/.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
   check('...and how many staff there are', await bossAsk('how many staffs do i have now?', /^You have (\d+|no) staff/), await op.innerText('#askLog'));
   await op.goBack(); await until(()=> op.isVisible('[data-sheet="ask"]')); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet')));
 
