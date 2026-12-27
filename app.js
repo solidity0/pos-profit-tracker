@@ -1487,7 +1487,7 @@
   // ---------- After a refresh ----------
   // A refresh comes back to the page it was done on. The browser keeps the step it was at (Settings,
   // one of its pages, the menu, Activity, Tips or the calculator) and the ones before it, so Back
-  // still works; which cards were open on the main screen, and how far down, are noted on leaving.
+  // still works; which cards were open on the main screen, and the one being looked at, are noted on leaving.
   let returning = false, refreshedFrom = null;
   const addStep = step =>{ if(!returning) try{ history.pushState(step, ''); }catch(e){} };
   const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending', 'summary'];
@@ -1496,10 +1496,31 @@
   window.addEventListener('pagehide', ()=>{
     if(!role || !currentUser) return;
     try{
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), card: cardInView(), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
         panels: PLACE_PANELS.map(p => $(p).scrollTop) }));
     }catch(e){}
   });
+  // The card at the top of the screen, and how far its own top is from there.
+  function cardInView(){
+    const cards = [...document.querySelectorAll('.dashboard-row .card[id]')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
+    const at = cards.find(c => c.box.height && c.box.top <= 120 && c.box.bottom > 120);
+    return at ? { id: at.id, top: Math.round(at.box.top) } : null;
+  }
+  // Goes back to that card and stays with it while the cards above it are still filling in,
+  // unless the person has moved first.
+  function returnToCard(at){
+    const card = document.getElementById(at.id), until = Date.now() + 6000, stop = new AbortController();
+    ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(ev => window.addEventListener(ev, ()=> stop.abort(), { passive: true, signal: stop.signal }));
+    let height = 0, still = 0;
+    (function go(){
+      if(stop.signal.aborted) return;
+      const off = card.getBoundingClientRect().top - at.top, now = document.documentElement.scrollHeight;
+      if(Math.abs(off) > 1) window.scrollBy(0, off);
+      still = now === height ? still + 1 : 0; height = now;
+      if(Date.now() > until || (still >= 5 && txReady && countsReady && pendingReady)) return stop.abort();
+      setTimeout(go, 100);
+    })();
+  }
   // Moves to where it was once enough has loaded to reach it, unless the person has moved first.
   function returnTo(top, reached, move){
     const until = Date.now() + 6000, stop = new AbortController();
@@ -1530,7 +1551,9 @@
       }
     }finally{ returning = false; }
     // With every card closed, or barely moved, the main screen opens at the top.
-    if(mine && (at.open || []).length && at.y > 120) returnTo(at.y, y => document.documentElement.scrollHeight - innerHeight >= y, y => window.scrollTo(0, y));
+    if(!mine || !(at.open || []).length || !(at.y > 120)) return;
+    if(at.card && document.getElementById(at.card.id)) returnToCard(at.card);
+    else returnTo(at.y, y => document.documentElement.scrollHeight - innerHeight >= y, y => window.scrollTo(0, y));
   }
 
   // On a phone, settings open full screen with a Back button; the phone's own back gesture

@@ -251,10 +251,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('staff can change a saved report too', !!(await sp.$('#countEditBtn')));
   check('...and are told until when', /Can be edited until \d{1,2}:\d{2} [ap]m/.test(await text(sp, '#countResult')), await text(sp, '#countResult'));
   await sp.locator('#countCard').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'cash-pc.png'), fullPage: true });
-  const boxes = await sp.evaluate(()=> ['pendingCard', 'countCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
+  const boxes = await sp.evaluate(()=> ['countCard', 'pendingCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
 
-  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('pendingCard').left - r('entryCard').left, right: r('countCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
+  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('countCard').left - r('entryCard').left, right: r('pendingCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
   check('...and together fill the whole row, half each', Object.values(row).every(n => Math.abs(n) <= 2), JSON.stringify(row));
 
   // ---------- the owner corrects it ----------
@@ -744,6 +744,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=>{ const c = document.getElementById('countContent'); if(c.style.display !== 'block') document.getElementById('countToggle').click(); document.getElementById('countCard').scrollIntoView(); }); await wait(400);
   const was = await op.evaluate(()=> Math.round(scrollY)); await refresh();
   check('a refresh with Daily Reports open keeps it open, at the same place', await op.isVisible('#countPart') && await until(()=> op.evaluate(y => Math.abs(scrollY - y) < 60, was)), was + ' / ' + await op.evaluate(()=> scrollY));
+  await wait(1500); check('...and has not moved once everything is loaded', Math.abs(await op.evaluate(()=> document.getElementById('countCard').getBoundingClientRect().top)) < 60, String(await op.evaluate(()=> document.getElementById('countCard').getBoundingClientRect().top)));
   // ---------- shortages by staff ----------
   const V = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(V) } } : { mapValue: { fields: F(v) } };
   const F = o => Object.fromEntries(Object.entries(o).map(([k, v])=> [k, V(v)]));
