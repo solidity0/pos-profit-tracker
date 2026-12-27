@@ -4379,20 +4379,21 @@
     return (d.startsWith('234') ? /^234[789]\d{9}$/ : /^[1-9]\d{9,14}$/).test(d) ? d : '';
   }
   const phoneText = d => /^234\d{10}$/.test(d || '') ? `0${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : d ? '+' + d : '';
-  const BAD_PHONE = "Enter the customer's phone number, e.g. 0803 123 4567.";
+  const BAD_PHONE = "That phone number isn't right. Enter it like 0803 123 4567, or leave it empty.";
   $('#pendingAddBtn').addEventListener('click', ()=>{
     const name = $('#pendingName').value.trim(), amount = money2(numVal('#pendingAmount'));
     const today = dayKey(new Date()), givenDay = $('#pendingGiven').value || today, dueDay = $('#pendingDue').value || null;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     if(cashError || !pendingReady) return fail(NOT_READY_MSG);
-    const phone = phoneFrom($('#pendingPhone').value);
+    // The number can be left out and added later with Edit.
+    const phoneTyped = $('#pendingPhone').value.trim(), phone = phoneFrom(phoneTyped);
     if(!name) return fail("Enter the customer's name.");
-    if(!phone) return fail(BAD_PHONE);
+    if(phoneTyped && !phone) return fail(BAD_PHONE);
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(givenDay > today) return fail("The date given can't be in the future.");
     if(dueDay && dueDay < givenDay) return fail("The pay-back date can't be before the date given.");
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    fb.setDoc(bdoc('pending', id), { name, phone, amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
+    fb.setDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, paid: 0, payments: [], settled: false, deleted: false,
       loggedBy: currentUser.uid, createdAt: fb.serverTimestamp(), lastPaidAt: null }).catch(err => fail('Not saved: ' + err.message));
     $('#pendingPhone').value = ''; openPendingForm(false);
     $('#pendingName').value = ''; $('#pendingAmount').value = ''; $('#pendingDue').value = ''; $('#pendingGiven').value = today;
@@ -4404,9 +4405,8 @@
     if(!p) return;
     const fail = msg => cashStatus('#pendingStatus', msg, 'error');
     const name = $('#pendingEditName').value.trim(), amount = money2(numVal('#pendingEditAmount')), givenDay = $('#pendingEditGiven').value, dueDay = $('#pendingEditDue').value || null;
-    // One added before numbers were kept can stay without one.
     const phoneTyped = $('#pendingEditPhone').value.trim(), phone = phoneFrom(phoneTyped);
-    if(phoneTyped ? !phone : p.phone) return fail(BAD_PHONE);
+    if(phoneTyped && !phone) return fail(BAD_PHONE);
     if(!name) return fail("Enter the customer's name.");
     if(!(amount > 0)) return fail('Enter the amount owed.');
     if(amount < p.paid) return fail(`${fmt(p.paid)} is already paid back, so the amount can't be less than that.`);
@@ -4418,10 +4418,10 @@
     if(amount !== p.amount) what.push(`${fmt(p.amount)} → ${fmt(amount)}`);
     if(givenDay !== p.givenDay) what.push(`date given ${dayText(p.givenDay)} → ${dayText(givenDay)}`);
     if(dueDay !== (p.dueDay || null)) what.push(dueDay ? `pay back by ${dayText(dueDay)}` : 'pay-back date removed');
-    if(phone !== (p.phone || '')) what.push(p.phone ? 'phone number changed' : 'phone number added');
+    if(phone !== (p.phone || '')) what.push(!p.phone ? 'phone number added' : phone ? 'phone number changed' : 'phone number removed');
     pendingEditId = null;
     if(what.length){
-      fb.updateDoc(bdoc('pending', id), { name, ...(phone ? { phone } : {}), amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
+      fb.updateDoc(bdoc('pending', id), { name, ...(phone ? { phone } : p.phone ? { phone: fb.deleteField() } : {}), amount, givenDay, dueDay, settled: p.paid >= amount - 0.005,
         edits: (p.edits || []).concat({ by: currentUser.uid, atMs: Date.now(), from: p.amount, to: amount, name: p.name, what: (name === p.name ? name + ' · ' : '') + what.join(' · ') }) })
         .catch(err => fail('Not saved: ' + err.message));
       cashStatus('#pendingStatus', 'Changes saved ✓', 'deepgreen');
@@ -4560,7 +4560,7 @@
       const reach = pendingRemindId === p.id && (role !== 'owner' || p.phone) ? reachHtml(p, today) : '';
       return `<div class="owed-item" data-id="${escapeHtml(p.id)}">
         <div class="owed-head"><span>${escapeHtml(p.name)}</span><strong>${fmt(owedLeft(p))}</strong></div>
-        <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}Given ${dayText(p.givenDay)}${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
+        <div class="owed-meta">${p.phone ? escapeHtml(phoneText(p.phone)) + '<br>' : ''}<span class="given">Given: ${dayText(p.givenDay)}</span>${due}${p.paid > 0 ? `<br>Paid ${fmt(p.paid)} of ${fmt(p.amount)} · ${stampText(p.payments[p.payments.length - 1].atMs)}<br>Recorded by ${escapeHtml(nameFor(p.payments[p.payments.length - 1].by))}` : ''}</div>
         <div class="owed-info"><div class="owed-meta">Added by ${escapeHtml(nameFor(p.loggedBy))}${p.createdAt ? `<br>${stampText(p.createdAt.toMillis())}` : ''}${p.edits && p.edits.length ? `<br>Edited by ${escapeHtml(nameFor(p.edits[p.edits.length - 1].by))} · ${stampText(p.edits[p.edits.length - 1].atMs)}` : ''}</div>${role === 'owner' ? remind : ''}</div>
         ${role === 'owner' ? reach : ''}
         <div class="owed-actions${role === 'owner' ? '' : ' even'}"><button type="button" class="owed-full${isPendingArmed('full:' + p.id) ? ' armed' : ''}">${isPendingArmed('full:' + p.id) ? `Tap again: ${fmt(owedLeft(p))} paid` : 'Paid in full'}</button><button type="button" class="owed-some" aria-expanded="${pendingPartId === p.id}">Part payment</button><button type="button" class="owed-edit" aria-expanded="${pendingEditId === p.id}">Edit</button>${role === 'owner' ? `<button type="button" class="owed-remove${isPendingArmed('remove:' + p.id) ? ' armed' : ''}">${isPendingArmed('remove:' + p.id) ? 'Tap again to remove' : 'Remove'}</button>` : remind}</div>
@@ -4568,7 +4568,7 @@
         ${pendingPartId === p.id ? '<div class="owed-part"><div class="field"><input type="text" id="pendingPartAmount" inputmode="decimal" autocomplete="off" aria-label="Amount paid back" placeholder="Amount paid back" /></div><button type="button" class="owed-save">Save</button></div>' : ''}
         ${pendingEditId === p.id ? `<div class="owed-edit-form" data-id="${escapeHtml(p.id)}"><div class="row2">
           <div class="field"><label>Customer name</label><input type="text" id="pendingEditName" maxlength="40" autocomplete="off" /></div>
-          <div class="field"><label>Phone number</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
+          <div class="field"><label>Phone (optional)</label><input type="text" id="pendingEditPhone" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0803 123 4567" /></div></div>
           <div class="field"><label>Amount owed (₦)</label><input type="text" id="pendingEditAmount" inputmode="decimal" autocomplete="off" /></div>
           <div class="row2 cash-dates"><div class="field"><label>Date given</label><input type="date" id="pendingEditGiven" max="${today}" /></div>
           <div class="field"><label>Pay back by</label><input type="date" id="pendingEditDue" required aria-required="false" /></div></div>
@@ -7295,7 +7295,7 @@
         },
         collection: fsMod.collection, doc: fsMod.doc, query: fsMod.query, where: fsMod.where,
         orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
-        setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, writeBatch: fsMod.writeBatch,
+        setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, deleteField: fsMod.deleteField, writeBatch: fsMod.writeBatch,
         serverTimestamp: fsMod.serverTimestamp, Timestamp: fsMod.Timestamp
       };
       const linkParams = new URLSearchParams(location.search);
