@@ -398,20 +398,22 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const report = async (part, v) => { await op.click(`#countPart button[data-val="${part}"]`); await fillCount(op, v); await zeros(op); await wait(400); await twice(op, '#countSaveBtn'); }; // (the button ignores a tap too soon after the last one)
   const fix = async v => { await op.click('.owed-item:has-text("Bola") .owed-edit'); await op.fill('#pendingEditAmount', v); await op.click('.owed-edit-save'); };
   await fix('4000');
-  check('correcting a debt corrects the Morning it was in', await until(async()=> /Pending₦92,800Morning total₦94,465/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
-  await fix('5000'); await until(async()=> /Morning total₦95,465/.test(await text(op, '#countResult')));
+  await owe(op, 'Written Again', '700', ymd(-3));
+  await until(async()=> /₦93,500 owed/.test(await text(op, '#pendingTotal'))); await wait(300);
+  check('a debt corrected or written down again later leaves the saved Morning as it was', /₦93,500 owed/.test(await text(op, '#pendingTotal')) && /Pending₦93,800Morning total₦95,465/.test(await text(op, '#countResult')), await text(op, '#pendingTotal') + await text(op, '#countResult'));
   await report('afternoon', { 'cash:0': 677, 't:Opay': 888 });
-  check('the Afternoon is compared with the Morning', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦100' && /Morning total₦95,465/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  check('the Afternoon is compared with the Morning', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦100' && /Morning total₦95,465Pending corrected−₦300Profit since Morning₦0Should have₦95,165Counted₦95,065/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn'); // profit 200
   await until(async()=> /4 transactions/.test(await text(op, '#logCount')));
   await report('evening', { 'cash:0': 877, 't:Opay': 888 });
-  check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,365Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,065Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('under it, what was made between the two totals, and so far today', (await text(op, '.count-made')) === 'Total profit made ₦200Afternoon to Evening · Whole day ₦100', await text(op, '.count-made'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'profit-made.png') });
   await report('closing', { 'cash:0': 877, 't:Opay': 888 });
-  check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,565Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
-  check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,365Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,565Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
+  check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,265Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
+  check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,065Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'reports-phone.png') });
+  await fix('5000'); await wait(450); await twice(op, '.owed-item:has-text("Written Again") .owed-remove'); await until(async()=> /₦93,800 owed/.test(await text(op, '#pendingTotal')));
   // The day can start with the Afternoon; an earlier report can't be added after it.
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
   await until(async()=> /Not started today/.test(await text(op, '#countSub')));
