@@ -8,7 +8,7 @@ time, and they wipe the emulator's data at the start of each run.
 | --- | --- |
 | `month-test.cjs` | Month against last month: the sums on awkward dates (the 31st, 29 March, 1 January). |
 | `reports-test.cjs` | Daily Reports: thousands of made-up days, with money given, paid back, corrected, taken out and handed over. Every report must match the true cash. Also mistakes put in on purpose, which Ledger has to name. |
-| `ask-test.cjs` | Ask Ledger: about a hundred questions as owners would type them, slips included (how staff are doing, advice for staff on their own, what to charge, whether the money is safe, who is online, and scams), against a small shop whose figures are known. |
+| `ask-test.cjs` | Ask Ledger: about a hundred questions as owners would type them, slips included (how staff are doing, advice for staff on their own, what to charge, whether the money is safe, who is online, scams and stories), against a small shop whose figures are known. |
 | `rules-test.mjs` | The security rules: each business's data stays private, salespeople can only do what they're allowed, suspensions, usernames, email confirmation for new owners. |
 | `e2e.js` | The whole app in a phone-sized browser: signing in as owner or salesperson, logging and deleting, offline logging, the team, reports, PDF, Excel/CSV and backup downloads, wrong phone clocks, sign-up with email confirmation, suspension, legal pages. |
 | `reads.js` | A phone that has the ledger does not load it all again, and never misses an entry. |
