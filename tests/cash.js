@@ -751,7 +751,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('Remind opens WhatsApp with the message written', late.to.origin + late.to.pathname === 'https://wa.me/2348031234567' && late.blank === '_blank' && /^Hello Late & Co, this is a reminder from Test Shop\. You were given ₦4,500 on \d{1,2} \w{3,4} \d{4}\. You have ₦4,500 left to pay back\. It was due on .+\. Thank you\.$/.test(late.to.searchParams.get('text')), late.to.searchParams.get('text'));
   check('the form closes again once one is added', !(await op.isVisible('#pendingForm')));
   await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'No Phone'); await op.fill('#pendingAmount', '100');
-  for(const bad of ['', '0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /Enter the customer's phone number/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
+  for(const bad of ['0803 123', 'call her', '0103 123 4567']){ await op.fill('#pendingPhone', bad); await op.click('#pendingAddBtn'); check(`a number like "${bad}" is not taken`, /That phone number isn't right/.test(await text(op, '#pendingStatus')) && await op.isVisible('#pendingForm')); }
   await op.fill('#pendingPhone', '+234 0805-555 0000'); await op.click('#pendingAddBtn');
   check('one with the country code is', await until(async()=> (await wa('No Phone')).to.pathname === '/2348055550000') && /0805 555 0000/.test(await op.locator('.owed-item:has-text("No Phone")').textContent()));
   const saidNow = (await wa('No Phone')).to.searchParams.get('text');
@@ -762,6 +762,15 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await oldOne.locator('.owed-edit').click(); await sp.fill('#pendingEditPhone', '08077778888'); await sp.click('.owed-edit-save');
   check('...and once staff add it with Edit, the owner can remind them', await until(async()=> (await wa('Old One')).to.pathname === '/2348077778888'));
   check('staff have no Remove button', (await sp.locator('.owed-remove').count()) === 0);
+  // The number can wait, and be taken out again.
+  await op.click('#pendingNewBtn'); await op.fill('#pendingName', 'Later On'); await op.fill('#pendingAmount', '250'); await op.click('#pendingAddBtn');
+  const laterOn = op.locator('.owed-item:has-text("Later On")'), saveNumber = async n =>{ await laterOn.locator('.owed-edit').click(); await op.fill('#pendingEditPhone', n); await op.click('.owed-edit-save'); };
+  check('a customer can be added without a phone number', await until(async()=> (await laterOn.count()) === 1) && !(await op.isVisible('#pendingForm')) && (await laterOn.locator('.owed-remind').count()) === 0, await text(op, '#pendingStatus'));
+  check('...the date given stands out from the rest', await laterOn.locator('.given').evaluate(e => /^Given: \d/.test(e.textContent) && getComputedStyle(e).color !== getComputedStyle(e.parentNode).color));
+  await saveNumber('08012345678');
+  check('...the number is added later with Edit', await until(async()=> /0801 234 5678/.test(await laterOn.textContent()) && (await laterOn.locator('.owed-remind').count()) === 1));
+  await saveNumber('');
+  check('...and can be taken out again', await until(async()=> !/0801 234 5678/.test(await laterOn.textContent()) && (await laterOn.locator('.owed-remind').count()) === 0) && /Changes saved/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   check('the total says how many are overdue', /· [1-9]\d* overdue$/.test(await text(op, '#pendingTotal')), await text(op, '#pendingTotal'));
   const lateOne = op.locator('.owed-item:has-text("Late & Co")');
   if(!(await lateOne.locator('.owed-reach').count())) await lateOne.locator('.owed-ways').click();
