@@ -4484,7 +4484,7 @@
     return [
       mine ? '*PAYMENT REMINDER*' : '*PENDING PAYMENT REMINDER*', ...(from ? [line('From', from)] : []), '',
       `Hello${mine ? ' ' + p.name : bizOwner.name ? ' ' + bizOwner.name : ''},`, '',
-      mine ? 'This is a reminder about the money you are yet to pay back.' : 'This is a reminder about a customer who is yet to pay back.', '',
+      mine ? 'This is a reminder about the money you are yet to pay back.' : 'This is a reminder about a customer who still has money to pay back.', '',
       ...(mine ? [] : [line('Customer', p.name), ...(p.phone ? [line('Phone number', phoneText(p.phone))] : [])]),
       line('Date given', longDay(p.givenDay) + at),
       line('Amount given', fmt(p.amount)),
