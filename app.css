@@ -9,7 +9,7 @@
     --profit: #34D399;
     --chart-up: #13A874; --chart-down: #FF3B30; /* bar colours, checked against the dark card */
     --deepgreen: #16A34A; --deepgreen-tint: rgba(22,163,74,0.13);
-    --loss: #FF3B30; --given: #FFD60A;
+    --loss: #FF3B30; --given: #FFD60A; --given-bg: transparent;
     --accent: #ffffff; --accent-text: #000000;
     --mp: #3B7CFF; --mp-soft: #83ABFF; --mp-tint: rgba(59,124,255,0.13);
     --op: #17C4A0; --op-soft: #5FE3C4; --op-tint: rgba(23,196,160,0.13); --op-text: #241463;
@@ -51,7 +51,7 @@
     --profit: #0E9F6E;
     --chart-up: #0E9F6E; --chart-down: #DC2626;
     --deepgreen: #15803D; --deepgreen-tint: rgba(21,128,61,0.1);
-    --loss: #DC2626; --given: #B88600;
+    --loss: #DC2626; --given: #000000; --given-bg: #FFD60A;
     --accent: #000000; --accent-text: #ffffff;
     --mp-soft: #1D4ED8;
     --op-soft: #0D8F73;
@@ -739,7 +739,9 @@
   .paid-step strong{ color: var(--text); }
   .paid-step small{ font-size: 11px; color: var(--muted); }
   .owed-meta .due, .owed-meta .given{ display: inline-block; }
-  .owed-meta .given{ color: var(--given); font-weight: 700; }
+  /* Yellow letters fade on white, so in day mode it's black on a yellow label. */
+  .owed-meta .given{ color: var(--given); background: var(--given-bg); font-weight: 700; }
+  [data-theme="day"] .owed-meta .given{ padding: 0 6px; margin: 2px 0; border-radius: 5px; }
   .owed-info{ display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
   /* The same box as Remove, which sits right under it. */
   .owed-remind, .owed-actions .owed-remove{ min-width: 86px; min-height: 38px; text-align: center; }
