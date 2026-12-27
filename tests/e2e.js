@@ -682,7 +682,11 @@ function sideAware(p){
     const all = await money();
     check('the count under Transaction Log matches the filter', await until(async()=> (await op.textContent('#logCount')) === (await op.textContent('#txCount')).split(' · ')[0] && parseInt(await op.textContent('#logCount')) > 1), `${await op.textContent('#logCount')} vs ${await op.textContent('#txCount')}`);
     await op.click('#providerFilter button[data-val="Moniepoint"]'); await wait(400); const mp = await money();
+    const barColours = () => op.evaluate(()=> [...document.querySelectorAll('.filter-summary-text')].map(t =>{ const s = t.querySelectorAll('strong'); return [s[1].textContent, getComputedStyle(s[1]).color, getComputedStyle(s[2]).color]; }));
+    const barMp = await barColours();
     await op.click('#providerFilter button[data-val="Opay"]'); await wait(400); const opay = await money();
+    const barOp = await barColours();
+    check('the Showing bar has the provider picked in its own colour', barMp.length === 2 && barMp.every(b => b[0] === 'Moniepoint' && b[1] !== b[2] && b[1] === barMp[0][1]) && barOp.every(b => b[0] === 'OPay' && b[1] !== b[2] && b[1] !== barMp[0][1]), JSON.stringify([barMp, barOp]));
     check('Volume Analysis follows the provider filter', all[0] > 0 && all[0] === mp[0] + opay[0] && all[1] === mp[1] + opay[1] && (mp[0] !== all[0] || opay[0] !== all[0]), JSON.stringify({all, mp, opay}));
     await op.click('#providerFilter button[data-val="All"]');
     const ymd = n => { const d = new Date(); d.setDate(d.getDate()-n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };

@@ -2819,7 +2819,9 @@
     const provider = state.providerFilter === 'All' ? 'All' : providerDisplay(state.providerFilter);
     const person = state.loggedByFilter === 'All' ? 'Everyone' : nameFor(state.loggedByFilter);
     // A line each, the values lined up under one another. (A date is never split between lines.)
-    const html = [['Showing', (periods[state.period] || '').replace(/(\d) (\p{L}+) (\d{4})( –)?/gu, (m)=> m.replace(/ /g, '\u00a0'))], ['Providers', provider], ['Logged by', person]].map(([k, v]) => `<span>${k}: </span><strong>${escapeHtml(v)}</strong>`).join('');
+    // One provider picked is in its own colour, as in the list.
+    const inColour = state.providerFilter === 'All' ? '' : ` class="term-c" style="${termStyle(state.providerFilter)}"`;
+    const html = [['Showing', (periods[state.period] || '').replace(/(\d) (\p{L}+) (\d{4})( –)?/gu, (m)=> m.replace(/ /g, '\u00a0'))], ['Providers', provider, inColour], ['Logged by', person]].map(([k, v, look = '']) => `<span>${k}: </span><strong${look}>${escapeHtml(v)}</strong>`).join('');
     document.querySelectorAll('.filter-summary-text').forEach(el => { el.innerHTML = html; });
   }
   document.querySelectorAll('.filter-summary').forEach(b => b.addEventListener('click', ()=>{
