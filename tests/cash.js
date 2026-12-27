@@ -96,11 +96,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
-  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦)'), (await labels()).join());
+  check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)'), (await labels()).join());
   // A misspelt Moniepoint still sits beside the first one.
   await inSettings('setCatTerminals', async()=>{ await addTerminal('Moinepoint'); await addTerminal('Money point 3'); await addTerminal('Kolomoni'); });
   await card(op, 'count');
-  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -2).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
+  check('a misspelt Moniepoint still goes next to the first', await until(async()=> (await labels()).slice(0, -4).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),Moniepoint 3 (₦),Moniepoint 4 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Kolomoni 1 (₦)'), (await labels()).join());
   await card(op, 'count');
   await inSettings('setCatTerminals', async()=>{ for(let i = 0; i < 3; i++) await dropTerminal(op, op.locator('.terminal-remove').last()); });
   check('other terminals are not in the transaction form', (await op.$$eval('#providerSeg button', e => e.filter(b => b.offsetParent).map(b => b.dataset.val).join())) === 'Moniepoint,Opay');
@@ -128,7 +128,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.fill('#countFields input[data-key="cash:0"]', '47000');
   await op.click('#addCashBoxBtn');
   check('the report is in groups, each with its own total', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).slice(0, 2).join()) === 'Terminals₦0,Cash at hand₦47,000', await op.$$eval('.count-group-head', e => e.map(x => x.textContent).join()));
-  check('"+ Add 2 more cash boxes" gives four, keeping what was typed', (await labels()).slice(-5).join() === 'UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
+  check('a report opens with four cash boxes, and "+ Add 2 more" gives six, keeping what was typed', (await labels()).slice(-7).join() === 'UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦),Cash 5 (₦),Cash 6 (₦)' && (await op.inputValue('#countFields input[data-key="cash:0"]')) === '47,000', (await labels()).join());
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-boxes.png') });
   check('both cards say the team sees what is entered', /Everyone on your team sees this list/.test(await text(op, '#pendingContent')) && await op.isVisible('.count-shared'));
   for(const [scheme, bg, fg] of [['dark', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'], ['light', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']]){
@@ -140,6 +140,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ✕ takes a box away and renumbers the rest, keeping their amounts; the last one stays.
   const cashNow = () => op.$$eval('#cashBoxes .cash-box', e => e.map(x => x.querySelector('label').textContent.replace(' (₦)', '') + '=' + x.querySelector('input').value).join());
   const removeCash = n => op.click(`#cashBoxes .cash-box:nth-child(${n}) .cash-box-x`);
+  await removeCash(6); await removeCash(5);
   await fillCount(op, { 'cash:1': 500, 'cash:2': 1250000 });
   check('a big amount fits beside its ✕', await op.$eval('#countFields input[data-key="cash:2"]', e => e.scrollWidth <= e.clientWidth));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'cash-x-phone.png') });
@@ -169,7 +170,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#countEditBtn');
   check('changing it brings every cash box back', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:3"]')) === '7,600' && (await op.$$('#cashBoxes input')).length === 4));
   await op.click('#countPart button[data-val="closing"]');
-  check('the closing starts with as many cash boxes as the opening', await until(async()=> (await op.$$('#cashBoxes input')).length === 4 && (await op.inputValue('#countFields input[data-key="cash:0"]')) === ''));
+  check('the closing starts with as many cash boxes as the opening, empty', await until(async()=> (await op.$$('#cashBoxes input')).length === 4 && (await op.inputValue('#countFields input[data-key="cash:0"]')) === ''));
   await op.click('#countPart button[data-val="opening"]');
 
   // ---------- a day's work ----------
@@ -405,10 +406,15 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the Afternoon is compared with the Morning', await until(async()=> (await text(op, '.count-verdict')) === 'Short by ₦100' && /Morning total₦95,465Pending corrected−₦300Profit since Morning₦0Should have₦95,165Counted₦95,065/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '20000'); await op.fill('#customerFee', '300'); await op.click('#addBtn'); // profit 200
   await until(async()=> /4 transactions/.test(await text(op, '#logCount')));
-  await report('evening', { 'cash:0': 877, 't:Opay': 888 });
+  await op.click('#countPart button[data-val="evening"]'); await op.click('#addCashBoxBtn');
+  await report('evening', { 'cash:0': 877, 'cash:1': 0, 'cash:2': 0, 'cash:3': 0, 'cash:4': 0, 't:Opay': 888 });
   check('the Evening is compared with the Afternoon', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Afternoon total₦95,065Profit since Afternoon₦200/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('under it, what was made between the two totals, and so far today', (await text(op, '.count-made')) === 'Total profit made ₦200Afternoon to Evening · Whole day ₦100', await text(op, '.count-made'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'profit-made.png') });
+  await op.click('#countPart button[data-val="closing"]'); await wait(200);
+  check('a report opens with as many cash boxes as the one before used, when that was more than four', (await op.$$('#cashBoxes input')).length === 5 && await op.$$eval('#cashBoxes input', e => e.every(i => !i.value)), String((await op.$$('#cashBoxes input')).length));
+  await op.click('#countPart button[data-val="evening"]'); await op.click('#countEditBtn'); await wait(200);
+  check('...and editing that one shows all five', (await op.$$('#cashBoxes input')).length === 5, String((await op.$$('#cashBoxes input')).length));
   await report('closing', { 'cash:0': 877, 't:Opay': 888 });
   check('the Night is compared with the Evening, and says how the whole day went', await until(async()=> /^Balanced/.test(await text(op, '.count-verdict')) && /Evening total₦95,265Profit since Evening₦0[\s\S]*Whole dayShort by ₦100/.test(await text(op, '#countResult'))), await text(op, '#countStatus') + await text(op, '#countResult'));
   check('Past reports list all four with who logged them and when', /MorningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,465AfternoonLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,065Short by ₦100EveningLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced ✓NightLogged by (?:Boss|Helper)\d{1,2} \w{3} \d{4} · \d{1,2}:\d{2} [ap]m₦95,265Balanced/.test(await text(op, '#countHistory')), await text(op, '#countHistory'));

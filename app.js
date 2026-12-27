@@ -4931,7 +4931,7 @@
   }
   const countDay = () => $('#countDay').value || dayKey(new Date());
   // Cash can be kept in several places: each has its own box, saved as cashParts beside the total.
-  const CASH_BOXES_START = 2, CASH_BOXES_MAX = 20;
+  const CASH_BOXES_START = 4, CASH_BOXES_MAX = 20;
   let cashBoxes = CASH_BOXES_START;
   const cashPartsOf = c => !c ? [] : c.cashParts && c.cashParts.length ? c.cashParts : [c.cash];
   const cashInputs = () => Array.from(document.querySelectorAll('#countFields input[data-key^="cash:"]'));
@@ -5322,9 +5322,9 @@
       countFormKey = key;
       const from = saved || (countPart === 'opening' && prev && !handed ? prev.report : null);
       const start = {};
-      const parts = cashPartsOf(from), boxesFor = handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
-      // As many as were used last time. Boxes added or removed (✕) on this form stay that way.
-      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : 0, boxesFor || CASH_BOXES_START);
+      const parts = cashPartsOf(from), used = handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
+      // Four, or as many as the last report used when that was more. Boxes added or removed (✕) on this form stay that way.
+      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : CASH_BOXES_START, used);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
       if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
