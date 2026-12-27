@@ -1,7 +1,8 @@
 # Ledger's email service
 
 A small Cloudflare Worker that sends Ledger's password reset, "confirm your email" and
-change-of-email emails from Ledger's Gmail (`smtp.gmail.com`). Firebase still creates the one-time codes, but the emails and links are Ledger's.
+change-of-email emails from Ledger's Gmail (`smtp.gmail.com`), and owners' weekly backup and daily summary.
+Those two read Firestore as the signed-in person, so the security rules apply, and go only to the owner's own email. Firebase still creates the one-time codes, but the emails and links are Ledger's.
 If this service is down or Gmail refuses an email, the app falls back to Firebase's own email.
 
 Tests: `tests/run.sh email` (runs `worker.js` against the Auth emulator).

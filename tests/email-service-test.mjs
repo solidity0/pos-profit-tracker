@@ -161,6 +161,53 @@ check('an address that could add another recipient is refused', refused === 'smt
 check('a subject cannot add a header', !/^Bcc:/m.test(buildMessage({ fromName:'Ledger', from:'s@test.com', to:'a@test.com', subject:'Hi\r\nBcc: b@test.com', html:'x', text:'x' })));
 await svc.close();
 
+// ---------- the owner's backup and daily summary ----------
+const emu = (await import('./emulator.cjs')).default;
+const V = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : { mapValue: { fields: F(v) } };
+const F = o => Object.fromEntries(Object.entries(o).map(([k, v])=> [k, V(v)]));
+const mk = async email => auth('accounts:signUp', { email, password:'secret123', returnSecureToken:true });
+const boss = await mk('shop-owner@test.com'), worker = await mk('shop-staff@test.com'), other = await mk('someone-else@test.com');
+const B = boss.localId;
+await emu.adminWrite(`businesses/${B}`, F({ name:'Ada <Stores>', ownerUid: B, ownerName:'Ada', ownerEmail:'shop-owner@test.com', approved:true }));
+await emu.adminWrite(`businesses/${B}/staff/${B}`, F({ name:'Ada' }));
+await emu.adminWrite(`businesses/${B}/staff/${worker.localId}`, F({ name:'Helper', active:true }));
+await emu.adminWrite(`users/${worker.localId}`, F({ businessId: B, role:'staff' }));
+const two = await startEmailService();
+const ask = async (path, body, extra) => (await fetch(two.url + path, { method:'POST', headers:{ 'Content-Type':'application/json', Origin: APP_ORIGIN }, body: JSON.stringify({ ...body, ...extra }) })).status;
+const sent = () => two.state.sent.length, latest = () => two.state.sent.at(-1);
+const csv = '\ufeffDate,Amount\n' + '2026-12-27,₦20000\n'.repeat(400);
+const backup = { idToken: boss.idToken, day:'2026-12-27', count: 400, from: null, whole: true, file: Buffer.from(csv).toString('base64').replace(/.{1,76}/g, '$&\r\n').trimEnd() };
+let code = await ask('/backup', backup);
+check('an owner is emailed their backup', code === 200 && sent() === 1 && latest().to[0].email === 'shop-owner@test.com' && latest().subject === 'Ledger backup for 27 Dec 2026', code + ' ' + (sent() && latest().subject));
+check('...with the spreadsheet attached whole', latest().attachment.name === 'ledger-backup-2026-12-27.csv' && latest().attachment.text === csv, latest().attachment.text.slice(0, 40));
+check('...and the message still readable, names made safe', /400 transactions/.test(latest().textContent) && latest().htmlContent.includes('Ada &lt;Stores&gt;'));
+check('no line is too long for a mail server', latest().raw.split('\r\n').every(l => l.length < 200));
+code = await ask('/backup', backup, { from:'2026-12-01', whole:false });
+check('a backup that leaves older ones out says so', code === 200 && /since 1 Dec 2026/.test(latest().textContent) && /Older transactions are not in it/.test(latest().textContent), latest().textContent.slice(0, 200));
+let n = sent();
+check('an address in the request is not used', await ask('/backup', backup, { email:'thief@test.com', to:'thief@test.com', business: B }) === 200 && latest().to[0].email === 'shop-owner@test.com'); n = sent();
+check('staff cannot be sent a backup', await ask('/backup', backup, { idToken: worker.idToken }) === 403 && sent() === n);
+check('nor someone with no business', await ask('/backup', backup, { idToken: other.idToken }) === 403 && sent() === n);
+check('a made-up sign-in gets nothing', await ask('/backup', backup, { idToken:'nope' }) === 401 && sent() === n);
+check('a file that is not one is refused', await ask('/backup', backup, { file:'x\r\n--ledger--\r\nBcc: a@test.com' }) === 400 && await ask('/backup', backup, { day:'2026-12-27.exe' }) === 400 && await ask('/backup', backup, { file:'A'.repeat(700001) }) === 413 && sent() === n);
+const day = '2026-12-27', summary = { idToken: worker.idToken, business: B, day, diffs: { opening: 0, closing: -1500 }, figures: { profit: 8019.5, count: 42, total: 1079767, pending: 43300, owing: 2, overdue: 1 } };
+check('no summary before there is a Night report', await ask('/summary', summary) === 404 && sent() === n);
+await emu.adminWrite(`businesses/${B}/counts/${day}`, F({ day, opening: { by: B, atMs: 1 }, closing: { by: worker.localId, atMs: 2 } }));
+code = await ask('/summary', summary);
+const said = latest().textContent;
+check('the Night report sends the owner their day, whoever saved it', code === 200 && latest().to[0].email === 'shop-owner@test.com' && latest().subject === 'Your day in Ledger, 27 Dec 2026 (shortage)', code + ' ' + latest().subject);
+check('...with the profit, the count and what is owed', /Profit: ₦8,019.5\n/.test(said) && /Transactions: 42/.test(said) && /₦1,079,767/.test(said) && /₦43,300 from 2 customers, 1 overdue/.test(said), said);
+check('...and how each report came out, by whom', /Morning: Balanced \(by Ada\)/.test(said) && /Night: Short by ₦1,500 \(by Helper\)/.test(said), said);
+await emu.adminWrite(`businesses/${B}/counts/${day}`, F({ day, closing: { by: B, firstBy: worker.localId, atMs: 3 } }));
+await ask('/summary', summary, { diffs: { closing: 0 } });
+check('a corrected Night report says so', latest().subject === 'Corrected: Your day in Ledger, 27 Dec 2026' && /Night: Balanced \(by Helper\)/.test(latest().textContent), latest().subject);
+n = sent();
+check('someone outside the business cannot send one', await ask('/summary', summary, { idToken: other.idToken }) === 403 && sent() === n);
+check('figures that are not numbers are refused', await ask('/summary', summary, { figures: { ...summary.figures, profit:'<b>1</b>' } }) === 400 && await ask('/summary', summary, { business:'../users' }) === 400 && sent() === n);
+await emu.adminPatch(`businesses/${B}`, 'suspended', { booleanValue: true });
+check('a suspended business gets neither', await ask('/backup', backup) === 403 && await ask('/summary', summary) === 403 && sent() === n);
+await two.close();
+
 // ---------- limits ----------
 const limited = await startEmailService({ addressLimit: 1, ipLimit: 3 });
 const postLimited = (body) => fetch(limited.url + '/reset', { method:'POST', headers:{ 'Content-Type':'application/json', Origin: APP_ORIGIN, 'CF-Connecting-IP':'203.0.113.9' }, body: JSON.stringify(body) });

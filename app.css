@@ -721,6 +721,21 @@
   .paid-step strong, .paid-step span, .paid-step small{ display: block; overflow-wrap: anywhere; }
   .paid-step strong{ color: var(--text); }
   .paid-step small{ font-size: 11px; color: var(--muted); }
+  .owed-meta .due{ display: inline-block; }
+  .owed-info{ display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .owed-remind{ flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1.5px solid var(--line-soft); border-radius: 999px; color: var(--profit); font: 600 12px 'Inter', sans-serif; text-decoration: none; }
+  .owed-remind svg{ width: 16px; height: 16px; }
+  /* Shortages by staff: a line for each person, opening to each report that was short. */
+  .short-item{ border-top: 1px solid var(--line-soft); }
+  .short-item > summary, .short-item.none{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 13.5px; font-weight: 700; color: var(--text); text-align: left; }
+  .short-item > summary{ list-style: none; }
+  .short-item > summary::-webkit-details-marker{ display: none; }
+  .short-item span{ min-width: 0; overflow-wrap: anywhere; }
+  .short-item small{ display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+  .short-item strong{ flex: none; font-variant-numeric: tabular-nums; }
+  .short-item.none strong{ color: var(--muted); font-weight: 600; }
+  .short-item .count-line{ padding: 8px 0 8px 12px; border-left: 2px solid var(--line-soft); }
+  .short-item .count-line:last-child{ margin-bottom: 12px; }
   .owed-actions{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
   .owed-actions button{ padding: 9px 12px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
   .owed-actions button.armed{ border-color: var(--accent); color: var(--accent); }

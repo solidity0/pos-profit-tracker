@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=217cf06d" />
+<link rel="stylesheet" href="app.css?v=4ae83c00" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -460,6 +460,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <div class="status" id="countStatus" role="status"></div>
       <div id="countResult"></div>
       <details class="cash-more" id="countHistoryWrap" style="display:none;"><summary>Past reports</summary><div id="countHistory"></div></details>
+      <details class="cash-more owner-only" id="shortWrap" style="display:none;"><summary>Shortages by staff</summary><div id="shortList"></div></details>
     </div>
   </div>
 
@@ -777,9 +778,17 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatBackup">
-       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500v11.500M7.500 10.500L12 15l4.500-4.500"/><path d="M4 16v3a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-3"/></svg><span class="settings-row-title">Backup and old records</span><span class="settings-row-value" id="setValBackup"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500v11.500M7.500 10.500L12 15l4.500-4.500"/><path d="M4 16v3a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-3"/></svg><span class="settings-row-title">Backups and emails</span><span class="settings-row-value" id="setValBackup"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatBackupBody" hidden>
-        <h3>Backup</h3>
+        <h3>Automatic backup</h3>
+        <div class="switchrow"><label for="autoBackup">Email me a backup every week</label><input type="checkbox" id="autoBackup" /></div>
+        <div class="hint" id="autoBackupHint"></div>
+        <button class="pdfbtn" id="mailBackupBtn" type="button">Email a backup now</button>
+        <div class="status" id="mailBackupStatus" role="status"></div>
+        <h3>Daily summary</h3>
+        <div class="switchrow"><label for="dailySummary">Email me after the Night report</label><input type="checkbox" id="dailySummary" /></div>
+        <div class="hint">The day's profit, how each report came out and who saved it, and what customers owe. Sent again if the Night report is corrected.</div>
+        <h3>Download a backup</h3>
         <div class="hint">Downloads every transaction this business has ever logged — everyone's, including deleted ones (marked) — as a spreadsheet that opens in Excel or Google Sheets. Keep a copy somewhere safe, e.g. once a week.</div>
         <button class="pdfbtn" id="backupBtn" type="button">Download full backup (CSV)</button>
         <div class="status" id="backupStatus"></div>
@@ -912,6 +921,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </aside>
 </div>
 
-<script src="app.js?v=12b05715"></script>
+<script src="app.js?v=d00c6f69"></script>
 </body>
 </html>

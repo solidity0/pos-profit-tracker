@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Triumph Enterprise. All rights reserved. See LICENSE.
 // Ledger's email service (a Cloudflare Worker): sends the password reset, "confirm your
 // email" and change-of-email emails from Ledger's Gmail, in Ledger's own words, with links that open Ledger's own page.
+// It also emails owners their weekly backup and the summary of their day.
 // Firebase still creates the one-time codes; it just no longer writes or sends the emails.
 // Deploy steps are in README.md. The two keys are Cloudflare secrets, never in this file.
 import { openMail } from './smtp.js';
 
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const MAX_BODY = 8192;
+const MAX_BODY = 8192, MAX_BACKUP = 700000;
 
 function b64url(bytes){
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -68,6 +69,16 @@ async function lookupUser(env, idToken){
   return (data.users && data.users[0]) || null;
 }
 
+// Reads one record as the signed-in person, so the database's own rules decide what they may see.
+// Null if there's no such record or it isn't theirs to read.
+async function readAs(env, idToken, path){
+  const res = await fetch(`${env.FIRESTORE_BASE || 'https://firestore.googleapis.com'}/v1/projects/${env.PROJECT_ID}/databases/(default)/documents/${path}`, { headers: { Authorization: 'Bearer ' + idToken } });
+  if(res.status === 403 || res.status === 404) return null;
+  if(!res.ok) throw new Error('read ' + res.status);
+  return (await res.json()).fields || {};
+}
+const strOf = (v) => (v && v.stringValue) || '';
+
 // Whether some login already uses this email.
 async function emailInUse(env, email){
   const res = await fetch(`${identityBase(env)}/v1/projects/${env.PROJECT_ID}/accounts:lookup`, {
@@ -113,10 +124,10 @@ function emailHtml(heading, intro, link, buttonText, outro){
 
 // Connects to Gmail while fill() makes the link, so the person waits for the slower of the two
 // and not for both. fill(send) can send more than one email over the same connection.
-async function withMail(env, fill, later){
+async function withMail(env, fill, later, timeout){
   const connect = env.SMTP_CONNECT || (await import('cloudflare:sockets')).connect; // (the tests bring their own)
-  const mail = openMail(connect, { host: 'smtp.gmail.com', port: 465, user: env.SENDER_EMAIL, password: env.GMAIL_APP_PASSWORD || '' });
-  const send = (to, subject, html, text) => mail.send({ fromName: env.SENDER_NAME, from: env.SENDER_EMAIL, to, subject, html, text });
+  const mail = openMail(connect, { host: 'smtp.gmail.com', port: 465, user: env.SENDER_EMAIL, password: env.GMAIL_APP_PASSWORD || '', timeout });
+  const send = (to, subject, html, text, attachment) => mail.send({ fromName: env.SENDER_NAME, from: env.SENDER_EMAIL, to, subject, html, text, attachment });
   let after;
   try{ after = await fill(send); }catch(err){ mail.close(); throw err; }
   // What fill() returns is something more to send that the person needn't wait for.
@@ -167,6 +178,83 @@ const sendChange = (env, email, newEmail, later) => withMail(env, async send => 
   }catch(err){ console.error('notice failed: ' + (err && err.message)); } };
 }, later);
 
+// ---------- the owner's backup and daily summary ----------
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const dayText = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric', timeZone:'UTC' });
+const naira = (n) => (n < 0 ? '-' : '') + '₦' + (Math.round(Math.abs(n) * 100) / 100).toLocaleString('en-US');
+
+const sendBackup = (env, email, bizName, { file, day, count, from, whole }) => withMail(env, async send => {
+  const holds = from ? `everything logged since ${dayText(from)}` : 'every transaction logged so far';
+  const intro = `The attached spreadsheet has ${holds}: ${count.toLocaleString('en-US')} transaction${count === 1 ? '' : 's'}. It opens in Excel or Google Sheets.`;
+  const outro = `${!from ? 'Keep this email: it is your copy if anything happens to your Ledger account.' : whole ? 'Keep the earlier backup emails too: together they hold everything.' : 'Older transactions are not in it. Download a full backup in Ledger for those.'} Pending and Daily Reports are not in it. You can turn these emails off in Ledger, under Settings, Backups and emails.`;
+  await send(email, `Ledger backup for ${dayText(day)}`,
+    emailHtml(`Backup of ${bizName}`, intro, env.APP_URL, 'Open Ledger', outro),
+    `Backup of ${bizName}\n\n${intro}\n\n${outro}`,
+    { name: `ledger-backup-${day}.csv`, type: 'text/csv', base64: file });
+}, null, 25000);
+
+const REPORTS = [['opening', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening'], ['closing', 'Night']];
+const cameOut = (diff) => diff === null ? 'Saved' : Math.abs(diff) < 1 ? 'Balanced' : diff < 0 ? `Short by ${naira(-diff)}` : `Over by ${naira(diff)}`;
+const sendSummary = (env, email, bizName, day, corrected, figures, reports) => withMail(env, async send => {
+  const n = figures;
+  const rows = [['Profit', naira(n.profit)], ['Transactions', n.count.toLocaleString('en-US')], ['In the shop at night', naira(n.total)],
+    ['Pending', n.owing ? `${naira(n.pending)} from ${n.owing} customer${n.owing === 1 ? '' : 's'}${n.overdue ? `, ${n.overdue} overdue` : ''}` : 'Nobody owes you']];
+  const short = reports.some(r => r.diff !== null && r.diff <= -1);
+  const heading = `${dayText(day)} at ${bizName}`;
+  const table = (list) => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:440px;margin:0 0 22px;border-collapse:collapse;">${list.map(([k, v, small, red]) =>
+    `<tr><td style="padding:10px 12px 10px 0;border-bottom:1px solid #e5e7eb;color:#555555;">${esc(k)}${small ? `<br><span style="font-size:12px;color:#777777;">${esc(small)}</span>` : ''}</td><td align="right" style="padding:10px 0;border-bottom:1px solid #e5e7eb;font-weight:bold;${red ? 'color:#C62828;' : ''}">${esc(v)}</td></tr>`).join('')}</table>`;
+  const list = reports.map(r => [r.name, cameOut(r.diff), r.by ? `by ${r.by}` : '', r.diff !== null && r.diff <= -1]);
+  const outro = 'These are the figures when the Night report was saved. Ledger has the latest. You can turn this email off there, under Settings, Backups and emails.';
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr>
+<td width="48" height="48" bgcolor="#2563EB" style="border-radius:13px;">${LOGO}</td>
+<td style="padding-left:12px;font-size:20px;font-weight:bold;">Ledger</td></tr></table>
+<h2 style="margin:0 0 16px;">${esc(heading)}</h2>${table(rows)}<h3 style="margin:0 0 6px;">Reports</h3>${table(list)}
+<p style="margin:0 0 20px;"><a href="${esc(env.APP_URL)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#2563EB;color:#ffffff;font-weight:bold;text-decoration:none;">Open Ledger</a></p>
+<p style="margin:0;line-height:1.5;font-size:13px;color:#555555;">${esc(outro)}</p>
+</body></html>`;
+  const text = `${heading}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nReports\n${list.map(([k, v, by]) => `${k}: ${v}${by ? ` (${by})` : ''}`).join('\n')}\n\n${env.APP_URL}\n\n${outro}`;
+  await send(email, `${corrected ? 'Corrected: ' : ''}Your day in Ledger, ${dayText(day)}${short ? ' (shortage)' : ''}`, html, text);
+});
+
+// Both go only to the owner's own email, taken from their records and never from the request.
+async function ownerEmails(env, path, body, user, reply){
+  const bad = () => reply(400, { error:'bad_request' });
+  if(typeof body.day !== 'string' || !DAY_RE.test(body.day) || isNaN(Date.parse(body.day))) return bad();
+  const id = path === '/backup' ? user.localId : body.business;
+  if(typeof id !== 'string' || !/^[A-Za-z0-9]{1,128}$/.test(id)) return bad();
+  const biz = await readAs(env, body.idToken, `businesses/${id}`);
+  if(!biz) return reply(403, { error:'forbidden' });
+  const off = (f) => !!(biz[f] && biz[f].booleanValue === true);
+  if(off('suspended') || off('removed') || (biz.approved && biz.approved.booleanValue === false)) return reply(403, { error:'forbidden' });
+  const bizName = strOf(biz.name) || 'your business';
+  if(path === '/backup'){
+    if(typeof body.file !== 'string' || !body.file || !/^[A-Za-z0-9+/=\r\n]+$/.test(body.file) || !Number.isInteger(body.count) || body.count < 0
+      || (body.from && !(typeof body.from === 'string' && DAY_RE.test(body.from)))) return bad();
+    if(!await allowed(env.ADDRESS_LIMIT, 'backup:' + id)) return reply(429, { error:'slow_down' });
+    await sendBackup(env, user.email, bizName, body);
+    return reply(200, { ok:true });
+  }
+  const f = body.figures || {}, num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e12;
+  if(!['profit', 'count', 'total', 'pending', 'owing', 'overdue'].every(k => num(f[k]))) return bad();
+  // The Night report has to be there, saved by the team. Who saved each one is read from it.
+  const day = await readAs(env, body.idToken, `businesses/${id}/counts/${body.day}`);
+  if(!day || !day.closing || !day.closing.mapValue) return reply(404, { error:'no_report' });
+  const to = strOf(biz.ownerEmail) || (user.localId === id ? user.email : '');
+  if(!EMAIL_RE.test(to)) return reply(404, { error:'no_email' });
+  if(!await allowed(env.ADDRESS_LIMIT, 'summary:' + id)) return reply(429, { error:'slow_down' });
+  const saved = REPORTS.filter(([part]) => day[part] && day[part].mapValue).map(([part, name]) =>{
+    const x = day[part].mapValue.fields || {}, diff = (body.diffs || {})[part];
+    return { name, uid: strOf(x.firstBy) || strOf(x.by), diff: num(diff) ? diff : null };
+  });
+  const names = {};
+  await Promise.all([...new Set(saved.map(x => x.uid))].filter(uid => /^[A-Za-z0-9]{1,128}$/.test(uid)).map(async uid =>{
+    names[uid] = strOf(((await readAs(env, body.idToken, `businesses/${id}/staff/${uid}`)) || {}).name);
+  }));
+  await sendSummary(env, to, bizName, body.day, !!day.closing.mapValue.fields.firstBy, f, saved.map(x => ({ ...x, by: names[x.uid] || '' })));
+  return reply(200, { ok:true });
+}
+
 // Limits are off only where the binding doesn't exist (they're set in wrangler.toml).
 async function allowed(limiter, key){
   if(!limiter) return true;
@@ -189,10 +277,10 @@ export default {
     if(request.method === 'OPTIONS') return new Response(null, { status:204, headers:cors });
     if(request.method !== 'POST') return reply(405, { error:'method' });
     const path = new URL(request.url).pathname;
-    if(!['/reset', '/verify', '/change-email'].includes(path)) return reply(404, { error:'not_found' });
+    if(!['/reset', '/verify', '/change-email', '/backup', '/summary'].includes(path)) return reply(404, { error:'not_found' });
 
     const raw = await request.text();
-    if(raw.length > MAX_BODY) return reply(413, { error:'too_large' });
+    if(raw.length > (path === '/backup' ? MAX_BACKUP : MAX_BODY)) return reply(413, { error:'too_large' });
     let body;
     try{ body = JSON.parse(raw); }catch(e){ return reply(400, { error:'bad_json' }); }
     if(!body || typeof body !== 'object') return reply(400, { error:'bad_json' });
@@ -209,6 +297,11 @@ export default {
         return reply(200, { ok:true });
       }
       if(typeof body.idToken !== 'string' || !body.idToken) return reply(400, { error:'bad_token' });
+      if(path === '/backup' || path === '/summary'){
+        const user = await lookupUser(env, body.idToken);
+        if(!user || !user.email) return reply(401, { error:'bad_token' });
+        return await ownerEmails(env, path, body, user, reply);
+      }
       // The Google token is needed next, so it's fetched at the same time. If that fails, the next use reports it.
       const [user] = await Promise.all([lookupUser(env, body.idToken), googleToken(env).catch(()=>{})]);
       if(!user || !user.email) return reply(401, { error:'bad_token' });
