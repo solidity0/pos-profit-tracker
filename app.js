@@ -2722,19 +2722,18 @@
     renderFilterSummary();
     renderCountResult(); renderCountSummary();
   }
-  // The Filter lives in the side menu; Performance Overview says what it's set to.
+  // The Filter lives in the side menu; Transaction Log and Performance Overview both follow it and say what it's set to.
   function renderFilterSummary(){
-    const el = $('#filterSummaryText');
-    if(!el) return;
     const periods = { today: 'Today', week: 'This week', month: 'This month', all: 'All time', custom: customRangeLabel() };
     const provider = state.providerFilter === 'All' ? 'All providers' : providerDisplay(state.providerFilter);
     const person = state.loggedByFilter === 'All' ? 'Everyone' : nameFor(state.loggedByFilter);
-    el.innerHTML = `Showing: <strong>${escapeHtml(periods[state.period] || '')}</strong> · ${escapeHtml(provider)} · <strong>${escapeHtml(person)}</strong>`;
+    const html = `Showing: <strong>${escapeHtml(periods[state.period] || '')}</strong> · ${escapeHtml(provider)} · <strong>${escapeHtml(person)}</strong>`;
+    document.querySelectorAll('.filter-summary-text').forEach(el => { el.innerHTML = html; });
   }
-  $('#filterSummary').addEventListener('click', ()=>{
+  document.querySelectorAll('.filter-summary').forEach(b => b.addEventListener('click', ()=>{
     openSide();
     $('#sideDrawer').scrollTop = 0;
-  });
+  }));
 
   // ---------- Profit trend (Performance Overview) ----------
   // Profit so far as a smooth line, following the Filter (period, provider, person) like the

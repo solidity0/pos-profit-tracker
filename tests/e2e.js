@@ -237,6 +237,14 @@ function sideAware(p){
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+ · .+ · .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
+  if(!(await op.isVisible('#logContent'))) await op.click('#logToggle');
+  check('Transaction Log says the same', (await op.textContent('#logFilterSummary .filter-summary-text')) === (await op.textContent('#filterSummaryText')));
+  await op.click('#logFilterSummary');
+  check('...and tapping it opens the Filter too', await until(()=> op.isVisible('#periodTabs')));
+  await op.click('#periodTabs button[data-val="week"]');
+  check('...a new period shows in both', await until(()=> op.evaluate(()=> [...document.querySelectorAll('.filter-summary-text')].map(e => e.textContent).filter(t => /^Showing: This week · /.test(t)).length === 2)));
+  await op.click('#periodTabs button[data-val="today"]');
+  await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   await op.click('#filterSummary');
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
   check("the owner's menu: Filter, then Activity, Settings and Tips", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,settingsCard,safetyCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
