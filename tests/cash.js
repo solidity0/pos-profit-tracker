@@ -777,8 +777,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const staffWays = async ()=> (await lateStaff.locator('.owed-reach a, .owed-reach button').allTextContents()).join();
   await lateStaff.locator('.owed-ways').click();
   check('with no number for the owner, staff can still copy the message', (await staffWays()) === 'Copy message' && (await lateStaff.locator('.owed-ways').textContent()) === 'Remind owner', await staffWays());
+  const cols = async sel => (await lateStaff.locator(sel).evaluateAll(b => b.map(x =>{ const r = x.getBoundingClientRect(); return [r.left, r.right].map(Math.round).join('-'); }))).join();
   await biz({ ownerPhone: str('08099990000') });
   check("staff's Remind goes to the business owner, or can be copied", await until(async()=> (await staffWays()) === 'Copy message,WhatsApp' && /^https:\/\/wa\.me\/2348099990000\?/.test(await lateStaff.locator('.owed-wa').getAttribute('href'))), await staffWays());
+  check('their buttons line up in the same two columns', (await cols('.owed-actions button')) === [await cols('.owed-reach > *'), await cols('.owed-reach > *')].join() && (await lateStaff.locator('.owed-actions button').allTextContents()).join() === 'Paid in full,Part payment,Edit,Remind owner', await cols('.owed-actions button') + ' / ' + await cols('.owed-reach > *'));
   const told = new URL(await lateStaff.locator('.owed-wa').getAttribute('href')).searchParams.get('text');
   check('...saying who owes, how much and when it was due', /^Hello Boss, this is a reminder that Late & Co \(0803 123 4567\) was given ₦4,500 on \d{1,2} \w{3,4} \d{4} by Test Shop, and has ₦4,500 left to pay back\. It was due on .+\.$/.test(told), told);
   await lateStaff.locator('.owed-copy').click();
