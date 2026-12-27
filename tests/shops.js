@@ -161,6 +161,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await sp.click('[data-sheet="ask"]'); const staffAsk = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test(await sp.locator('.ask-it').last().innerText())); };
   check('staff can ask what to do, and get the steps', await staffAsk("customer didn't pay for a transfer, what do i do", /Write down what they owe:[\s\S]*Add a customer who owes/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-staff.png') });
+  check('...what to charge, from the fee table', await staffAsk('How much do I charge for 5,000?', /^Charge ₦150 for ₦5,000\./), await sp.innerText('#askLog'));
   check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));

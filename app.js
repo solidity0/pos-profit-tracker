@@ -7578,7 +7578,7 @@
       [/ (log|record|enter|add|new) .*(transaction|transactions|withdrawal|transfer|sale) /, 'Log a transaction:', ['Pick the terminal, then Withdrawal, Transfer, Withdraw+Transfer or Bills.', 'Enter the amount and the service fee.', 'Check the profit shown, then tap Add Transaction.']],
       [/ (internet|network|offline|connection|data finished|no data) /, 'Without internet:', ['Keep logging. Ledger keeps it on this phone and uploads it when the internet is back.', "Don't sign out until it says Connected.", 'A saved report can only be edited with internet.']],
       [/ (remind|reminder|call the customer|message) /, 'Remind someone who owes:', role === 'owner' ? ['Open Pending and find the customer.', 'Tap Remind, then Call or WhatsApp. They need a phone number: add it with Edit.'] : ['Open Pending and find the customer.', 'Tap Remind owner. It writes the message for the owner, who contacts the customer.']],
-      [/ (charge|charges|fee|fees|price|discount|how much (do|should) (i|we) charge) /, role === 'owner' ? 'Your charges are in Settings:' : 'The owner sets the charges.', role === 'owner' ? ['What you charge customers is under What you charge.', 'What each terminal takes is under What providers charge.'] : ['Enter the amount, and Ledger fills in the usual service fee.', "Don't give a discount the owner hasn't agreed to.", 'If the profit shows a loss, the fee is too low for that transaction.']],
+      [/ (charge|charges|fee|fees|price|discount|how much (do|should) (i|we) charge) /, role === 'owner' ? 'Your charges are in Settings:' : 'The owner sets the charges.', role === 'owner' ? ['What you charge customers is under What you charge.', 'What each terminal takes is under What providers charge.'] : ['Ask me what to charge, such as: charge for 5,000.', "Don't give a discount the owner hasn't agreed to.", 'If the profit shows a loss, the fee is too low for that transaction.']],
       [/ (add|new|remove) .*(staff|worker|terminal|shop) /, role === 'owner' ? 'That is in Settings:' : 'Only the owner can do that.', role === 'owner' ? ['Team is for staff, and Terminals for the terminals you use.', 'To add another shop, tap the Shops button at the top.'] : ['Write down what is needed and tell them when they are back.']],
       [/ (take|use|withdraw|borrow|spend) .*(money|cash|profit|capital) /, role === 'owner' ? 'Take money out in Settings:' : 'Only the owner can decide that.', role === 'owner' ? ['Open Capital, enter the amount and take it out there, so the next report expects it.'] : ['Leave the money in the shop until they answer.', 'If they agree by phone, ask them to record it in Ledger.']],
     ];
@@ -7598,6 +7598,7 @@
       [/ (run|ran|running) out of cash | no (more )?cash | cash (is |has )?(finished|low|not enough|exhausted) | not enough cash | cash don finish /, 'When cash is low:', ['Tell customers before you start. Never withdraw for someone you can\'t pay.', 'Take transfers and bills first: customers who pay in cash bring some in.', 'Pay small withdrawals before large ones.', own ? 'Move money from a terminal to cash, and count again.' : 'Ask the owner for more cash. Don\'t borrow it yourself.']],
       [/ (terminal|pos|machine) .*(not working|isnt working|down|frozen|freezing|hang|hanging|hangs|stopped|spoilt|spoiled|blank|not coming on|wont come on|slow) /, 'When a terminal stops working:', ['Check its network and battery, then restart it.', 'If a transaction was halfway, check its history before you try again.', 'Use the other terminal while you wait.', own ? 'Still not working? Call the terminal company.' : 'Still not working? Tell the owner.', 'Its balance still counts in the Daily Report.']],
       [/ my own (money|cash|pocket) /, own ? 'Better not to mix the two.' : 'No. Never use your own money to balance.', ['It hides the real problem, and the next report can come out wrong.', 'Save the true count, even when it is short.', own ? 'If you put money in, record it in Settings, under Capital.' : 'Tell the owner what you counted. An honest shortage is easier to explain.']],
+      [/ (transaction|transfer|payment|withdrawal|airtime|bill|recharge) .*(pending|processing|delayed|not delivered|hasnt (gone|landed|arrived)) | (try|retry|send|do) (it |the transfer |the transaction )?again /, "Don't repeat it yet.", ["Check the terminal's history. If it still says pending, wait for it to succeed, fail or reverse.", 'Sending it again can take the money twice.', "Don't give cash until it is confirmed.", 'Keep the receipt, and take the customer\'s number if it is slow.']],
       [/ (too many customers|crowd|crowded|long queue|queue|rush hour) /, 'One customer at a time:', ['Finish and log each one before you start the next.', 'Count cash aloud, and keep the drawer closed between customers.', "Don't let anyone hurry you. Most mistakes happen in a rush."]],
       [/ (owner|boss|oga|madam|employer) .*(not (around|available|here|answering|picking|reachable|responding)|isnt (around|here|answering|picking)|away|absent|unreachable|travelled|traveled|switched off|cant be reached|no dey) /, 'Carry on with the normal work, and keep a record.', ['Log every transaction, and save each report on time.', 'Leave these for the owner: lending, refunds, discounts, and taking money out.', 'Write down what is waiting, with names, amounts and times.', 'Ask me about anything else. In real danger, call 112.']],
       [/ (sick|salary|wages|day off|leave early|resign|resigning) /, own ? 'That is for you to decide.' : 'That is between you and the owner.', own ? ['If someone else takes over, let both of them count.'] : ['Tell them early, by phone or message.', 'If you must leave, log everything, save the report, and let whoever takes over count too.', 'Never leave the cash or terminals alone.']],
@@ -7618,8 +7619,8 @@
   }
   // What staff may ask. The rest is the owner's: the shop's money, everyone's figures, and how much
   // a report is over by (they are only told it's in profit).
-  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team'];
-  const STAFF_START = ['Who owes?', 'How many transactions did I log today?', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
+  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team', 'charge', 'tips', 'tip'];
+  const STAFF_START = ['How much do I charge for ₦5,000?', 'Who owes?', 'Safety tips', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
   // "What are staff doing right?", "Is Joy making mistakes?", "How am I doing?": how someone's work is
   // going, or (with nobody named) how the shop is. Which side of it is asked for is the mood.
   function askReview(words, last){
@@ -7646,9 +7647,31 @@
     if(any(/ (business|shop|store|things|everything|anything|we|i|me|going|ledger) /) && (any(/ (doing|going|improve|advice|advise|tips?|grow|get better|do better|worry|worried|attention|problems?|issues?|wrong) /) || any(/ how (is|are) (my |the |our )?(business|shop|store|things|everything) /))) return { about: 'review', mood, staff: [] };
     return null;
   }
+  // The amount in a question: 5000, 5,000, 5k, 1.5m.
+  function askAmount(q){
+    const m = q.toLowerCase().replace(/(\d),(?=\d{3})/g, '$1').match(/(\d+(?:\.\d+)?) ?(k|thousand|m|million)?(?![a-z0-9])/);
+    return m ? +m[1] * (/^k|^t/.test(m[2] || '') ? 1000 : m[2] ? 1000000 : 1) : 0;
+  }
+  // What to charge, the shop's own safety tips, and whether the money is safe.
+  function askQuick(q, words, last, when){
+    const any = re => re.test(' ' + words.join(' ') + ' '), amount = askAmount(q), combo = any(/ (withdraw|withdrawal|withdrew) .*(transfer|send) | (transfer|send) .*(withdraw|withdrawal) /);
+    const fee = any(/ (charge|charges|fee|fees|price|prices|collect) /) && !any(/ (did|paid|pay|pays|went|profit|too|much is the profit|reduce|discount|expensive|providers?|takes?|vat) /) && !(when && !amount);
+    if((fee && (amount || any(/ (table|list|how much|what (is|are) (the|my|our)|what (do|should) (i|we)) /))) || (last.about === 'charge' && amount && words.length < 7)) return { about: 'charge', amount, combo: combo || (last.about === 'charge' && !fee && last.combo) };
+    if(any(/ (safety|security) (tips?|rules?|advice) | (stay|keep|be) .*(safe|secure) | (avoid|prevent|spot) .*(scams?|scammers?|fraud) /) && !any(/ (card|robbers?) /)) return { about: 'tips' };
+    if(any(/ (safe|secure|secured|protected|at risk|intact|complete) /) && any(/ (money|moneys|funds?|capital|cash|business) /) && !any(/ customers? /)) return { about: 'safe' };
+    return null;
+  }
+  // The shop's own tips that speak to a question: two words in common, or one long one.
+  function askTips(words, least = 2){
+    const skip = ['what', 'when', 'where', 'with', 'should', 'would', 'could', 'have', 'does', 'they', 'them', 'this', 'that', 'your', 'from', 'before', 'about', 'there', 'their', 'customer', 'customers', 'transaction', 'transactions', 'money'];
+    const real = l => [...new Set(l.filter(w => w.length > 3 && !skip.includes(w)).map(w => w.slice(0, 6)))], asked = real(words);
+    return (settings.safetyTips || []).filter(t => (t || '').trim()).map(t =>{ const both = real(askWords(t)).filter(w => asked.includes(w)); return { t: t.trim(), n: both.length + both.filter(w => w.length > 5 && words.some(x => x.length > 7 && x.startsWith(w))).length }; }).filter(x => x.n >= least).sort((a, b)=> b.n - a.n).slice(0, 2).map(x => x.t);
+  }
   function askRead(q, was){
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
     const r = { words, when: askWhen(words), how: askHow(words) };
+    const quick = askQuick(q, words, last, r.when);
+    if(quick) return Object.assign(r, quick, { how: null, customers: [], staff: [] });
     const review = askReview(words, last);
     if(review && !(r.how && review.about === 'review')) return Object.assign(r, review, { how: null, customers: [], by: 'day' });
     if(r.how){ r.about = 'how'; r.customers = []; r.staff = []; return r; }
@@ -7686,13 +7709,15 @@
     else r.about = (does.find(d => d[1]) || [])[0];
     // "And yesterday?", "What about OPay?": the last question again, with that changed.
     const names = r.customers.length ? 'customers' : r.staff.length ? 'staff' : null;
-    if(last.about && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
+    if(last.about && !['charge', 'tips', 'safe'].includes(last.about) && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
       if(!(r.about === 'owe' && r.customers.length)) r.about = last.about;
       for(const k of ['when', 'terminal', 'type', 'mood']) if(!r[k]) r[k] = last[k];
       if(!r.staff.length && last.staff) r.staff = last.staff;
     }
     const part = ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(['morning', 'afternoon', 'evening', 'night'][i]));
     r.part = part || null; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
+    // "Must the gate be locked at night?" is about a tip that says so, not the Night report.
+    if(['report', 'story', 'count', 'help'].includes(r.about) && !r.when && !r.staff.length && askTips(words, 3).length) r.about = 'tip';
     r.by = any(/ (hour|hours|time) /) ? 'hour' : any(/ (terminal|terminals|provider|bank|company) /) ? 'terminal' : any(/ (who|staff|worker|which person) /) ? 'staff' : 'day';
     return r;
   }
@@ -7712,7 +7737,7 @@
     if(r.about === 'team' && !(r.staff || []).length) return no("Only the owner can ask about someone else's work. You can ask about your own.", ['How am I doing?', ...STAFF_START.slice(0, 2)]);
     if((r.staff || []).some(u => u !== me) || (['why', 'report', 'best'].includes(r.about) && (r.by === 'staff' || r.words.some(w => ['who', 'staff'].includes(w))))) return no("Only the owner can ask about someone else's work. You can ask about your own.");
     const a = askWork(mine || r.about === 'count' ? { ...r, staff: [me] } : r);
-    a.next = a.next.filter(q => /^(How am I doing|Teach me|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
+    a.next = a.next.filter(q => /^(How am I doing|Teach me|Safety tips|How much do I charge|What are my charges|How do I know|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
     if(r.about === 'help') a.next = STAFF_START;
     if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Say it in a few plain words, such as: transfer failed, customer is angry, or how do I save a report." });
     return a;
@@ -7731,6 +7756,42 @@
     const reportLine = o => `${dayText(o.day)}, ${PART_NAMES[o.part]}, by ${nameFor(loggerOf(o.x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`;
     switch(r.about){
       case 'how': return say(r.how[1], r.how[2].filter(Boolean));
+      case 'tips': {
+        const tips = (settings.safetyTips || []).map(t => (t || '').trim()).filter(Boolean);
+        return tips.length ? say(role === 'owner' ? 'Your safety tips:' : 'Safety tips from the owner:', tips, role === 'owner' ? ['Is my money safe?'] : ['How do I know a fake alert?', 'Teach me the basics']) : say('No safety tips are saved.');
+      }
+      case 'charge': {
+        const fees = settings.customerFees || {}, whose = role === 'owner' ? 'Your' : "The owner's", per = `${fmt(settings.customerFeeAboveRate || 0)} per ${fmt(10000)}`, tier = t => `${fmt(t)}: ${fmt(fees[t] || 0)}`, amt = r.amount;
+        const ranges = comboRanges.map(c =>{ const [a, b] = c.label.replace(/,/g, '').match(/\d+/g).map(Number); return { a, b: b || Infinity, fee: formatFeeDisplay((settings.customerFeesCombo || {})[c.id]), label: c.label }; }), range = c => `${c.label}: ${c.fee}`;
+        const top = feeTiers[feeTiers.length - 1], next = ['How much do I charge for ₦10,000?', 'What are my charges?'];
+        if(!amt) return say(`${whose} charges:`, feeTiers.map(tier).concat(`Above ${fmt(top)}: ${per}`, ranges.map(c => `Withdraw+Transfer, ${range(c)}`)), next.slice(0, 1));
+        if(r.combo){
+          const hit = ranges.filter(c => amt >= c.a && amt <= c.b), near = [ranges.filter(c => c.b < amt).pop(), ranges.find(c => c.a > amt)].filter(Boolean);
+          return hit.length === 1 ? say(`Charge ${hit[0].fee} for Withdraw+Transfer of ${fmt(amt)}.`, [], next) : say(hit.length ? `${fmt(amt)} is where two charges meet:` : `${whose} table has no Withdraw+Transfer charge for ${fmt(amt)}. The nearest are:`, (hit.length ? hit : near).map(range), next);
+        }
+        if(feeTiers.includes(amt)) return say(`Charge ${fmt(fees[amt] || 0)} for ${fmt(amt)}.`, [], next);
+        // Above the table: so much for each 10,000, never less than the table's last charge.
+        if(amt > top){ const sum = n => Math.max(fees[top] || 0, n * (settings.customerFeeAboveRate || 0)), low = sum(Math.floor(amt / 10000)), high = sum(Math.ceil(amt / 10000)); return say(low === high ? `Charge ${fmt(high)} for ${fmt(amt)}.` : `Charge between ${fmt(low)} and ${fmt(high)} for ${fmt(amt)}.`, [`Above ${fmt(top)}, it is ${per}.`], next); }
+        const under = feeTiers.filter(t => t < amt).pop(), over = feeTiers.find(t => t > amt);
+        if(under && (fees[under] || 0) === (fees[over] || 0)) return say(`Charge ${fmt(fees[over] || 0)} for ${fmt(amt)}.`, [`It is the same for ${fmt(under)} and ${fmt(over)}.`], next);
+        return say(`${whose} table has no charge for exactly ${fmt(amt)}. The nearest are:`, [under, over].filter(Boolean).map(tier), next);
+      }
+      // Everything recorded that bears on whether the money is all there. What can't be seen is said.
+      case 'safe': {
+        const s = shopNow(), w = askWhen(['last', '7', 'days']), check = [], fine = [], blind = "I can't see your bank or terminal accounts. Compare each balance in the terminal's own app with the last report.";
+        if(!s) return say("I can't tell yet. There's no Daily Report to check against.", ['Count the cash and terminals, then save one in Daily Reports.', blind]);
+        const seen = askReports(w).filter(o => o.diff !== null), short = seen.filter(o => o.diff <= -1), over = seen.filter(o => o.diff >= 1), above = money2(s.total - (settings.capital || 0));
+        const warned = askReports(w).filter(o => (o.x.asked || []).some(a => !a.changed)), gone = inTime(w).filter(t => t.deleted), late = open.filter(p => p.dueDay && p.dueDay < dayKey(new Date()));
+        if(Date.now() - s.at > 86400000) check.push(`The last count was ${PART_NAMES[s.part]}, ${dayOf(s.day)}. Count again to be sure.`);
+        if(settings.capital) (above < 0 ? check : fine).push(above < 0 ? `Below your ${fmt(settings.capital)} capital by ${fmt(-above)}.` : `Your ${fmt(settings.capital)} capital is all there${above ? `, with ${fmt(above)} above it` : ''}.`);
+        if(short.length) check.push(`${n(short.length, 'report')} came out short in the last 7 days, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.`); else if(seen.length) fine.push('No report was short in the last 7 days.');
+        if(over.length) check.push(`${n(over.length, 'report')} came out over in the last 7 days, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}. Find out what wasn't recorded.`);
+        if(warned.length) check.push(`${n(warned.length, 'report')} saved without a change after Ledger asked for a check.`);
+        if(gone.length) check.push(`${n(gone.length, 'transaction')} deleted in the last 7 days, worth ${fmt(sumOf(gone, t => t.amount))}.`);
+        if(late.length) check.push(`${fmt(owed(late))} is overdue from ${n(late.length, 'customer')}.`);
+        const where = `${fmt(s.total)} at the last count: ${fmt(s.inHand)} in cash and terminals, and ${fmt(s.pending)} with customers.`;
+        return say(check.length ? `Not everything is settled. ${n(check.length, 'thing')} to check:` : 'Yes, as far as your records show.', check.concat(where, fine, blind), check.length ? ['Were we short this week?', 'What was deleted this week?', 'Who owes me?'] : ['Who owes me?', 'How are my staff doing?']);
+      }
       case 'change': return say("I can only answer questions. I never change your records, so nothing here can be broken. Make that change on its own page.", [], ['What happened today?']);
       case 'future': return say("I can't see the future or decide for you. I can tell you what your records show so far.", [], ['How much did we make this month?', 'Which day is best?']);
       case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', [], ASK_START);
@@ -7893,9 +7954,11 @@
         return all.length ? say(`Here is ${dayOf(day) === 'today' ? 'today' : dayText(day)} so far:`.replace(dayOf(day) === 'today' ? '' : ' so far', ''), upTo(all, 12), ['Were we short?', 'Who owes me?']) : say(`Nothing was recorded ${when.label}.`);
       }
     }
+    const tips = askTips(r.words);
+    if(tips.length) return say(tips.length > 1 ? 'Your safety tips say:' : 'Your safety tip says:', tips, ['Safety tips']);
     return say("I didn't understand that one, so I won't guess. Try asking about profit, your staff, shortages, fees, or who owes you.", [], ASK_START, true);
   }
-  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'How are my staff doing?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
+  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'Is my money safe?', 'How are my staff doing?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   let askLog = [], askLast = null, askShop = null, askBusy = false;
   function askHtml(){
