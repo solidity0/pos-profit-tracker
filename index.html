@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=b26b1bc3" />
+<link rel="stylesheet" href="app.css?v=6dec69fa" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -109,6 +109,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <h1 class="sr-only">Ledger</h1>
       </div>
       <div class="top-right">
+        <button class="theme-toggle bell-btn" id="bellBtn" type="button" aria-label="Notifications" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/></svg><span id="bellCount" aria-hidden="true" hidden></span></button>
         <button class="text-size-toggle" id="textSizeToggle" aria-label="Toggle compact view" aria-pressed="false">Aa</button>
         <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme"></button>
         <button class="signout-btn" id="signOutBtn" type="button">Sign out</button>
@@ -118,9 +119,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="top-context">
       <div class="who" id="whoLabel"></div>
       <div class="top-meta">
-        <div class="today" id="todayLabel"></div>
         <span class="sync-badge" id="syncBadge"></span>
+        <div class="today" id="todayLabel"></div>
       </div>
+      <button type="button" class="shops-btn" id="shopsBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8H4l4-4M4 16h16l-4 4"/></svg>Shops</button>
     </div>
   </header>
 
@@ -134,7 +136,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="segmented" id="typeSeg">
       <button data-val="Withdrawal" class="active"><svg class="ic-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg><span>Withdrawal</span></button>
       <button data-val="Transfer"><svg class="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg><span>Transfer</span></button>
-      <button data-val="WithdrawTransfer"><span class="icon-combo"><svg class="ic-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg><svg class="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></span><span>Withdraw+Transfer</span></button>
+      <button data-val="WithdrawTransfer"><span class="icon-combo"><svg class="ic-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg><svg class="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></span><span>Withdraw+<wbr>Transfer</span></button>
       <button data-val="Bill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg><span>Bills</span></button>
     </div>
     <div class="hint" id="comboHint" style="display:none; text-align:center; margin-top:-6px; margin-bottom:12px;">The customer withdraws money and sends part or all of it to one account, or splits it between several. The withdrawal and each transfer are charged separately, each with its own VAT and stamp duty check. Auto-save applies to each part.</div>
@@ -928,8 +930,15 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       </div>
     </div>
   </aside>
+  <!-- Your shops, All shops, Add a shop and Notifications: one page over everything, filled in by app.js. -->
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+    <div class="sheet-in">
+      <div class="sheet-top"><h2 id="sheetTitle"></h2><button type="button" class="sheet-x" id="sheetClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
 </div>
 
-<script src="app.js?v=bbe729e4"></script>
+<script src="app.js?v=15992845"></script>
 </body>
 </html>

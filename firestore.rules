@@ -6,6 +6,11 @@
 // marked inactive. users/{uid} tells a salesperson's login which business it belongs to.
 // No one can read or change another business's data.
 //
+// An owner can have more shops: businesses/{ownerUid}-2 up to {ownerUid}-10, each with its own
+// records and team, laid out like the first. They need no approval of their own, but work only
+// while the owner's first business does. The owner's name, email and phone on them always match
+// the first business, where the limits on changing those apply.
+//
 // The platform admin (the UID in isAdmin) can list every business, approve or decline new
 // ones, remove one's access for 3 months, and suspend or restore one. A new business waits for the admin's approval (approved == false)
 // before its owner can use it (a declined one stays unapproved, marked declined); businesses
@@ -30,13 +35,26 @@ service cloud.firestore {
     function bizPath(b) { return /databases/$(database)/documents/businesses/$(b); }
     function staffPath(b) { return /databases/$(database)/documents/businesses/$(b)/staff/$(request.auth.uid); }
     function isAdmin() { return signedIn() && request.auth.uid == '0xxeZTLlaAeTzTgpezc58hwDxXp2'; }
-    function isOwnerOf(b) { return signedIn() && request.auth.uid == b; }
+    // The owner's UID (a UID has no dash), whichever of their shops this is.
+    function ownerOf(b) { return b.split('-')[0]; }
+    function isFirst(b) { return ownerOf(b) == b; }
+    function isOwnerOf(b) { return signedIn() && request.auth.uid == ownerOf(b); }
     function isStaffOf(b) { return signedIn() && exists(staffPath(b)) && get(staffPath(b)).data.get('active', true) == true; }
     // A business that hasn't been created yet counts as active (its owner fills it in first).
     // Otherwise it must be approved (no field = approved, for older businesses) and not suspended.
-    function bizActive(b) { return !exists(bizPath(b))
+    function docActive(b) { return !exists(bizPath(b))
       || (get(bizPath(b)).data.get('suspended', false) == false && get(bizPath(b)).data.get('approved', true) == true
           && get(bizPath(b)).data.get('removed', false) == false); }
+    function bizActive(b) { return docActive(b) && (isFirst(b) || (exists(bizPath(ownerOf(b))) && docActive(ownerOf(b)))); }
+    // One of the owner's other shops carries their name, email and phone exactly as on their first business.
+    function sameOwnerDetails(b) {
+      let first = getAfter(bizPath(ownerOf(b))).data;
+      let now = request.resource.data;
+      return now.get('ownerName', null) == first.get('ownerName', null)
+        && now.get('ownerEmail', null) == first.get('ownerEmail', null)
+        && now.get('ownerPhone', null) == first.get('ownerPhone', null);
+    }
+    function shopNameOk() { return request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80; }
     // Sign-up blocks (see above): in force when there's no end time, or it hasn't passed yet.
     function blockPath(key) { return /databases/$(database)/documents/blocked/$(key); }
     function blockedNow(key) { return exists(blockPath(key))
@@ -90,6 +108,19 @@ service cloud.firestore {
       // Its own team can always read the business document (so the app can tell them it's
       // suspended); the admin can read and list them all.
       allow read: if isOwnerOf(b) || isStaffOf(b) || isAdmin();
+      // An owner can list their own shops.
+      allow list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      // Another shop of an owner whose first business is in use.
+      allow create: if isOwnerOf(b) && b.matches('^[A-Za-z0-9]+-([2-9]|10)$')
+        && exists(bizPath(ownerOf(b))) && docActive(ownerOf(b))
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'ownerName', 'ownerEmail', 'ownerPhone', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && shopNameOk() && sameOwnerDetails(b);
+      // Its name changes under the same limit as the first one's.
+      allow update: if isOwnerOf(b) && !isFirst(b) && bizActive(b)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'nameChangedAt', 'ownerName', 'ownerEmail', 'ownerPhone'])
+        && shopNameOk() && editOk('name', 'nameChangedAt', 30) && sameOwnerDetails(b);
       // Anyone can create a business, but only as its owner, under their own UID, with a
       // confirmed email (the platform admin is exempt), having accepted the Terms of Use and Privacy Policy, never
       // pre-suspended or un-suspendable, and waiting for approval (the admin's own is exempt).
@@ -120,7 +151,7 @@ service cloud.firestore {
               || (validPhone(request.resource.data.ownerPhone) && !blockedNow('p:' + request.resource.data.ownerPhone))))
         // 3 months after their access was removed, the owner can apply again: the business goes
         // back to waiting for approval (nothing opens until the admin approves it).
-        || (isOwnerOf(b) && resource.data.get('removed', false) == true
+        || (isOwnerOf(b) && isFirst(b) && resource.data.get('removed', false) == true
           && resource.data.get('suspended', false) == false
           && request.time > resource.data.removedUntil
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removed', 'approved', 'declined', 'appliedAgainAt'])
@@ -298,9 +329,9 @@ service cloud.firestore {
       match /staff/{uid} {
         allow read: if isMemberOf(b) || isAdmin();
         allow create: if isOwnerOf(b) && bizActive(b)
-          && (uid != b || isAdmin() || request.resource.data.get('name', '') == getAfter(bizPath(b)).data.get('ownerName', ''));
+          && (uid != ownerOf(b) || isAdmin() || request.resource.data.get('name', '') == getAfter(bizPath(b)).data.get('ownerName', ''));
         allow update: if isOwnerOf(b) && bizActive(b)
-          && (uid != b || isAdmin() || request.resource.data.get('name', null) == resource.data.get('name', null)
+          && (uid != ownerOf(b) || isAdmin() || request.resource.data.get('name', null) == resource.data.get('name', null)
               || request.resource.data.get('name', '') == getAfter(bizPath(b)).data.get('ownerName', ''));
         allow delete: if isOwnerOf(b) && bizActive(b);
       }
@@ -309,13 +340,13 @@ service cloud.firestore {
     // Which business a salesperson's login belongs to. Only that business's owner can set it,
     // only for a business that exists, and never for a login that belongs to another business.
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || resource.data.businessId == request.auth.uid);
+      allow read: if signedIn() && (request.auth.uid == uid || isOwnerOf(resource.data.businessId));
       allow create, update: if signedIn() && uid != request.auth.uid
-        && request.resource.data.businessId == request.auth.uid
+        && isOwnerOf(request.resource.data.businessId)
         && request.resource.data.role == 'staff'
-        && existsAfter(bizPath(request.auth.uid))
-        && (resource == null || resource.data.businessId == request.auth.uid);
-      allow delete: if signedIn() && resource.data.businessId == request.auth.uid;
+        && existsAfter(bizPath(request.resource.data.businessId))
+        && (resource == null || isOwnerOf(resource.data.businessId));
+      allow delete: if signedIn() && isOwnerOf(resource.data.businessId);
     }
 
     // Sign-up blocks (see the top). Readable by exact key so the sign-up form can say so;
@@ -334,13 +365,13 @@ service cloud.firestore {
       allow create: if signedIn()
         && name.matches('^[a-z0-9][a-z0-9._-]{2,29}$')
         && request.resource.data.keys().hasOnly(['email', 'businessId'])
-        && request.resource.data.businessId == request.auth.uid
+        && isOwnerOf(request.resource.data.businessId)
         && request.resource.data.email is string
-        && existsAfter(bizPath(request.auth.uid));
-      allow update: if signedIn() && resource.data.businessId == request.auth.uid
+        && existsAfter(bizPath(request.resource.data.businessId));
+      allow update: if signedIn() && isOwnerOf(resource.data.businessId)
         && request.resource.data.keys().hasOnly(['email', 'businessId'])
-        && request.resource.data.businessId == request.auth.uid;
-      allow delete: if signedIn() && resource.data.businessId == request.auth.uid;
+        && isOwnerOf(request.resource.data.businessId);
+      allow delete: if signedIn() && isOwnerOf(resource.data.businessId);
     }
 
     // ---- Original single-business ledger (before businesses) ----

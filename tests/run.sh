@@ -2,7 +2,7 @@
 # Runs every test against local Firebase emulators. Nothing touches the real database.
 #   ./run.sh            all tests
 #   ./run.sh rules      just the security rules
-#   ./run.sh e2e        just the browser tests (also: cash, pwa, email, reads)
+#   ./run.sh e2e        just the browser tests (also: cash, shops, pwa, email, reads)
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d node_modules ] || npm install
@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 # The emulator only reads rules inside this folder, so test a fresh copy of the real ones.
 cp ../firestore.rules .firestore.rules
 
-# Every suite wipes the emulators' data, so for "all" they run side by side in three groups,
+# Every suite wipes the emulators' data, so for "all" they run side by side in four groups,
 # each with its own web server and emulators.
 if [ "${1:-all}" = all ]; then
   mkdir -p out
@@ -22,16 +22,18 @@ if [ "${1:-all}" = all ]; then
   LEDGER_GROUP=1 ./run.sh quick > out/quick.log 2>&1 & A=$!
   LEDGER_GROUP=2 ./run.sh e2e > out/e2e.log 2>&1 & B=$!
   LEDGER_GROUP=3 ./run.sh cash > out/cash.log 2>&1 & C=$!
+  LEDGER_GROUP=4 ./run.sh shops > out/shops.log 2>&1 & D=$!
   status=0
   wait $A || { status=1; echo "FAILED: rules, email or pwa"; }
   wait $B || { status=1; echo "FAILED: e2e"; }
   wait $C || { status=1; echo "FAILED: cash"; }
-  cat out/quick.log out/e2e.log out/cash.log
+  wait $D || { status=1; echo "FAILED: shops"; }
+  cat out/quick.log out/e2e.log out/cash.log out/shops.log
   [ $status = 0 ] && echo "EVERYTHING PASSED" || echo "SOMETHING FAILED (see above)"
   exit $status
 fi
 
-# Group 1 (and a suite run on its own) uses the usual ports; 2 and 3 their own.
+# Group 1 (and a suite run on its own) uses the usual ports; 2, 3 and 4 their own.
 N=$(( ${LEDGER_GROUP:-1} - 1 ))
 export WEB_PORT=$((8000 + N * 10)) AUTH_PORT=$((9099 + N * 10)) DB_PORT=$((8080 + N * 10))
 CONFIG=.firebase-$N.json
@@ -48,10 +50,11 @@ case "$1" in
   rules) CMD="node rules-test.mjs" ;;
   e2e)   CMD="node e2e.js" ;;
   cash)  CMD="node cash.js" ;;
+  shops) CMD="node shops.js" ;;
   pwa)   CMD="node pwa.js && node reads.js" ;;
   reads) CMD="node reads.js" ;;
   email) CMD="node email-service-test.mjs" ;;
-  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|pwa|reads]"; exit 1 ;;
+  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|shops|pwa|reads]"; exit 1 ;;
 esac
 
 # Lets the page's test routes also answer the service worker's requests (pwa.js).
