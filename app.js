@@ -306,6 +306,15 @@
     return { base, vat, stamp, autosave, total };
   }
 
+  // Auto-save is the owner's own savings, so staff see it under another name: the one the owner gave it in
+  // Deductions, where the same money leaves each day, or a plain one when nothing like it is set there.
+  function autoName(name){
+    if(role === 'owner') return name;
+    const l = (settings.loanRepayments || []).slice(-1)[0];
+    return l && /loan|repay|sav/i.test(l.name || '') && !/auto.?sav/i.test(l.name) ? l.name : 'Kept for the shop';
+  }
+  function forStaff(text){ return role === 'owner' ? text : text.replace(/auto[- ]?save( per transaction)?/gi, (m, per) => autoName(m) + (per || '')); }
+
   function feeRowHtml(label, bd){
     const parts = [fmt(bd.base)];
     if(bd.vat > 0) parts.push('VAT ' + fmt(bd.vat));
@@ -901,7 +910,7 @@
     } else {
       breakdownText = `fee ${fmt(bd.base)} · VAT ${fmt(bd.vat)} · stamp duty ${fmt(bd.stamp)}`;
     }
-    if(bd.autosave > 0) breakdownText += ` · auto-save ${fmt(bd.autosave)}`;
+    if(bd.autosave > 0) breakdownText += ` · ${autoName('auto-save')} ${fmt(bd.autosave)}`;
     $('#machineBreakdown').textContent = breakdownText;
     renderMoniepointFeeTable();
   }
@@ -3365,7 +3374,7 @@
       ['Stamp duty', '-' + fmtPdf(sumStamp)],
       [usedNames(filtered, '/', 'Terminal') + ' fee', '-' + fmtPdf(sumBase)]
     ];
-    if(sumAutosave > 0) summaryRows.push(['Auto-save (Moniepoint)', '-' + fmtPdf(sumAutosave)]);
+    if(sumAutosave > 0) summaryRows.push([forStaff('Auto-save') + ' (Moniepoint)', '-' + fmtPdf(sumAutosave)]);
     summaryRows.push(['Customer fees collected', fmtPdf(sumCustomer)]);
 
     doc.setFontSize(11);
@@ -3452,7 +3461,7 @@
 
       let feeLine = t.manualFee ? `fee ${fmtPdf(t.baseFee)} (manual)` : `fee ${fmtPdf(t.baseFee)}`;
       feeLine += ` + VAT ${fmtPdf(t.vatAmt)} + stamp ${fmtPdf(t.stampAmt)}`;
-      if(t.autosaveAmt) feeLine += ` + autosave ${fmtPdf(t.autosaveAmt)}`;
+      if(t.autosaveAmt) feeLine += ` + ${autoName('autosave')} ${fmtPdf(t.autosaveAmt)}`;
       doc.setFontSize(8.5);
       const line3Lines = doc.splitTextToSize(feeLine, maxTextWidth);
 
@@ -4406,7 +4415,7 @@
     listEl.innerHTML = shown.length ? shown.slice(0, activityShown).map(e => {
       const [icon, text, warn] = ACTIVITY_LABELS[e.type] || ['•', e.type];
       return `<div class="activity-item${warn ? ' warn' : ''}"><span class="activity-icon">${icon}</span>
-        <div><strong>${escapeHtml(nameFor(e.uid))}</strong> ${text}${e.detail ? `<div class="activity-detail">${escapeHtml(e.detail)}</div>` : ''}</div>
+        <div><strong>${escapeHtml(nameFor(e.uid))}</strong> ${text}${e.detail ? `<div class="activity-detail">${escapeHtml(e.type === 'settings' ? forStaff(e.detail) : e.detail)}</div>` : ''}</div>
         <div class="activity-time">${whenText(e.atMs)} · ${agoText(e.atMs)}</div></div>`;
     }).join('') + (more ? `<button type="button" class="add-transfer" id="activityMore">Show more (${shown.length - activityShown} left)</button>`
       : capped ? '<div class="activity-empty">There is more. Choose a shorter period to see the rest.</div>' : '')
@@ -7837,6 +7846,53 @@
   }
   // Real life, asked by whoever is at the counter. General advice, kept simple; where someone may be in danger
   // or ill it says who to turn to. Nothing typed here is saved or sent to anyone.
+  // "Tell me about POS", "explain scams": the subject itself, not how today went. Only when nothing but the
+  // subject is named: "tell me about my OPay today" is still answered from the records.
+  const TOPIC_LEAD = /^(please|ok|okay|so|and|ledger|abeg|can you|could you|will you|i (want|would like|need) to (know|learn|understand)( more)?( about)?|help me (know|learn|understand)( about)?|tell me( more| all| everything| something| a little| small)?( about)?|teach me( more)?( about)?|talk( to me)? about|let us talk about|lets talk about|explain( more)?( about)?|describe|discuss|give me (information|info|details|tips|advice)( about| on)?|(information|info|tips|advice|more) (about|on)|what (is|are)|whats|what (do|should|must|can) (i|we|you|staff|a beginner) (need to |have to )?know( about| on)?|how (does|do|can|is|should)( (i|we|you))?|(the )?(types?|kinds?|forms?) of|(the )?(dangers?|risks?|basics?|problems?) (of|in|with)|everything about|learn about|know about|common|different|about|the|a|an|all|some) /;
+  const TOPIC_TAIL = / (to me|for me|work|works|working|happen|done|in nigeria|in general|in full|please|today o|exactly|what (do|should|must|can) (i|we) (need to |have to )?know( about it)?|and what (do|should|must|can) (i|we) (need to |have to )?know|and how (it|they) works?)$/;
+  function askTopic(words){
+    let t = words.join(' ') + ' ', led = false; const bare = t.trim();
+    for(let was = ''; was !== t; ){ was = t; t = t.replace(TOPIC_LEAD, ''); if(t !== was) led = true; const cut = (' ' + t.trim()).replace(TOPIC_TAIL, '').trim() + ' '; if(cut !== t && cut.trim()){ t = cut; led = true; } }
+    t = t.trim();
+    if(/^(use )?((the )?ledger|(this|the) app)$/.test(t) || (!t && / (about|is|use) (the )?ledger$/.test(' ' + bare))) t = 'ledger';
+    if(/ (dangers?|risks?|problems?) (of|in|with) /.test(` ${bare}`) && /^(the )?pos/.test(t)) t = 'scams';
+    if(!t) return /\b(need to|should|must) know$/.test(bare) ? TOPICS()[0] : null; // "what do I need to know?"
+    return TOPICS().find(x => x.is.test(t) && (led || (x.bare && words.length < 4))) || null;
+  }
+  // Each is a short lesson, or `ask`: a question that is already answered well.
+  const TOPICS = () =>{
+    const own = role === 'owner', boss = own ? '' : 'Not sure? Ask the owner before you touch the money.', team = PROVIDERS.map(p => [p, providerDisplay(p)]);
+    return [
+      { is: /^(pos|pos (business|work|job|agents?|agency|agent business|terminals?|machines?|trade)|agency banking|mobile money|this (business|work|job)|the (business|work|job)|point of sale)$/, bare: 1, text: 'A POS shop gives people their money without the bank queue, for a small charge.',
+        lines: ['POS means Point of Sale. The three main jobs are withdrawals (they pay the terminal, you give cash), transfers (they give cash, you send it) and bills.', 'What you earn is the charge, less what the terminal company takes. Ledger works that out for you.', 'You need two kinds of money: cash for withdrawals, and terminal balance for transfers and bills. When one runs low, swap some of the other.', 'Pay out only when the money is in the terminal\'s own balance. Never trust a screenshot, an SMS or a rush.', 'Log every transaction as it happens, and count at every report. That is how you catch a mistake the same day.', 'Be kind to customers. The one you treat well comes back, and brings others.'], next: ['Teach me the work', 'Common scams', 'Tell me about float', 'Tell me a story'] },
+      { is: /^(the work|my work|work|the job|my job|how to do the work)$/, ask: 'teach me pos business' },
+      { is: /^(pos )?(scams?|scammers?|frauds?|fraudsters?|tricks?|419|yahoo( boys)?|cheats?)( (tricks|types|methods))?$|^(dangers?|risks?)( (of|in) pos)?$|^pos (scams?|frauds?|dangers?|risks?|tricks?)$/, bare: 1, ask: 'common scams' },
+      { is: /^(start|open|begin|starting|opening|run|running|to start|to open) (a |my |my own |your own |the )?pos( (business|shop|stand|work))?$/, text: 'Start small, start safe, and write everything down from the first day.',
+        lines: ['Get a terminal from a licensed company. Compare what each one charges, and how fast it sends money.', 'Choose a busy, well-lit place where people already need cash: a market, a bus stop, a school.', 'Keep your capital apart from your own money. Begin with what you can afford to have tied up.', 'Set your charges and show them, so there is no argument.', 'Learn the common scams before your first customer.', 'Log every transaction, and count at each report.'], next: ['Common scams', 'Tell me about float', 'Tell me about POS'] },
+      { is: /^(pins?|bvn|nin|otp|otps|passwords?|codes?|pin codes?|bvn and nin|card details)$/, text: 'A PIN, password, OTP, BVN or card number is for its owner only.', lines: ['An OTP is a code that lets someone into an account once. Nobody honest will call to ask for it.', 'Your bank, the terminal company and Ledger will never ask for your PIN or password.', 'Let customers type their own PIN. Look away, and never write it down.', own ? 'If one was shared, change it now and call the bank or terminal company.' : 'If one was shared, tell the owner now so it can be changed.'], next: ['Common scams', 'Tell me about card cloning'] },
+      { is: /^(shortages?|a shortage|being short|short reports?|missing money)$/, text: 'A shortage means you counted less than Ledger expected.', lines: ['Most often: a transaction not logged, a wrong amount, cash given out and not put in Pending, or a miscount.', 'Count again first, calmly, one place at a time.', 'Compare each terminal\'s history with the Transaction Log since the last report.', 'Never add your own money quietly, or change a figure to make it fit. Say what happened.'], next: ['Were we short?', 'What should I check?', 'Work out my report'] },
+      { is: /^(terminals?|a terminal|pos terminals?|the terminals?|pos machines?)$/, text: 'A terminal is the machine that takes card payments and sends transfers. Each has a balance of its own.', lines: ['Its balance is your real proof of payment, not the paper and not the customer\'s phone.', 'Charge it before you open, and keep a second network or terminal if you can.', 'Lock it away when you step out. If it is lost, have it blocked at once.', own ? 'Turn terminals on or off, and set their charges, in Settings.' : 'If one stops working, tell the owner.'], next: ['Which terminal made the most?', 'Tell me about float', 'What are my charges?'].slice(own ? 0 : 1) },
+      { is: /^((bad |poor |no )?network|network (failure|issues?|problems?)|(bad|poor|no) (service|connection)|downtime|failed network)$/, text: 'When the network is bad, slow down. This is when people lose money.', lines: ['Tell customers before they start, so nobody is surprised.', 'Don\'t repeat a payment that says pending. Check the terminal\'s history first.', 'Never pay out because "it will soon enter".', 'You can keep logging in Ledger with no internet. It sends by itself later.'], next: ['What if a transfer is pending?', 'How do I calm an angry customer?'] },
+      { is: /^(the )?stamp duty$/, ask: 'what is stamp duty' },
+      { is: /^(trust|honesty|being honest|integrity)$/, text: 'Trust is the real capital of a POS shop. People hand you money because of it.', lines: ['Say the charge before, not after.', 'Give the right change, even when nobody would notice.', 'Own up to a mistake early. It costs less than hiding it.'], next: ['Tell me a story', 'Tell me about customers'] },
+      { is: /^(safety|security|staying safe|how to stay safe|stay safe|protection|(protect|secure|guard|keep) (my |the |our )?(shop|business|store|money|cash)( safe)?)$/, text: 'Three things need protecting: you, the money and your codes.', lines: ['You first. If someone threatens you, give them the money. It can be replaced.', 'Keep little cash in sight, move the rest away often, and never count a large amount in front of people.', 'Your PIN, password and codes are for nobody, even someone who says they are from the bank.', 'Pay out only on what the terminal\'s own balance shows.', 'Lock the cash and terminals away, even for a few minutes.'], next: ['Common scams', 'Tell me about robbery', 'How do I know a fake alert?'] },
+      { is: /^(robbery|robbers?|armed robbers?|thieves|theft|stealing|attacks?)$/, bare: 1, text: 'Your life comes first. No amount is worth it.', lines: ['During: stay calm, keep your hands where they can see them, and give what they ask for. Don\'t argue or chase.', 'After: lock up, call 112 and ' + (own ? 'the terminal company, to block the terminals.' : 'the owner, who will have the terminals blocked.'), 'Write down what you remember, and count what is left with someone.', 'Before it happens: keep little cash out, don\'t go to the bank at the same time each day, and don\'t close alone late.'], next: ['Tell me about safety', 'How do I calm down?'] },
+      { is: /^(withdrawals?|cash ?out|cash withdrawals?|withdrawing( money)?)$/, text: 'In a withdrawal the customer pays your terminal, and you give them cash.', lines: ['Tell them the charge first, and check that you have the cash.', 'Enter the amount, let them put in their own PIN, and wait for "successful".', 'Check that the money is in the terminal\'s own balance, then count the cash out twice.', 'Log it with the charge. Your cash goes down and the terminal goes up.'], next: ['Tell me about transfers', 'A withdrawal failed but the customer was debited', 'What are my charges?'] },
+      { is: /^(transfers?|deposits?|sending money|money transfers?|cash deposits?)$/, text: 'In a transfer the customer gives you cash, and you send it from your terminal.', lines: ['Collect the cash and the charge first, and check each note.', 'Read the account number and name back to them before you send.', 'Wait for "successful". If it says pending, don\'t send it again.', 'Log it with the charge. Your cash goes up and the terminal goes down.'], next: ['Tell me about withdrawals', 'What if a transfer is pending?', 'How do I spot fake money?'] },
+      { is: /^(bills?|bill payments?|paying bills?|airtime|data|airtime and data|dstv|electricity|electricity bills?|nepa bills?|cable( tv)?)$/, text: 'For a bill, the customer gives you cash and you pay it from the terminal.', lines: ['Read the meter, decoder or phone number back to them before you pay. A wrong one is hard to reverse.', 'Collect the money and your charge first.', 'Give them the token or receipt, and keep a copy until they confirm it works.', 'In Ledger, log it under Bills and pick the kind of bill.'], next: ['Tell me about transfers', 'What are my charges?'] },
+      { is: /^(chargebacks?|disputes?|reversals?|reversed (transactions?|payments?))$/, bare: 1, text: 'A chargeback is when a customer\'s bank takes a payment back, because the customer says they didn\'t get the money.', lines: ['It can come days after you paid out the cash, so your record is your proof.', 'Keep the receipt, and log the time, amount and terminal for each withdrawal.', own ? 'Answer the terminal company quickly, with the receipt. Late answers are often lost.' : 'If the terminal shows one, tell the owner the same day.', 'For large amounts, ask for a name and phone number before you pay out.'], next: ['Common scams', 'Tell me about withdrawals'] },
+      { is: /^(float|liquidity|cash|cash flow|cash and float|running cash|working (cash|money))$/, text: 'Float is the money you work with: cash in the drawer, and the balance in each terminal.', lines: ['Withdrawals use up cash and fill the terminal. Transfers and bills do the opposite.', 'Look at both before a busy hour. If one is low, swap: withdraw to get cash, or deposit cash to fill the terminal.', 'Keep a floor you never go below, and tell customers early when you are near it.', own ? 'Keep your capital apart from your profit, so you always know what is yours to spend.' : 'Tell the owner before it runs out, not after.', boss].filter(Boolean), next: ['What to do when cash is low', ...(own ? ['How much do I have?'] : []), 'Teach me the work'] },
+      { is: /^(daily reports?|a daily report|saving reports?|counting|counting cash|daily counts?)$/, text: 'A Daily Report compares what you counted with what Ledger expected.', lines: ['There are four in a day: Morning, Afternoon, Evening and Night.', 'Enter the balance of each terminal and the cash in each place. Put 0 where there is none.', 'Ledger adds the profit logged since the last report. If the count is lower, something was not logged, or money is missing.', 'Not ready to save? Work it out here first. Nothing is saved until you do it yourself.'], next: ['Work out my report', 'Why are we short?', 'What should I check?'] },
+      { is: /^(card cloning|cloned cards?|card skimming|skimming|card fraud|stolen cards?)$/, bare: 1, text: 'Card fraud is when someone uses a card that isn\'t theirs, or a copy of one.', lines: ['Warning signs: several cards, many wrong PINs, a rush, or a very large amount from someone new.', 'Let the customer hold their own card and type their own PIN. Never write a PIN down.', 'Check the terminal for anything loose or added to the card slot.', 'If it feels wrong, say politely that the network is down, and don\'t pay out.', own ? 'Report it to the terminal company the same day.' : 'Tell the owner the same day.'], next: ['Common scams', 'Tell me about chargebacks'] },
+      { is: /^(loans?|lending|borrowing|credit|giving credit|loan apps?)$/, text: 'Borrow only for something that will earn more than the loan costs.', lines: ['Add up everything you will pay back, not just the amount each week.', 'Never take a loan to pay another one, and be careful of loan apps that ask for your contacts.', 'Giving customers credit is a loan too: agree a date, and write it in Pending.', own ? 'Never use working capital for it. The shop can\'t open without that money.' : 'Never lend from the shop\'s cash without the owner.'], next: ['Who is overdue?', 'How do I save from my salary?', 'Life advice'] },
+      { is: /^(cbn|central bank|the central bank|cbn rules?|pos rules?|(pos )?(rules|laws?|regulations?|limits?)|cbn (limits?|laws?|regulations?)|pos (registration|licen[cs]es?))$/, bare: 1, text: 'The Central Bank (CBN) makes the rules for POS agents: who can be one, and how much can be withdrawn in a day.', lines: ['The rules and limits change, so I won\'t give you a figure that may be old. Your terminal company\'s app has the current ones.', own ? 'Keep your registration with the terminal company and your ID up to date.' : 'If a customer asks about a limit, check the terminal or ask the owner.', 'Don\'t split one large withdrawal to get round a limit. It can get a terminal blocked.'], next: ['Common scams', 'Tell me about POS'] },
+      { is: /^(customers|customer (service|care|relations?|relationships?)|serving customers|treating customers|good service|handling customers)$/, ask: 'how do i get more customers' },
+      { is: /^(ledger|this app|the app|this ledger|ledger app|you)$/, ask: 'introduce yourself' },
+      { is: /^(settings|the settings|control center)$/, text: own ? 'Settings is where you make Ledger fit your shop.' : 'Most settings belong to the owner.', lines: own ? ['Terminals in use, what you charge, and what each company takes.', 'Your staff, your capital, take out profit, and deductions.', 'Backups, emails and phone alerts.', 'Open the menu at the top, then Settings.'] : ['You can change the text size and day or dark mode at the top.', 'For your password or a wrong charge, ask the owner.'], next: own ? ['How do I add staff?', 'What are my charges?'] : ['What can I do better?', 'Tell me a story'] },
+      { is: /^(my|the|our|this) (shop|business|store)$|^(shop|business)$/, ask: own ? 'how is business' : 'how am i doing' },
+      ...team.map(([p, name]) => ({ is: new RegExp(`^${p.toLowerCase()}$|^${askWords(name).join(' ')}$`), ask: `how much did ${own ? 'we' : 'i'} make on ${p.toLowerCase()} this month` })),
+    ];
+  };
   const LIFE_NEXT = ['Life advice', 'How do I save from my salary?', 'Tell me a story'];
   const LIFE = [
     [/ (kill|harm|hurt|hang|poison) (my|him|her|them)sel(f|ves) | (end|take) (my|his|her) (own )?life | (want|wants|wanna|going) to die | (suicide|suicidal) | (no reason to|dont want to|tired of) (live|life|living)(?! in) | better off dead /, 'I am really glad you said it. Please don\'t stay alone with this.', ['Call someone you trust now, and tell them the truth: "I need you to stay with me."', 'If you may act on it, or someone else may, call 112 or go to the nearest hospital now.', 'Move away from anything you could use to hurt yourself.', 'This feeling can pass, and people do get better with help. You matter more than the shop or any mistake.', "I'm only a helper inside an app, so please talk to a person today."], ['How do I calm down?']],
@@ -7873,14 +7929,14 @@
   // ---------- Stories for the team ----------
   // Short made-up stories from POS shops, each with a happy ending, a question to answer, why it matters, and one
   // thing to do today. Most are about treating customers well. The right answer is written first; they're shown mixed.
-  // What the boss writes down in "Who pays the salary?": one withdrawal at this shop's own service fee and terminal
-  // charges, then a month of them. Only the rent is an example.
+  // What the boss writes down in "Who pays the salary?": one withdrawal for each amount in the service fee
+  // table in Settings, less the terminal charges, then a month of such customers. Only the rent is an example.
   function salarySum(){
-    const p = settings.providers[0] || 'Moniepoint', look = a =>{ const fee = (settings.customerFees || {})[a] || 0, b = computeBreakdown(p, 'Withdrawal', a); return { a, fee, b, left: money2(fee - b.total) }; };
-    const x = [5000, 10000, 2000, 1000, 15000, 20000].map(look).find(l => l.left > 0);
-    if(!x) return [];
-    const month = money2(x.left * 40 * 26), step = month >= 9000 ? 1000 : 100, rent = Math.floor(month / 3 / step) * step, fewer = money2(x.left * 30 * 26);
-    return [['A customer withdraws', fmt(x.a)], ['Our service fee', fmt(x.fee)], [`${providerDisplay(p)} takes`, '−' + fmt(x.b.base)], ...(x.b.stamp ? [['Stamp duty', '−' + fmt(x.b.stamp)]] : []), ...(x.b.autosave ? [['Auto save', '−' + fmt(x.b.autosave)]] : []), ['Left from one customer', fmt(x.left), 1],
+    const p = settings.providers[0] || 'Moniepoint', fees = settings.customerFees || {}, x = feeTiers.filter(a => fees[a] > 0).map(a => ({ a, fee: fees[a], b: computeBreakdown(p, 'Withdrawal', a) }));
+    const sum = f => money2(x.reduce((n, l) => n + f(l), 0)), left = sum(l => l.fee - l.b.total), base = sum(l => l.b.base), stamp = sum(l => l.b.stamp || 0), auto = sum(l => l.b.autosave || 0);
+    if(!x.length || left <= 0) return [];
+    const month = money2(left / x.length * 40 * 26), step = month >= 9000 ? 1000 : 100, rent = Math.floor(month / 3 / step) * step, fewer = money2(left / x.length * 30 * 26);
+    return [...x.map(l => [`${fmt(l.a)} withdrawal`, fmt(l.fee)]), ['Service fees', fmt(sum(l => l.fee)), 1], [`${providerDisplay(p)} takes`, '−' + fmt(base)], ...(stamp ? [['Stamp duty', '−' + fmt(stamp)]] : []), ...(auto ? [[forStaff('Auto save'), '−' + fmt(auto)]] : []), [x.length > 1 ? `Left from ${x.length} customers` : 'Left from one customer', fmt(left), 1],
       ['40 customers a day, 26 days', fmt(month)], ['Say rent, light and data', '−' + fmt(rent)], ['Left for salaries and growth', fmt(money2(month - rent)), 1], ['If 10 of the 40 stop coming', fmt(money2(fewer - rent)), 1]];
   }
   const TALES = [
@@ -7904,7 +7960,7 @@
     { on: 'calm no credit pending customer firm', title: 'A kind no', say: ['"Give me ₦20,000. I will transfer tomorrow. Don\'t you trust me?" It was a neighbour. Everybody was watching Esther.', 'She felt her face go hot. Then she said softly, "I do respect you, sir. The money is not mine, and only my boss can agree to that. Shall we call now?"', 'He called. The boss agreed to ₦5,000, and it was written down with the date. He paid it back on time and told Esther, "You said no to me with respect. I would want you in my own shop."'], ask: 'How did Esther say no?', pick: ['Kindly, with a reason and a way forward', 'By walking away', 'By giving him the money secretly'], why: 'No is not rude when it comes with respect. It protects you, your boss and the customer.', today: 'Practise it once: "Only my boss can agree to that. Shall we call?"' },
     { on: 'team handover report teamwork', title: 'The two-minute handover', say: ['Bola and Samuel used to argue every day. "It was short before I came!" "No, it was short after!"', 'One day Bola said, "Let us count it together, before I go." It took two minutes. They both agreed on the figure and saved it in the report.', 'The arguments stopped that week. They began to share lunch. A year later they opened a small shop together, and they still count the cash together at every change.'], ask: 'What ended the arguments?', pick: ['Counting together and saving the report', 'Blaming the other person first', 'Not counting at all'], why: 'A clear record protects friends. Nobody has to defend themselves when both have seen the figure.', today: 'Count with the next person before you hand over.' },
     { on: 'calm bad day smile attitude mood', title: 'The bad morning', say: ['Peace had missed the bus, it was raining, and her phone screen had cracked. When she reached the shop, she wanted to frown at everyone.', 'The first customer was a little girl sent to buy airtime. "Aunty, are you okay?" Peace laughed, for the first time that day. "I am now."', 'She decided to start her day again from that moment. The girl\'s mother came later to meet "the aunty who laughed". She was hiring for her own business, and Peace\'s younger brother got the job.'], ask: 'What did Peace decide?', pick: ['One bad moment does not have to spoil the day', 'To close the shop and go home', 'To let customers feel her anger'], why: "Customers didn't cause your bad morning, and a smile often helps you before it helps them.", today: 'If today started badly, start it again now. Greet the next customer warmly.' },
-    { on: 'customer salary paid pay wages important', title: 'Who pays the salary?', say: ['"Oga pays me," said Yusuf, when customers were waiting and he was busy on his phone. His boss smiled, and took out a pen and paper.', '"Let us count it together, with our own charges. Say 40 customers like this one come each day, for 26 days."', salarySum, '"The rent stays the same, even when customers don\'t come," said his boss. Yusuf looked up at the people waiting, and put his phone away. "Good morning, ma. Sorry to keep you." In three months the shop was so busy that his pay went up.'], ask: 'Who really pays the salary?', pick: ['The customers who keep coming back', 'The terminal company', 'The boss, whether customers come or not'], why: 'The boss hands you the salary, but every customer puts a little of it in the drawer.', today: 'Thank each customer as if they had just paid you. In a way, they have.' },
+    { on: 'customer salary paid pay wages important', title: 'Who pays the salary?', say: ['"Oga pays me," said Yusuf, when customers were waiting and he was busy on his phone. His boss smiled, and took out a pen and paper.', '"Let us count it together, with the service fees we have set. Say 40 customers come each day, a mix of small and big amounts, for 26 days."', salarySum, '"The rent stays the same, even when customers don\'t come," said his boss. Yusuf looked up at the people waiting, and put his phone away. "Good morning, ma. Sorry to keep you." In three months the shop was so busy that his pay went up.'], ask: 'Who really pays the salary?', pick: ['The customers who keep coming back', 'The terminal company', 'The boss, whether customers come or not'], why: 'The boss hands you the salary, but every customer puts a little of it in the drawer.', today: 'Thank each customer as if they had just paid you. In a way, they have.' },
     { on: 'customer phone attention listen', title: 'Two minutes on the phone', say: ['Kemi was laughing at a video when a man asked for ₦50,000. "One minute," she said, without looking up. When she did, he had gone.', 'Her colleague Bayo saw it happen. The next day he put a small box under the counter. "Phones sleep here when a customer comes in."', 'They both did it. The man passed again on Friday, and Kemi stood up to greet him. "I am sorry about last time, sir." He stayed, and he has come every Friday since.'], ask: 'Why did the man leave the first time?', pick: ['Nobody gave him attention', 'The charge was too high', 'The network was bad'], why: 'A customer who feels ignored rarely complains. They just go to the next shop.', today: 'Look up, greet and put the phone down when someone walks in.' },
     { on: 'customer lost return regular', title: 'The customer who stopped coming', say: ['Mr Ade came every morning for a year. Then he stopped. "Maybe he travelled," everyone said.', 'Zainab saw him across the road and greeted him. "We have missed you, sir. Did we do something wrong?" He was quiet for a while. "Someone threw my money on the counter. I am not a beggar."', 'She apologised, and told the team. From that day they placed the money in each customer\'s hand and said thank you. Mr Ade came back the next morning. So did two neighbours he had warned to stay away.'], ask: 'How did Zainab win him back?', pick: ['She asked, listened and put it right', 'She gave him free transactions', 'She told him it was not her'], why: 'Losing one customer often means losing their friends as well. Asking kindly can bring them all back.', today: 'Hand over money with respect: in the hand, counted, with a thank you.' },
     { on: 'customer market woman trust community', title: 'The woman who sold pepper', say: ['Mama Sikira could not read well. She always asked, "My daughter, how much is there?" Other shops told her to hurry.', 'Hauwa read her every figure slowly, and showed her how to know the notes on the screen. "It is your money, Mama. You should understand it."', 'The market women chose Mama Sikira as their leader. At her first meeting, 60 women asked her where to send their savings from. She pointed at one shop only. Hauwa\'s.'], ask: 'What did Hauwa give that others did not?', pick: ['Time, and a clear explanation', 'A lower charge', 'A free gift'], why: 'People trust the person who helps them understand, not the one who makes them feel small.', today: 'Explain one charge or receipt slowly to someone who looks unsure.' },
@@ -8133,6 +8189,8 @@
     if(sum) return Object.assign(r, { about: 'math', sum: Object.assign(sum, { q }), how: null, customers: [], staff: [] });
     const steps = askSteps(q, words);
     if(steps) return Object.assign(r, { about: 'steps', steps, when: askWhen((steps.second && !(steps.second === 'today' || steps.second === 'yesterday') ? steps.second : steps.first).split(' ')), how: null, customers: [], staff: [] });
+    const topic = !again && askTopic(words);
+    if(topic) return topic.ask ? askRead(topic.ask, was, true) : Object.assign(r, { about: 'topic', topic, how: null, customers: [], staff: [] });
     // "Evening" after a question about a report is that report, not a hello.
     const chat = last.about && words.length === 1 && ['morning', 'afternoon', 'evening'].includes(words[0]) ? null : askChat(words);
     if(chat) return Object.assign(r, { about: 'chat', chat: CHAT.indexOf(chat), how: null, customers: [], staff: [] });
@@ -8196,7 +8254,7 @@
       ['report', has('report reports morning afternoon evening') || any(/ (night|count|counted) /)],
       ['count', any(/ (how many (did|today|yesterday|this|last|have|times|people|on|were|was|by)|transactions?|customers|logged|log|volume|withdrawals?|transfers?|bills?|worked) | (what|how much|how many) .*did | did .*(do|log|work|serve|come|sell) /) || has('transaction transactions')],
       ['profit', any(/ (profit|profits|make|made|making|earn|earned|earning|gain|gained|income|money|sales) /) || has('profit')],
-      ['story', any(/ (what happened|what changed|whats? happen|happened|happening|summary|summarise|summarize|update|going on|hows? (business|today|the shop|it)|tell me about) /)],
+      ['story', any(/ (what happened|what changed|whats? happen|happened|happening|summary|summarise|summarize|update|going on|hows? (business|today|the shop|it)) /) || (!!r.when && any(/ tell me about /))],
       ['help', any(/ (help|hello|hi|hey|what can (you|i)|how do (you|i)|who are you|good (morning|afternoon|evening)) /)],
     ];
     if(does[1][1]) r.about = 'future';
@@ -8923,6 +8981,7 @@
     if(r.about === 'tale') return tellTale(r);
     if(r.about === 'chat') return tellChat(r);
     if(r.about === 'remark') return tellRemark(r);
+    if(r.about === 'topic') return { text: r.topic.text, lines: r.topic.lines, next: r.topic.next };
     if(r.about === 'math'){ padKeep(r.sum); return { text: r.sum.text, lines: r.sum.lines, next: pad().sums.length > 1 ? ['Show my calculations'] : [] }; }
     if(r.about === 'steps') return tellSteps(r.steps);
     if(r.about === 'know') return { ...r.known };
@@ -8995,7 +9054,7 @@
       // What one withdrawal or transfer leaves, from the shop's own charges.
       case 'earn': {
         const type = r.type, what = type.toLowerCase(), used = r.terminal ? [r.terminal] : settings.providers.slice(), left = (p, a, fee) => money2(fee - computeBreakdown(p, type, a).total), word = x => x < 0 ? `a loss of ${fmt(-x)}` : fmt(x);
-        const parts = (p, a) =>{ const b = computeBreakdown(p, type, a); return [`${providerDisplay(p)} takes ${fmt(b.base)}`, b.vat ? `VAT ${fmt(b.vat)}` : '', b.stamp ? `stamp duty ${fmt(b.stamp)}` : '', b.autosave ? `auto save ${fmt(b.autosave)}` : ''].filter(Boolean).join(', '); };
+        const parts = (p, a) =>{ const b = computeBreakdown(p, type, a); return [`${providerDisplay(p)} takes ${fmt(b.base)}`, b.vat ? `VAT ${fmt(b.vat)}` : '', b.stamp ? `stamp duty ${fmt(b.stamp)}` : '', b.autosave ? `${autoName('auto save')} ${fmt(b.autosave)}` : ''].filter(Boolean).join(', '); };
         if(!r.amount) return say(`What you make on a ${what} with ${providerDisplay(used[0])}, for instance:`, feeTiers.map(a => `${fmt(a)}: charge ${fmt(feeFor(a)[0])}, left with ${word(left(used[0], a, feeFor(a)[0]))}`), [`How much will I make from a ₦5,000 ${what}?`, 'What are my charges?']);
         const a = r.amount, fees = feeFor(a), p = used[0], got = fees.map(f => left(p, a, f)), one = got[0], span2 = `between ${word(Math.min(...got))} and ${word(Math.max(...got))}`;
         const lines = [`You charge ${fees.length > 1 ? `between ${fmt(Math.min(...fees))} and ${fmt(Math.max(...fees))}: your table has no charge for exactly ${fmt(a)}` : fmt(fees[0])}. ${parts(p, a)}.`];
@@ -9572,9 +9631,9 @@
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
       if(!still() || !role) return null;
       r.quiet = !txReady || !countsReady || !pendingReady;
-      if(!['tale', 'life', 'chat', 'remark', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
+      if(!['tale', 'life', 'chat', 'remark', 'topic', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'remark', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'remark', 'topic', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
       // Not the shop's business, or not understood: a general question can be looked up.
       const look = a.unknown && r.about !== 'look' && askLookFor(q, r.words);
       if(look) a = await askLook(look);
