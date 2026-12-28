@@ -1270,12 +1270,13 @@
   let filterFrom = null;
   function backToFiltered(){
     const seen = c => Math.min(c.getBoundingClientRect().bottom, innerHeight) - Math.max(c.getBoundingClientRect().top, 0);
-    const open = ['#logContent', '#summaryContent'].map(s => $(s)).filter(c => c.style.display === 'block');
+    const open = perfOpen() ? [$('#summaryContent')] : [$('#logContent')].filter(c => c.style.display === 'block');
     const list = open.includes(filterFrom) ? filterFrom : open.filter(c => seen(c) > 0).sort((a, b)=> seen(b) - seen(a))[0];
     if(!sideOpen() || !list) return;
     const show = ()=>{
       const card = list.closest('.card'), bar = $('.top-bar').getBoundingClientRect().height + 8, top = card.getBoundingClientRect().top;
       list.scrollTop = 0;
+      if(perfOpen()) return; // a page of its own: nothing to move to
       if(top < bar || top > innerHeight / 3) window.scrollTo(0, top + window.scrollY - bar);
     };
     // "Applied ✓" is seen first. Closing steps back in the history, which can move the page, so it's placed after that too.
@@ -1501,9 +1502,11 @@
   // one of its pages, the menu, Activity, Tips or the calculator) and the ones before it, so Back
   // still works; which cards were open on the main screen, and the one being looked at, are noted on leaving.
   let returning = false, refreshedFrom = null;
-  const addStep = step =>{ if(!returning) try{ history.pushState(step, ''); }catch(e){} };
-  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending', 'summary'];
-  const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
+  const perfOpen = () => $('#perfCard').classList.contains('tips-full'); // what opens over it keeps it in its step, so Back finds it still there
+  let stepOver = false; // going from one page straight to another takes the place of its step
+  const addStep = step =>{ if(!returning) try{ history[stepOver ? 'replaceState' : 'pushState']({ ...step, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} };
+  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending'];
+  const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent', '#summaryContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
   window.addEventListener('pagehide', ()=>{
     if(!role || !currentUser || switching) return;
@@ -1514,7 +1517,7 @@
   });
   // The card at the top of the screen, and how far its own top is from there.
   function cardInView(){
-    const cards = [...document.querySelectorAll('.dashboard-row .card[id]')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
+    const cards = [...document.querySelectorAll('.dashboard-row .card[id]:not(.tips-full, .calc-full)')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
     const at = cards.find(c => c.box.height && c.box.top <= 120 && c.box.bottom > 120);
     return at ? { id: at.id, top: Math.round(at.box.top) } : null;
   }
@@ -1552,9 +1555,15 @@
     returning = true;
     try{
       if(mine) PLACE_CARDS.forEach(id =>{ if((at.open || []).includes(id) && $(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
+      if(step.ledgerPerf){
+        performancePage.open();
+        const y = mine && at.panels ? at.panels[3] : 0, el = $('#summaryContent');
+        if(y) returnTo(y, v => el.scrollHeight - el.clientHeight >= v, v =>{ el.scrollTop = v; });
+      }
       if(step.ledgerCalc) openCalculator(false);
       else if(step.ledgerSheet && SHEETS[step.ledgerSheet]) openSheet(step.ledgerSheet);
       else if(step.ledgerSide || step.ledgerSettings || step.ledgerTips || step.ledgerActivity){
+        navDirect = !!step.direct; // opened from its icon, it closes to the main screen
         openSide(true);
         if(step.ledgerTips) $('#safetyToggle').click();
         else if(step.ledgerActivity && owner) $('#activityToggle').click();
@@ -1576,7 +1585,6 @@
     $('#settingsContent').style.display = 'block';
     checkImportUploaded(); checkLegacyLedger();
     showSettingsList(); renderCapital();
-    $('#settingsToggle').classList.add('open');
     $('#settingsContent').scrollTop = 0;
     openSettingsFull(); // full screen on phones and computers alike
     renderMoves();
@@ -1585,7 +1593,7 @@
     const card = $('#settingsCard');
     if(card.classList.contains('settings-full')) return;
     card.classList.add('settings-full');
-    if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
+    if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
     addStep({ ledgerSettings: true });
   }
   function closeSettingsFull(fromHistory){
@@ -1619,7 +1627,7 @@
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
     $('#settingsPageBack').hidden = false;
     $('#settingsContent').scrollTop = 0;
-    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat }, ''); }catch(e){} }
+    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} }
     $('#settingsPageBack').focus({ preventScroll: true });
   }
   function closeSettingsPage(fromHistory){
@@ -1630,12 +1638,11 @@
     row.focus({ preventScroll: true });
     if(fromHistory !== true && history.state && history.state.page){ try{ history.back(); }catch(e){} }
   }
-  // What's on the right of the menu's own rows.
+  // A green dot on Activity while any staff are online.
   function renderMenuValues(){
     const online = staffUids().filter(isLive).length;
-    $('#menuValActivity').textContent = online ? `${online} staff online` : 'No staff online';
-    $('#menuValActivity').classList.toggle('live', online > 0);
-    $('#menuValSettings').textContent = bizName;
+    const b = $('#activityToggle'), text = online ? `Activity: ${online} staff online` : 'Activity';
+    b.classList.toggle('live', online > 0); b.title = text; b.setAttribute('aria-label', text);
   }
   // What's set now, on the right of each row. (Capital and Deductions write their own.)
   function renderSettingsValues(){
@@ -1653,7 +1660,6 @@
   $('#settingsCapital').addEventListener('click', ()=> openSettingsPage('setCatCapital'));
   function hideSettingsPanels(fromHistory){
     $('#settingsContent').style.display = 'none';
-    $('#settingsToggle').classList.remove('open');
     $('#settingsCard').classList.remove('settings-open-inline');
     if($('#settingsCard').classList.contains('settings-full')) closeSettingsFull(fromHistory);
   }
@@ -1707,7 +1713,7 @@
     box.style.cssText = termStyle(p);
   });
   document.addEventListener('keydown', (e)=>{
-    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
+    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full') && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
 
   // Ledger puts the page where it belongs itself (see returnAfterRefresh), rather than the browser
@@ -1726,7 +1732,7 @@
     sideHomes[id] = document.createComment(id + ' goes here');
     el.parentNode.insertBefore(sideHomes[id], el);
   });
-  $('#sideDrawer .side-logo').innerHTML = $('#sideMenuBtn .brand-mark').innerHTML;
+  $('#homeBtn .brand-mark').innerHTML = $('#sideMenuBtn .brand-mark').innerHTML;
   const sideMenuOn = () => document.body.classList.contains('has-side-menu');
   const sideOpen = () => sideDrawer.classList.contains('open');
   // Everyone signed in gets the menu: Tips for the whole team, Settings for the owner only.
@@ -1738,40 +1744,89 @@
       if(inMenu) $('#sideCards').appendChild(el);
       else if(el.parentNode !== sideHomes[id].parentNode) sideHomes[id].parentNode.insertBefore(el, sideHomes[id].nextSibling);
     });
-    const title = owner ? 'Control Center' : 'Filter & Tips';
-    $('#sideDrawer .side-title').textContent = title;
-    $('#sideDrawer').setAttribute('aria-label', title);
-    $('#sideMenuBtn').title = title;
-    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
+    drawTopNav();
     if(!on){
       hideSheet();
       // Signed out from inside one of its screens: none is left open over the sign-in page.
       closeSide(true);
       if($('#settingsCard').classList.contains('settings-full')){ closeSettingsPage(true); hideSettingsPanels(true); }
-      [['safety', '#safetyCard'], ['activity', '#activityCard']].forEach(([k, card])=>{
+      [['safety', '#safetyCard'], ['activity', '#activityCard'], ['summary', '#perfCard']].forEach(([k, card])=>{
         if(!$(card).classList.contains('tips-full')) return;
-        $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none'; $(`#${k}Caret`).classList.remove('open');
+        $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none';
       });
     }
   }
-  // Aa, day/dark and Sign out go along to whatever is on screen: Control Center, Settings,
-  // Activity or Tips (not the calculator). It's the one set of buttons, moved, never copies.
+  // The page icons, Aa, day/dark and Sign out go along to whatever is on screen: Filter, Settings,
+  // Activity, Tips or Performance Overview (not the calculator). It's the one set of buttons, moved, never copies.
   const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
+  const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : perfOpen() ? 'performance' : '';
+  // Filter, Activity, Settings and Tips, without the one that is open. Staff have Filter and Tips.
+  function drawTopNav(){
+    const at = openPageName();
+    $('#topNav').hidden = !role;
+    $('#homeBtn').hidden = !at;
+    $('#summaryToggle').hidden = perfOpen(); // the bottom row leaves out the open page too
+    $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = b.dataset.page === at || (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
+  }
+  // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on a computer, where there is room.
+  const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
+  function placeBottomRow(){ if(desktopQuery.matches) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow); }
+  placeBottomRow(); desktopQuery.addEventListener('change', placeBottomRow);
   function placeTopTools(){
-    const full = $('#settingsCard.settings-full .settings-topbar, .tips-full .tips-topbar');
-    const host = full || (sideOpen() ? $('#sideDrawer .side-head') : topToolsHome);
+    // Opened from its icon on the main screen, a page closes back to the main screen.
+    if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
+    drawTopNav();
+    const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
     if(topTools.parentNode === host) return;
     if(host === topToolsHome) host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close'));
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
-  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
+  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   // The phone's back button closes it: a history step is added when it's opened by a tap or
   // click (browsers ignore steps added without one, e.g. on pointing).
   function pushSideHistory(){
     if(history.state && history.state.ledgerSide) return;
     addStep({ ledgerSide: true });
   }
+  // Opens a page from its icon. From the main screen it opens on its own; from another page it takes that one's place.
+  let navDirect = false;
+  function goToPage(name){
+    const at = openPageName(), pages = { settings: { open: ()=>{ if(settingsUnlocked) showSettingsContent(); }, close: hideSettingsPanels }, activity: activityPage, tips: tipsPage, performance: performancePage };
+    if(at === name) return;
+    if(name === 'performance') return goHome(performancePage.open);
+    // A page inside Settings is one step further in, so that step is taken back first.
+    if(at === 'settings' && history.state && history.state.page){ window.addEventListener('popstate', ()=> setTimeout(()=> goToPage(name)), { once: true }); closeSettingsPage(); return; }
+    if(name === 'filter'){
+      if(!at || at === 'performance') return openSide(); // over Performance Overview, to see there what it changes
+      if(!navDirect) return pages[at].close(); // the Filter is under it
+      navDirect = false; pages[at].close(true);
+      try{ history.replaceState({ ledgerSide: true }, ''); }catch(e){}
+      return;
+    }
+    if(!at || at === 'performance'){
+      const root = document.documentElement;
+      root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
+      navDirect = true; openSide(true);
+    }
+    stepOver = !!at && at !== 'filter';
+    try{ if(stepOver) pages[at].close(true); pages[name].open(); } finally{ stepOver = false; }
+  }
+  // The logo on any page: straight back to the main screen, however far in.
+  function goHome(then){
+    const at = openPageName();
+    if(!at) return then && then();
+    // One page at a time, each once the step back from the one over it is done.
+    const st = history.state || {}, stepped = st.ledgerSettings || st.ledgerTips || st.ledgerActivity || st.ledgerSide || st.ledgerPerf;
+    if(stepped) window.addEventListener('popstate', ()=> setTimeout(goHome, 0, then), { once: true });
+    ({ filter: closeSide, settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close, performance: performancePage.close })[at]();
+    if(!stepped) goHome(then);
+  }
+  $('#homeBtn').addEventListener('click', ()=>{
+    if(openPageName() === 'filter' && Date.now() - sideOpenedAt < 600) return pushSideHistory(); // (just opened by pointing: the click keeps it open)
+    goHome();
+  });
+  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
@@ -1784,6 +1839,7 @@
   }
   function closeSide(fromHistory){
     if(!sideOpen()) return;
+    navDirect = false;
     sideClosedAt = Date.now();
     // A back swipe has already slid the page away, so the menu goes at once.
     const root = document.documentElement;
@@ -1846,15 +1902,6 @@
     });
   })();
 
-  $('#summaryToggle').addEventListener('click', ()=>{
-    const content = $('#summaryContent');
-    const caret = $('#summaryCaret');
-    const isOpen = content.style.display === 'block';
-    content.style.display = isOpen ? 'none' : 'block';
-    caret.classList.toggle('open', !isOpen);
-    if(!isOpen) renderMonth();
-  });
-
   $('#logToggle').addEventListener('click', ()=>{
     const content = $('#logContent');
     const caret = $('#logCaret');
@@ -1866,34 +1913,35 @@
 
   // Educational & Safety Tips, and Activity, open full screen (like Settings) with a Back
   // button; the phone's back button and Esc close them too.
-  function fullScreenCard(cardId, contentId, caretId, toggleId, backId, stateKey, onOpen){
+  function fullScreenCard(cardId, contentId, backId, stateKey, onOpen, onTop = () => true){
     const card = $('#' + cardId), content = $('#' + contentId);
     const isOpen = () => card.classList.contains('tips-full');
     function open(){
       if(isOpen()) return;
       content.style.display = 'block';
-      $('#' + caretId).classList.add('open');
       card.classList.add('tips-full');
       content.scrollTop = 0;
       if(onOpen) onOpen();
-      if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
+      if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
       addStep({ [stateKey]: true });
     }
     function close(fromHistory){
       if(!isOpen()) return;
       card.classList.remove('tips-full');
       content.style.display = 'none';
-      $('#' + caretId).classList.remove('open');
       if(fromHistory !== true && history.state && history.state[stateKey]){ try{ history.back(); }catch(e){} }
     }
-    $('#' + toggleId).addEventListener('click', open);
     $('#' + backId).addEventListener('click', ()=> close());
     window.addEventListener('popstate', ()=>{ if(isOpen() && !(history.state && history.state[stateKey])) close(true); });
-    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen()){ e.preventDefault(); close(); } });
+    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen() && onTop() && !e.defaultPrevented && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); close(); } });
     return { open, close };
   }
-  fullScreenCard('safetyCard', 'safetyContent', 'safetyCaret', 'safetyToggle', 'tipsBackBtn', 'ledgerTips');
-  fullScreenCard('activityCard', 'activityContent', 'activityCaret', 'activityToggle', 'activityBackBtn', 'ledgerActivity', ()=> renderActivity());
+  const tipsPage = fullScreenCard('safetyCard', 'safetyContent', 'tipsBackBtn', 'ledgerTips');
+  const activityPage = fullScreenCard('activityCard', 'activityContent', 'activityBackBtn', 'ledgerActivity', ()=> renderActivity());
+  // Performance Overview is a page of its own, from the bottom row. The Filter, Calculator and Ask Ledger open over it.
+  const performancePage = fullScreenCard('perfCard', 'summaryContent', 'perfBackBtn', 'ledgerPerf', ()=>{ renderMonth(); renderTrend(); },
+    () => openPageName() === 'performance' && !sheet);
+  $('#summaryToggle').addEventListener('click', ()=> goToPage('performance'));
 
 
   // The calculator opens full screen (like Settings) with a Back button; the phone's own back
@@ -1914,7 +1962,6 @@
     if(calcHistory.length && $('#calcHistoryList').style.display === 'none') toggleCalcHistory();
     requestAnimationFrame(()=>{ $('#calcHistoryWrap').scrollTop = 0; $('#calcHistoryList').scrollTop = $('#calcHistoryList').scrollHeight; });
     $('#calcBody').style.display = 'block';
-    $('#calcCaret').classList.add('open');
     $('#calcToggle').blur();
     addStep({ ledgerCalc: true });
   }
@@ -1924,28 +1971,10 @@
     card.classList.remove('calc-full');
     document.documentElement.classList.remove('calc-open');
     if(card.dataset.detached){ calcHome.parentNode.insertBefore(card, calcHome); delete card.dataset.detached; }
-    // Opened from the dropdown (computer): back to the open dropdown. Otherwise closed.
-    if(!card.classList.contains('calc-open-inline')){
-      $('#calcBody').style.display = 'none';
-      $('#calcCaret').classList.remove('open');
-    }
+    $('#calcBody').style.display = 'none';
     if(!fromHistory && history.state && history.state.ledgerCalc){ try{ history.back(); }catch(e){} }
   }
-  // On a computer the calculator opens as a dropdown in its card, with a full-screen button
-  // (top left of the open card); on a phone it opens straight in full screen.
-  function toggleCalculatorDropdown(){
-    const body = $('#calcBody');
-    const isOpen = body.style.display === 'block';
-    body.style.display = isOpen ? 'none' : 'block';
-    $('#calcCaret').classList.toggle('open', !isOpen);
-    $('#calcCard').classList.toggle('calc-open-inline', !isOpen);
-    $('#calcToggle').blur();
-  }
-  $('#calcToggle').addEventListener('click', ()=>{
-    if(desktopQuery.matches) toggleCalculatorDropdown();
-    else openCalculator(false);
-  });
-  $('#calcExpandBtn').addEventListener('click', ()=> openCalculator(false));
+  $('#calcToggle').addEventListener('click', ()=> openCalculator(false));
   $('#authCalcBtn').addEventListener('click', ()=> openCalculator(true));
   $('#calcBackBtn').addEventListener('click', ()=> closeCalculator(false));
   window.addEventListener('popstate', ()=> closeCalculator(true));
@@ -2480,11 +2509,6 @@
     const isOpen = table.style.display === 'block';
     table.style.display = isOpen ? 'none' : 'block';
     caret.classList.toggle('open', !isOpen);
-  });
-
-  $('#settingsToggle').addEventListener('click', ()=>{
-    if($('#settingsContent').style.display === 'block'){ hideSettingsPanels(); return; }
-    if(settingsUnlocked) showSettingsContent();
   });
 
   function armTapTwice(btn, idleLabel, armedLabel, onConfirm){
@@ -5224,11 +5248,7 @@
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)} ›</span><strong>${fmt(Math.abs(above))}</strong></button>`;
   };
   function openSettingsAt(cat){
-    // Straight to the section, without the menu sliding in first.
-    const root = document.documentElement;
-    root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
-    openSide();
-    if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
+    goToPage('settings');
     if(settingsPage !== cat) $(`#${cat} .settings-row`).click();
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -7126,15 +7146,14 @@
     goAfterSwitch();
     bellSoon();
   }
-  // On a computer, Transaction Log, Performance Overview and Calculator start open each time
-  // the app opens (each can still be closed); on a phone they start closed.
+  // On a computer the tables start open, side by side, each time the app opens (each can still be
+  // closed); on a phone they start closed.
   let desktopCardsOpened = false;
   function openDesktopCardsOnce(){
     if(desktopCardsOpened || !desktopQuery.matches) return;
     desktopCardsOpened = true;
     if($('#logContent').style.display !== 'block') openLogDropdown();
-    if($('#summaryContent').style.display !== 'block'){ $('#summaryContent').style.display = 'block'; $('#summaryCaret').classList.add('open'); }
-    if($('#calcBody').style.display !== 'block') toggleCalculatorDropdown();
+    ['count', 'pending'].forEach(id =>{ if($(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
   }
 
   // ---------- Several shops ----------
@@ -9079,7 +9098,18 @@
   // Said the plainest way there is: how much is missing, then what was counted and what it should have been.
   const handShort = (who, text, part) => `${(text.match(/₦[\d,.]*\d/) || ['Money'])[0]} was missing when ${who} counted for the ${part}${/handover/.test(part) ? '' : ' report'}.`;
   // A note keeps its writer's words; only its amounts, its ending and its full stop are put right.
-  const noteTidy = text => text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.');
+  // "Charge 200" is money too. Under 1,000 a figure may also be a count or a time, so it needs a word of money by it, and
+  // nothing after it that is being counted ("give 200 to her", not "give 20 receipts").
+  const MONEY_AFTER = '(?=\\s*(?:[.,;!?)]|$|[-–]\\s*₦?\\d)|\\s+(?:for|to|on|from|and|or|per|as|each|if|when|only|extra|more|because|before|after|back|instead|not|now|today|tomorrow|then|but|by|in|with|naira|charge|fee|cash|change|balance|every|always|until|we|I|you|he|she|they|that|is|was|of my|of the)\\b(?!\\s*(?:minutes?|mins?|hours?|days?)))';
+  const smallMoney = t =>{
+    const n = '(\\d{2,3}(?:\\.\\d+)?)(?![\\d,%:]|\\s*(?:am|pm)\\b)', put = (s, re) => s.replace(re, '$1₦$2');
+    let s = t.replace(new RegExp(`(^|[^₦\\d,.:])(\\d{2,3}(?:\\.\\d+)?)\\s*naira\\b`, 'gi'), '$1₦$2');
+    s = put(s, new RegExp(`(\\b(?:charg(?:e|es|ed|ing)|pa(?:y|ys|id|ying)|giv(?:e|es|en|ing)|gave|collect(?:s|ed|ing)?|sen(?:d|ds|t|ding)|add(?:s|ed|ing)?|refund(?:s|ed)?|return(?:s|ed)?|ow(?:e|es|ed|ing)|deduct(?:s|ed)?|subtract(?:s|ed)?|minus|plus|costs?|spen(?:d|t)|borrowed|lent|kept|keep|tak(?:e|es|en)|took|(?:fees?|charges?|price|tip|change|balance|discount|profit)(?: is| was| of| to| at)?)(?:\\s+(?:them|her|him|me|us|you|it|the|a|an|my|your|extra|only|just|another|customers?|about|at least|up to|back|everyone|everybody|people|exactly))*\\s+)${n}${MONEY_AFTER}`, 'gi'));
+    // The other end of a range, or what the charge is for: "₦200 for 500", "₦500 - 900".
+    for(let i = 0; i < 2; i++) s = put(put(s, new RegExp(`(₦[\\d,.]*\\d\\s*(?:-|–|to|and|or)\\s*)${n}${MONEY_AFTER}`, 'gi')), new RegExp(`(\\b(?:charge|fee)[^.!?]*₦[\\d,.]*\\d (?:for|on)(?: a| any| every)?(?: from)? )${n}${MONEY_AFTER}`, 'gi'));
+    return s.replace(new RegExp(`(\\b)(\\d{2,3})(?=\\s*(?:-|–|to)\\s*₦\\d)`, 'g'), (all, a, v, i) => /₦[\d,.]*$/.test(s.slice(0, i)) ? all : `₦${v}`).replace(/(₦[\d,]*\d)\s*[-–]\s*(?=₦\d)/g, '$1 to ');
+  };
+  const noteTidy = text => smallMoney(text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.'));
   // The first line of a note says whose it is.
   const lineHtml = l => l.includes('\n') ? `<b class="note-by">${escapeHtml(l.split('\n')[0])}</b>${escapeHtml(l.split('\n').slice(1).join(' '))}` : escapeHtml(l);
   const handAt = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? logTimeFormat.format(new Date(ms)) : stampText(ms);
@@ -9313,7 +9343,7 @@
     const said1 = s.replace(/([a-z0-9])\s+then (?=(?:send|give|pay|call|tell|come|go|close|lock)\b)/gi, '$1, then ').split(/(?<=[.!?])\s+|,?\s+(?:and |so |then |but )?(?=you (?:should|must|needs? to|have to|shouldn't|mustn't|are to)\b)/i).map(t => t.trim().replace(/[,;]+$/, '')).filter(Boolean);
     const list = said1.map((t, i) =>{
       if(i) return cap(polite(t));
-      if(form === 'to') return `Please ${t.replace(/^please\s+/i, '').replace(/^(not to|not|never to)\s+/i, m => /^never/i.test(m) ? 'never ' : 'do not ').replace(/^don't\s+/i, 'do not ')}`;
+      if(form === 'to') return `Please ${t.replace(/^please\s+/i, '').replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()).replace(/^(not to|not|never to)\s+/i, m => /^never/i.test(m) ? 'never ' : 'do not ').replace(/^don't\s+/i, 'do not ')}`;
       if(form === 'about') return /^(you|I)\b/i.test(t) ? cap(polite(t)) : /\s(you|I|we)\s/i.test(t) ? `Remember ${t}` : `This is about ${t}`;
       return cap(polite(t));
     }).map(t => t.replace(/([^.!?])$/, '$1.'));
@@ -9673,7 +9703,7 @@
       if(!l.length) return say(`${whose || 'Nobody'} ${whose ? 'recorded nothing' : 'recorded anything'} ${span.label}.`, [], own ? ['What is my staff doing now?'] : []);
       const count = (k, w) =>{ const n = l.filter(e => k.includes(e.type)).length; return n ? many(n, w) : ''; }, sum = [count(['tx'], 'transaction'), count(['report', 'handover'], 'report'), count(['pending_added'], 'customer') && `${count(['pending_added'], 'customer')} added to Pending`, count(['pending_paid'], 'payment'), count(LOG_CHANGES, 'change')].filter(Boolean);
       const line = e => `${logTimeFormat.format(new Date(e.atMs))}${dayKey(new Date(e.atMs)) === today || (span.day && span.day === dayKey(new Date(e.atMs))) ? '' : `, ${dayText(dayKey(new Date(e.atMs)))}`}: ${whose && staff.length < 2 ? '' : By(e.uid) + ' '}${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}${e.detail && (own || !/^(report|handover)/.test(e.type)) ? ` (${e.detail})` : ''}.`;
-      return say(`${whose || 'Your team'} ${span.label}: ${sum.length ? sum.join(', ') : many(l.length, 'thing') + ' recorded'}.`, [...cut(l.map(line), 12), l.length > 12 && own ? 'The full list is in Activity, in Control Center.' : ''], own ? ['What is my staff doing now?', 'What was deleted today?'] : []);
+      return say(`${whose || 'Your team'} ${span.label}: ${sum.length ? sum.join(', ') : many(l.length, 'thing') + ' recorded'}.`, [...cut(l.map(line), 12), l.length > 12 && own ? 'The full list is in Activity, at the top of the page.' : ''], own ? ['What is my staff doing now?', 'What was deleted today?'] : []);
     }
     return null;
   }
@@ -9976,6 +10006,7 @@
       const l = casesClosed().slice(-8), still = openCases();
       return { text: l.length ? 'Settled in the last 30 days:' : 'Nothing has been settled yet.', tag: 'Settled', needs: true, lines: !l.length ? still.slice(-4).map(c => `Still open: ${c.text}.`) : l.map(n =>{ const id = n.about.slice(7), c = notes.find(x => x.id === id), m = id.match(/^(\d{4}-\d\d-\d\d):(\w+)$/), diff = m && counts[m[1]] && counts[m[1]][m[2]] ? diffOf(m[1], m[2]) : null; return `${c ? c.text : m ? `${diff ? fmt(Math.abs(diff)) + ' missing in the ' : 'The '}${PART_NAMES[m[2]]} report, ${dayText(m[1])}` : 'Settled'}\n${nameFor(n.by)}, ${handAt(n.atMs)}: “${n.text}”`; }), next: ['What is still open?'] };
     }
+    if(any(/^ (has|have|did|do|does|is|are|was|were|can|could|should|any|anybody|anyone|which|tell|show|check) /)) return null; // asked, not told: nothing is settled by a question
     const done = any(/ (settled|resolved|sorted|solved|cleared up) /), gone = any(/ (collected|found|given|gave|came for|picked) /);
     if(/\?\s*$/.test(q) || !(done || (gone && !d)) || any(/ (how|what|who|when|why|where|if) /)) return null;
     const a = askAmount(q), l = openCases(), fit = a ? l.filter(c => Math.abs(c.a - a) < .01 && (done || (c.short ? / found /.test(said) : /owed|collect/.test(c.text)))) : done ? l : []; if(!fit.length) return null;
@@ -10169,7 +10200,7 @@
     if(r.more === 'pastreports') return say('Open Daily Reports, then pick the day.', ['Every saved report is kept there, with who saved it and when.', 'You can also ask me, such as: tell me about yesterday\'s Night report.'], ['Tell me about the last report', 'Were we short this week?']);
     if(r.more === 'pasttx') return say('In the Transaction Log.', ['Use Filter to pick the dates, the terminal, or who logged it.', 'Tap a transaction to see all its details.', 'Or tell me the amount, and I will look for it.'], ['What was the last transaction?', 'Biggest transaction this month']);
     if(r.more === 'termoff') return say('Something passed through it that Ledger was not told, or the other way round.', ['Open the history on the terminal, and go through it beside the Transaction Log.', 'One in the terminal and not in Ledger: log it.', 'One in Ledger and not in the terminal: it failed, or was logged on the wrong terminal.', 'Look for charges the company took by itself, such as a loan repayment.'], ['Work out my report', 'What is still open?']);
-    if(r.more === 'edited') return say('Open Activity in Control Center.', ['Every edit is there: who did it, when, and what it was before.', 'I can tell you about deleted ones here.'], ['What was deleted today?', 'Is anything unusual?']);
+    if(r.more === 'edited') return say('Open Activity, at the top of the page.', ['Every edit is there: who did it, when, and what it was before.', 'I can tell you about deleted ones here.'], ['What was deleted today?', 'Is anything unusual?']);
     if(r.more === 'loan') return say('Only borrow for what brings the money back.', [old.length ? `Your shop makes about ${fmt(Math.round(usual))} a day. A daily repayment should be well below that.` : 'Know what the shop makes a day first. The repayment should be well below it.', 'Your terminal company may offer one from your sales. Read the total you pay back, not only the daily amount.', 'Avoid loan apps that ask for your contacts.', 'Ledger can take a daily repayment off the Night report: Settings, then Deductions.'], ['What is my average daily profit?', 'How can I make more profit?']);
     if(r.more === 'worthit') return say('It can be, when the place is busy and every fee is covered.', [!own && old.length ? `Yours makes about ${fmt(Math.round(usual))} a day, before rent, light and salaries.` : 'What is left after rent, light and salaries is the real answer.', 'It fails from shortages, scams and low charges, more than from few customers.', 'Bills, airtime and good service bring people back.'], own ? ['Common scams'] : ['What is my average daily profit?', 'How can I make more profit?']);
     if(r.more === 'second') return say('When the first one runs well without you.', [old.length ? `This one makes about ${fmt(Math.round(usual))} a day now.` : '', 'Ask: do reports balance most days? Can someone you trust run it? Is there money for it that isn\'t borrowed?', 'It needs its own cash, its own terminal, and its own person.', 'In Ledger, each shop has its own records, and you see them all from one account.'], ['Were we short this month?', 'How are my staff doing?', 'How do I add another shop?']);
@@ -10271,7 +10302,7 @@
       const w = month, l = inside(w).filter(t => t.type === 'Withdrawal' || t.type === 'Transfer'), lost = l.filter(t => t.netProfit < 0), thin = l.filter(t => t.netProfit >= 0 && t.netProfit < 20); if(!l.length) return say('Nothing is logged this month to judge by.', [], ['What are my charges?']);
       return say(lost.length ? `Some are too low: ${many(lost.length, 'transaction')} lost money this month.` : thin.length > l.length / 3 ? 'They are thin. Many transactions leave you almost nothing.' : 'They cover the fees.', [`About ${fmt(money2(net(l) / l.length))} is left on each withdrawal or transfer.`, thin.length ? `${many(thin.length, 'transaction')} left less than ₦20.` : '', ...lost.slice(-2).map(t => `${typeLabel(t)} of ${fmt(t.amount)} on ${providerDisplay(t.provider)}: ${fmt(t.customerFee || 0)} was charged, and it lost ${fmt(-t.netProfit)}.`), 'Compare with the shops near you before you raise anything.'], ['What are my charges?', 'Which terminal charges less?']);
     }
-    return say('Open Control Center, then your summary. Download PDF is at the bottom of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
+    return say('Open Performance Overview from its icon. Download PDF is at the end of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
   }
   // ---------- Asked in other words ----------
   // Questions it can answer, each with some of the ways people ask it. A message is weighed against all of them, word by
@@ -10467,6 +10498,7 @@
   }
   // The desk first, then the rest of the mind, as for the message itself. null: still not understood.
   function readAgain(q, last){
+    const near = meanAsk(q, .58); if(near){ if(near.mine) return { q, mine: near.mine }; const r = askRead(near.q, last); if(r.about && !['help', 'look'].includes(r.about)) return { q: near.q, r }; }
     for(const s of askAgain(q)){
       const mine = padAsk(s); if(mine) return { q: s, mine };
       const r = askRead(s, last); if(!r.about || ['help', 'look'].includes(r.about)) continue;
@@ -10508,6 +10540,274 @@
     const mine = (p.means || {})[teachKey(q)], t = !mine && askTaught(askWords(q), true), was = mine || (t && GUESS_OWNER.concat(GUESS_STAFF, GUESS_ALL).some(x => x[0] === guessMeans(t)) ? guessMeans(t) : null);
     if(was || p.took){ p.took = was ? q : null; padSave(); }
     return was ? { q: was, took: q } : { q };
+  }
+  // ---------- What is meant ----------
+  // The message is weighed, by meaning and not by word order, against examples of everything it can be about. `=` asks a
+  // question the mind already answers; the others are answered here, from the shop's own figures or as plain conversation.
+  // {day} is the day or week that was said. Only a clear winner is taken: anything less is left to the rest of the mind.
+  const MEAN = [
+    ['=how was business{day}', 'hope the shop treated us kindly|how far with the business|how the market be|how is everything at the shop|did the day treat us well|is today a good day for us|was it a good day|how has the day been|how do you see today|was today any good|how did we fare|how is market|how was market|we did well|we did not do well|we did badly|did the day go well|was the day any good|how is the shop doing|how is business going|market did not move|no market|sales were poor|we no do well|how did it go at the shop'],
+    ['=what happened{day}', 'bring me up to speed|update me on the shop|catch me up|anything exciting happened while i was away|fill me in|give me the gist of the day|gist of yesterday|walk me through what went on|take me through the day|put the day in a few words|sum up the day|what went on|tell me all that went on|make you show me what happened|recap of the day|run me through the day|what did i miss'],
+    ['=how much did we make{day}', 'what did the shop bring in|how much have we pocketed|how much did we gain|what is our gain|how much have we made so far|how much did we carry home'],
+    ['=how much money do i have', 'how much is in my hand|how much is my hand|how much money is in the shop now|what am i holding|how much is on ground'],
+    ['=who owes me', 'who still has my cash with them|name the people on my debt list|show me my debtors|who is holding my money|who has my money|which customers have not paid|who has not paid me back|who never pay me|people that have not paid|how much money is outside with people|money that is outside'],
+    ['=who owes the most', 'which customer should i stop giving credit|who should not get credit again|whose debt is the biggest|who has the largest debt|who is holding the most money'],
+    ['=who has owed me the longest', 'which customer has been owing me the longest|who has owed for a long time|whose debt is the oldest'],
+    ['=who is overdue', 'who should i be chasing for money|who should i call for my money|who do i go after for payment|who must pay me now|who should i remind to pay'],
+    ['=who paid back{day}', 'has anybody settled their debt|did anyone settle their debt|has anyone cleared what they owe|who has settled|did somebody bring my money'],
+    ['=why were we short{day}', 'explain the shortage to me|what made the count wrong|how come the money is not complete|why is the money not complete|why is there a gap in the count|what caused the shortage|why do the figures not match|where did the missing money go|why is money missing|the account is not balancing why|what happened to the missing money'],
+    ['=were we short{day}', 'is the money complete|check if the money is complete|is everything complete|does the money balance|is any money missing'],
+    ['=which staff made the most this month', 'which of my staff brings in the most|who brings in the most money|who among my workers should i reward|who is my best girl|who earns me the most|who is my strongest staff'],
+    ['=how are my staff doing', 'who do you think is my most reliable staff|which staff can i depend on|who worked the hardest|compare my staff|how are my people doing|how my people dey do|who is the laziest among my staff|who is the weakest staff|who is not serious|how are the workers doing|who is not pulling their weight|is any staff costing me money'],
+    ['=how is {who} doing', 'is {who} pulling her weight|has {who} been slacking|is {who} reliable|is {who} hardworking|what do you think about {who}|is {who} good at the job|has {who} been doing well|which kind work {who} do|is {who} a careful worker|does {who} make plenty mistakes|should i be worried about {who}|how is {who} performing|is {who} serious with work|what kind of worker is {who}|is {who} honest'],
+    ['start', 'when did {who} get to work|has {who} come to work|did {who} show up|is {who} at work already|what time did {who} arrive|when did {who} show up|what time did {who} start work|when did {who} resume|what time did {who} come|when did {who} open'],
+    ['=when last did {who} log something', 'what was the last thing {who} did|what did {who} do last|when was {who} last seen'],
+    ['=who opened the shop today', 'who came first today|who was the first to come|who resumed first|who started work first'],
+    ['=what are my staff doing now', 'did everyone show up|who is at the shop now|who is working now|is everybody in|has everyone come|is everyone at work|are all my staff around|who is in today|is anybody missing from work'],
+    ['=how much did we pay in fees{day:this month}', 'how much goes to the terminal companies every month|how much do i lose to charges|which of my terminals is the greedy one|which terminal takes the most from me|what do the companies deduct|how much did the terminal eat from us|how much did {term} eat from us|how much have the banks taken from me|how much did {term} take from me|what did the machine cost me|what are the machines costing me|how much are the terminals taking'],
+    ['=which terminal made the most this month', 'which terminal is better for me|is {term} giving me more profit than {term}|which machine should i use more|which terminal favours me'],
+    ['=how much cash should i keep', 'how much do i need to keep in cash|how much cash should be ready|will the cash i have be enough|is there enough cash for the weekend|how much float should i prepare'],
+    ['=was any report edited', 'who tampered with the figures|did someone alter the count|did anybody touch the reports after they were saved|was any report changed later|did someone change the count|who changed a report|has any report been altered'],
+    ['=what was deleted{day}', 'was anything erased|what was cancelled|which transactions were cancelled|who removed that transaction|who deleted something|who cleared a transaction|which transaction was removed'],
+    ['reports', 'did i miss any report|have we closed the report|did we save every report|is any report remaining|una close report|has the night report been done|has the morning report been saved|did they do the evening report|is the report done|which reports are not done|has everybody done their report|which report is remaining|what report have we not saved|which reports are still missing'],
+    ['=who was short{day:this month}', 'who caused the loss|who made us lose money|whose fault is the shortage|who was on duty when the money got short|who handled the shop when we lost money|who was working when money went missing|whose shift was short'],
+    ['=is anything unusual', 'any funny business going on|does everything look normal|is anything suspicious|is something wrong in the shop|anything strange going on in my shop|is there something fishy|anything off in the shop'],
+    ['=what needs my attention', 'is there anything i should know|what needs my attention|what should i look at'],
+    ['=is my capital complete', 'how much belongs to me after everything|is the original money still there|how much of this money is truly mine|how much of the money belongs to me|what part of this money is mine|is my capital still complete'],
+    ['=tell me a story', 'i am just here nothing to do|nothing is happening here|i have nothing to do|i am idle|surprise me|entertain me|i am bored|i am so bored|the shop is boring|it is boring here|amuse me'],
+    ['=how do i know a staff is stealing', 'how do i know if my staff is stealing|signs that a staff is stealing|how can i catch a staff who steals|is my staff stealing from me|signs of a dishonest worker'],
+    // From the shop's figures
+    ['quiet', 'do mornings pay better than evenings|is morning better than evening|when should i take a break|what hour has the most customers|when is the shop quiet|what time is slow|at what time does business slow down|when do we have few customers|dull hours|slowest hours|which part of the day is busiest|what hour do people come most|when are we busiest|busiest time of the day|when do customers come most|what time is market hot'],
+    ['weekday', 'which day should i rest|is saturday worth the stress|which day should i close|can i take sundays off|does it pay to open on saturday|is it worth opening on sundays|should i open on sunday|what day do we make the most money|which day of the week is best|which day of the week is slow|what is our worst day of the week|should i close on sunday|do we make money on saturday|best day of the week|is it worth working on public holidays|which days are strong'],
+    ['pace', 'if things go on like this what will i make this month|how much will we have made by the end of the month|what will the month end with|where will we end this month|at this pace what will i make'],
+    ['beat', 'is this month going to be stronger than last month|is the money growing or shrinking|are we growing|are we going up or down|is my profit going up|are we making progress|are we on course to beat last month|will we do better than last month|are we going to pass last month|can we beat last month|will this month be better than last month'],
+    ['take', 'am i free to spend this money|can i use shop money to buy something|how much is safe to spend|can i withdraw my profit|can i take some money out for myself|how much can i take out|how much can i spend from the profit|can i use some of the money|is it safe to take money from the business|how much can i pay myself|can i remove money for my own use'],
+    ['ideas', 'teach me how to double my customers|how do i attract more people|how do i make the shop bigger|tips to improve my business|give me ideas to grow this business|suggest how i can earn more|what can i do to make more money|how can i increase what i make|ideas for my shop|how do i grow|how can i make plenty money|what i fit do make money|bring an idea|think of something for my business|how can we do better|what else can i try|give me a business idea|how do i improve my shop'],
+    ['slow', 'the shop is empty|nobody is patronising me|no customer today|there are no customers|people no longer patronise us|i have not seen any customer|my business is slow what should i do|business is slow|people are not coming to my shop|customers have stopped coming|market is dull|business is hard these days|sales have dropped|things are slow|why is business slow|customers are few'],
+    ['hurting', 'why is my gain so tiny|what mistake am i repeating|what are my weaknesses|where is my profit going|what is my shop bad at|what are we doing wrong|what is hurting my profit|where am i losing money|what is eating my profit|what is my biggest problem|where does my money leak|what is my business weak at|what is spoiling my business|what am i doing wrong|why is my profit small'],
+    ['strong', 'what is my shop doing right|what do we do well|praise me|tell me something good about my shop|encourage me with my results|what are my strengths|what is my shop good at|what am i doing well|what is going well|what should i be proud of|what is working for us'],
+    ['truth', 'grade my shop for me|is my shop in good shape|what is the state of my business|tell me the truth about my business|be honest with me about my shop|what do you really think of my business|is my business healthy|how healthy is my shop|rate my business|score my shop|is my business doing well overall|assess my business|give me your honest view'],
+    ['todo', 'which task is pending for me|what is on my to do list|anything i need to do now|what is waiting for me|what should i fix|what have i forgotten to do|what should i do first|what am i missing|what should i do today|what is left to do|did i forget anything|what should i do next|what is remaining for me to do|plan my day'],
+    ['fewer', 'how can i reduce what i spend on charges|my charges are too much|how do i pay less to the terminal company|cut down my charges|reduce my costs|how can i spend less|the banks take too much from me'],
+    ['price', 'is it better to charge more or have more customers|should i lower my charges|should i reduce my fee|should i charge less|what happens if i raise my charges|what if i charge more|will more customers come if i reduce my price|should i increase my service fee'],
+    ['second', 'could i manage two shops|am i ready to expand|i want to open a new shop|can i handle another shop|should i open another shop|how much is enough to start another shop|is it time for a second shop|am i ready for another branch'],
+    ['machine', 'one terminal is not enough|i want to add another terminal|the terminal is not enough for my customers|is it time to get a second terminal|should i get another pos|do i need another terminal|should i buy another machine|is one terminal enough'],
+    ['fail', 'why do pos agents fail|why do pos shops close|what kills a pos business|what makes this business fail|mistakes pos agents make'],
+    ['rivals', 'the agent opposite me charges less|another shop beside me is taking my customers|a new agent opened beside me|how do i beat the other pos agents near me|there are too many pos agents here|another agent opened near me|my competitor is cheaper|how do i compete|they are charging less than me next door'],
+    ['nocash', 'why do i keep running out of cash|we always run out of cash|cash finishes too fast|how do i stop cash from finishing|no cash to pay customers|my cash is always low'],
+    ['staffgo', 'my best staff wants to resign|my staff is about to leave us|a staff gave me notice|what if my staff leaves|my staff wants to leave|how do i keep good workers|how do i keep my staff from leaving|a good worker is leaving me|staff do not stay'],
+    ['latestaff', 'how do i discipline my staff without shouting|how can i tell a staff off nicely|how do i caution my staff|how should i talk to a staff who came late|how do i correct a staff|how do i warn a staff|what do i tell a staff who made a mistake|how do i talk to a stubborn staff|how do i scold a worker'],
+    ['raise', 'is {who} due for a bonus|has {who} earned a raise|should {who} earn more|should i increase {who} salary|should i pay {who} more|does {who} deserve more pay|should i give {who} a raise|should i increase my staff salary|how much should i pay my staff'],
+    // Meanings
+    ['profcap', 'what is the difference between profit and capital|profit and capital are they the same|is profit the same as capital|what is capital|what is the use of capital|explain capital to me|why do i need capital'],
+    ['float', 'explain float to me like a child|what is float|what does float mean|explain float'],
+    ['lesson', 'give me one advice for today|say something wise|give me some wisdom|tell me something wise|surprise me with something|teach me something about business|give me a business lesson|teach me something new|give me something to think about|something to learn|what should every business owner know|share some wisdom|tell me something useful'],
+    // Conversation
+    ['tired', 'my head is full|i am overwhelmed|i have too much on my mind|i am burnt out|i don tire|this work wan kill me|i feel tired|i am tired|i am so tired|i am worn out|i am exhausted|my body is weak|i have no strength|i need rest|i am stressed|i am stressed out|today is stressing me|work is too much|it is only my body'],
+    ['hardday', 'today finished me|work drained me today|today showed me pepper|it has been a long day|today was a hard day|today was rough|it was a tough day|i had a terrible day|today did not go well for me'],
+    ['quit', 'i cant carry on like this|i am fed up|i am fed up with this work|i cant do this again|i am done with this business|i am thinking of quitting this business|i want to give up|i want to stop this business|i am tired of this business|should i quit|should i close the shop for good|this business is not working|i feel like giving up|i want to leave this job'],
+    ['proud', 'the shop did fantastic|we did wonderfully|sales were great today|market sweet today|we made so much today|i am proud of my team|my staff did well|i am proud of my staff|we did great|i made plenty sales|i am very happy today|today was a great day|i am so excited|i have good news|we hit our target'],
+    ['problem', 'abeg advise me|i need counsel|i need guidance|can i ask your opinion|i have a problem|i need advice|can you advise me|i need help with something|help me think|i dont know what to do|i am confused about something|i need someone to talk to|something is bothering me|i need to decide something|i am worried about something'],
+    ['homefront', 'my husband says i work too much|my wife says i am never home|my children miss me|i have no time for my family|my wife is not happy with me|my husband is angry with me|i quarrelled with my wife|i had a fight with my husband|my partner is upset with me|there is trouble at home|my family is not happy with me|my wife complains i am always at work|home and family|trouble with my family'],
+    ['mistake', 'i made a mistake|i made a big mistake today|i messed up|i did something wrong|i made an error'],
+    ['overgave', 'i mistakenly gave someone extra|i handed over more cash than i should|i gave out too much|i gave a customer too much money|i overpaid a customer|i gave extra cash to someone|i paid someone twice|i gave the wrong amount to a customer|customer went with extra money'],
+    ['accused', 'they are saying i stole their money|someone claims i shortchanged them|customer says i stole|a customer is accusing me of stealing|customer says i took their money|they called me a thief|customer said i cheated them|someone is accusing me|customer says the money is not complete'],
+    ['insulted', 'a customer shouted at me in front of everybody|somebody disgraced me|a customer was rude to me|a customer insulted me|a customer abused me|a customer embarrassed me|someone talked to me anyhow|a customer spoke to me badly|a customer made me cry'],
+    ['kinloan', 'my sister is begging me for a loan|a relative needs money from me|my uncle wants me to give him money|somebody wants to borrow money from me|my brother wants a loan from my business|a friend is asking me for money|my family keeps asking for money|someone wants me to lend them money|relatives are disturbing me for money'],
+    ['windfall', 'i just received a bonus|i just got some money|i inherited some money|i came into some money|i won {amt} what should i do with it|i got {amt} what should i do with it|someone gave me {amt} how should i use it|i have {amt} extra what should i do|what can i do with {amt}|how should i invest {amt}|i have some extra money what should i do'],
+    ['trust', 'is my staff cheating me|i suspect my staff|one of my staff looks suspicious|i think a staff is taking my money|i dont trust my staff|i cannot trust anybody with my money|how do i trust my staff|i feel my staff are cheating me'],
+    ['aboutme', 'what do you think about me|what do you think of me|do you like me|am i a good boss|am i doing well as an owner|what kind of person am i|am i good at this'],
+    ['ifyou', 'you decide for me|what would you advise|what do you recommend|what do you suggest i do|what would you do if you were me|if you were in my place what would you do|what will you do in my shoes|what is your advice for me|if it was your shop what would you do'],
+    ['belief', 'which religion do you follow|do you go to mosque|do you know god|do you believe in god|are you a christian|are you a muslim|what is your religion|do you pray|do you go to church'],
+    ['vote', 'who will win the election|which party is best|who should i vote for|what do you think about politics|which politician do you like'],
+    ['worldnow', 'who is the president of nigeria|who is the governor|who is the current president|who is the richest man|who won the match|what is happening in the world|what is the latest news'],
+    ['human', 'are you a computer or a human being|is there a human behind this|am i talking to a person|do you have feelings|are you alive|are you a real person|are you human|are you a robot|are you ai|are you smarter than chatgpt|are you better than chatgpt|are you like chatgpt|who made you|who built you|are you real'],
+    ['cook', 'can you cook|can you drive|can you dance|can you sing|do you know any song|do you play football|what can you do for fun'],
+    ['love', 'what makes a person happy|how can i be happier|how do i find happiness|what is love|have you ever been in love|do you love anybody|what is friendship|what is happiness|what is the meaning of life|why are we here'],
+    ['chat', 'let us gist|lets gist|lets chat a bit|gist me|i just want to talk|what can we talk about|lets have a conversation|lets talk about something|chat with me|talk to me|i want us to talk|keep me company|start a conversation|ask me something|ask me a question'],
+    ['sleepless', 'i cant sleep|i am not sleeping well|i keep waking up at night|money worries keep me awake|i think too much at night'],
+    ['=tell me a joke', 'crack me up|make me laugh|make me smile|say something funny|cheer me up'],
+    ['=what can you do', 'what else can you tell me|what are the things you know|what do you know'],
+    ['=is any money missing', 'money no balance'],
+    ['unseen', 'i feel like nobody appreciates me|i feel invisible at work|nobody sees my effort|my boss does not appreciate me|no one thanks me|i feel used'],
+    ['nextidea', 'another idea|give me another idea|another one|what else|more ideas|next idea|any other idea|and what else|one more'],
+    ['whyso', 'why do you say that|why do you think so|how do you know that|what makes you say that|based on what|why that'],
+    ['startsave', 'i keep spending everything i earn|money does not stay in my hand|my money finishes too fast|i spend too much|money no stay for my hand|how can i start saving|how do i save money|how do i keep money|teach me to save|i cant save|i find it hard to save']
+  ];
+  const MEAN_NOT = { '=how much money do i have': / cash /, '=how much cash should i keep': / safe /, take: / safe $/, '=is my capital complete': / (cash|safe) /, '=how was business{day}': / (am i|i am|my staff) /, todo: / (how much|cash|money|who) /, profcap: / (today|yesterday|made|make|month|week) /, tired: /^ (do|are|can|did) you /, float: / how much /, chat: / (what|which) (did|were) /, accused: /^ (how|what if) /, ideas: / {who} / };
+  let meanBank = null, meanLast = null;
+  function meanReady(){
+    if(meanBank) return meanBank;
+    const rows = (list, me) => list.flatMap(([ask, said]) => [...(me ? [] : [ask.replace(/~|^more:/g, '')]), ...said.split('|')].map(s => ({ ask, me, as: s, keys: meanKeys(s.split(' ')) }))), all = rows(MEAN, true).concat(rows(LIKE, false)), seen = {}; all.forEach(x => x.keys.forEach(k =>{ seen[k] = (seen[k] || 0) + 1; }));
+    return meanBank = { all, rare: k => (MEAN_ASKING.test(k) ? .35 : 1) * Math.log(1 + all.length / (1 + (seen[k] || 0))) };
+  }
+  // The words that carry it. Who is meant ("my staff", "you") counts here, since "do you like me" is all small words.
+  const MEAN_ASKING = /^(what|how|who|which|when|where|why|much|many|you|me|not|should|if)$/, MEAN_WORDS = { whats: 'what', whos: 'who', wetin: 'what', im: 'i', youre: 'you', yourself: 'you', cannot: 'not', cant: 'not', dont: 'not', didnt: 'not', isnt: 'not', hasnt: 'not', havent: 'not', doesnt: 'not', arent: 'not', wasnt: 'not', werent: 'not', aint: 'not', nobody: 'not', never: 'not', no: 'not', wont: 'not', myself: 'me', our: 'my', us: 'we', una: 'you', people: 'person', persons: 'person', somebody: 'person', someone: 'person', anybody: 'person', anyone: 'person', everybody: 'everyone', wan: 'want', wants: 'want', get: '', got: '', girls: 'staff', boys: 'staff', workers: 'staff', worker: 'staff', market: 'business', machine: 'terminal', machines: 'terminal', pos: 'terminal', branch: 'shop', store: 'shop', sundays: 'sunday', saturdays: 'saturday', mondays: 'monday', ideas: 'idea', suggest: 'idea', suggestion: 'idea', suggestions: 'idea', capital: 'capitalmoney' };
+  // Words that say nearly the same thing count as one.
+  const MEAN_FAMILY = Object.fromEntries('person people persons somebody someone anybody anyone man woman guy lady fellow|staff girl girls boy boys worker workers cashier cashiers attendant attendants employee employees salesgirl salesboy apprentice|business market trade hustle|terminal machine machines terminals pos device|shop store kiosk branch branches outlet stand counter|idea ideas suggest suggestion suggestions tip tips strategy strategies way ways|advise advice counsel guidance guide recommend recommendation wisdom wise|insult insulted abuse abused embarrass embarrassed shout shouted yelled yell disgraced disrespected disrespect rude rudely cursed|accuse accused accusing claim claims thief stole steal stealing stolen cheat cheated cheating shortchanged robbed dishonest crook suspicious fraudulent dupe duped|loan loans borrow lend lending borrowing begging beg|quit quitting resign resigning leave leaving leaves|giveup fedup frustrated hopeless surrender|tired exhausted drained weary stressed stress overwhelmed worn burnt burnout tire weak fatigued|sad unhappy upset hurt hurting invisible unappreciated appreciates appreciated lonely ignored|happy happier happiness joyful excited glad thrilled delighted|proud fantastic smashed excellent amazing wonderful superb great awesome killed|grow grew expand expansion increase increasing double multiply boost bigger improve scale|slow dull quiet empty dry dead poor bad badly|busy busiest crowd rush crowded peak|reduce reducing cut lower lowering less fewer minimise decrease|eating spoiling eats spoil killing draining leak leaking chop eat|weakness weaknesses worst problem problems|strength strengths strong strongest good best stronger right|rate grade score rank judge assess assessment evaluate healthy health condition shape state|finish finishes finished finishing run running ran|hire employ|spend spending spent expense expenses use|save saving savings keep keeping|wife husband spouse partner fiance fiancee madam|family home relative relatives brother sister cousin uncle aunt aunty friend friends|won win inherited inherit received receive bonus gift gifted windfall|bored boring idle nothing|talk gist chat conversation converse discuss yarn|funny joke laugh smile amuse entertain crack|human alive robot computer bot|religion god church mosque christian muslim pray faith|rivals competitor competitors competition rival opposite beside near nearby|raise promotion salary wage wages|correct discipline warn scold punish query caution|money naira funds|owe owes owing debt debts debtor debtors credit credits|repay paid pay paying cleared clear settle settled repaid returned return|reports report count counts counted|edited changed change altered alter tampered tamper touched touch modified adjusted|deleted delete erased erase removed remove cancelled canceled wiped|missing gone vanished lost lose disappeared|short shortage gap incomplete deficit|online around present absent available|compare versus against|earn earns earned gain gains profit profits made make making brings bring income bag|capital original principal|predict forecast expect project|future ahead|forgotten forget forgot pending task tasks todo|wrong mistake mistakes error errors mess messed mistakenly mistaken|extra excess over overpaid'.split('|').flatMap(g =>{ const l = g.split(' '); return l.map(w => [w, l[0]]); }));
+  const MEAN_SMALL = new Set('a an the i my we it its is are was were be been am do does did to of in on for and or so that this there have has had with at from by any some please pls ok okay just now then can could would will shall may ive id oh well also too very really ones today yesterday tonight week month abeg o sef oga madam ledger dey don make go'.split(' '));
+  const MEAN_KEEP = new Set(['well', 'really', 'will']);
+  const meanKeys = l => [...new Set(l.map(w => Object.hasOwn(MEAN_WORDS, w) ? MEAN_WORDS[w] : w).map(w => Object.hasOwn(MEAN_FAMILY, w) ? MEAN_FAMILY[w] : w).filter(w => w && !(MEAN_SMALL.has(w) && !MEAN_KEEP.has(w))).map(likeKey))];
+  function meanBest(q){
+    const { words, found } = likeWords(q), when = askWhen(askWords(q)), mine = meanKeys(words); if(!mine.length || words.length > 20) return null;
+    const { all, rare } = meanReady(), sum = l => l.reduce((a, k)=> a + rare(k), 0), whole = sum(mine), by = new Map(), text = words.join(' ');
+    all.forEach(x =>{
+      if(!x.keys.length || ['who', 'term'].some(k => x.keys.includes(`{${k}}`) && !found[k]) || (x.keys.includes('{amt}') && !found.amt)) return;
+      const both = sum(x.keys.filter(k => mine.includes(k))), s = 2 * both / (whole + sum(x.keys)) + (x.as === text ? .2 : 0), was = by.get(x.ask); if(!was || s > was.s) by.set(x.ask, { s, me: x.me });
+    });
+    const l = [...by].sort((a, b)=> b[1].s - a[1].s); if(!l.length) return null;
+    const top = l[0], other = l.find(x => x[0] !== top[0]);
+    return { ask: top[0], me: top[1].me, score: top[1].s, keys: mine.length, next: other ? other[1].s : 0, found, when, q };
+  }
+  // { q } to ask instead, { mine } answered here, or null. `least`: how alike it must be.
+  function meanAsk(q, least = .66){
+    const words = askWords(q), said = ` ${words.join(' ')} `; if(!words.length || formOn || pad().remindWait || passMode() || LIFE.slice(0, 4).some(l => l[0].test(said)) || askTaught(words, true) || /[+×÷=]|\d\s*[-*/]\s*\d/.test(q)) return null;
+    const talk = meanLast && meanLast.at > Date.now() - ASK_KEEP_MS ? meanLast : null;
+    const l = [q, ...askAgain(q)].map(meanBest).filter(Boolean).sort((a, b)=> b.score - a.score), b = l.find(x => x.score === l[0].score && x.q === q) || l[0];
+    if(!b || !b.me || b.score < least || b.score < b.next + (least < .66 ? .04 : .001)) return null;
+    if(/^(nextidea|whyso)$/.test(b.ask) && !talk) return b.ask === 'whyso' ? null : / ideas? /.test(said) ? { mine: meanSay({ ...b, ask: 'ideas' }, null) } : least < .66 ? { mine: { text: 'Another what?', lines: [], next: ['Give me an idea', 'Tell me a story', 'Tell me a joke', 'Give me a riddle'] } } : null;
+    // One word in common is not a meaning, and a few are plainly about something else.
+    if((b.keys < 2 && b.score < .9) || (MEAN_NOT[b.ask] && MEAN_NOT[b.ask].test(said))) return null;
+    // "A customer didn't pay, what do I do?" asks for the steps, not for a list.
+    if(b.ask[0] === '=' && !/^=how (do i|much cash should)/.test(b.ask) && / (what|how) (do|can|should|must|to) (i |we )?(do|handle|stop|get|make|fix|solve|add|remove|delete|record|log) /.test(said)) return null;
+    if(b.ask === 'windfall' && !/ (won|win|got|get|gave|gift|bonus|have|received|inherited|inheritance|invest|extra|came into|found|do with) /.test(said)) return null;
+    if(b.found.amt && b.ask !== 'windfall') return null; // an amount named is for the records or the fee table
+    if(role !== 'owner' && /^=(how was business|what needs my)/.test(b.ask)){ if(/^=what/.test(b.ask)) return { mine: meanSay({ ...b, ask: 'todo' }, talk) }; return { q: 'how am i doing' }; }
+    if(b.ask[0] === '='){
+      const part = askPart(words), day = part && /^=(why )?were we short|^=why were/.test(b.ask) ? ` in the ${PART_NAMES[part]} report${b.when ? ' ' + b.when.label : ''}` : !b.when ? '' : / since /.test(said) ? ' since ' + b.when.label.replace(/^(on|in|since) /, '') : ' ' + b.when.label.replace(/^(on|in) (?=.*\d)/, 'on '), to = b.ask.slice(1).replace(/\{day(?::(.+?))?\}/, (m, d) => day || (d ? ' ' + d : '')).replace(/\{(\w+)\}/g, (m, k) => b.found[k] || '');
+      return askWords(to).join() === words.join() ? null : { q: to };
+    }
+    const a = meanSay(b, talk); return a ? { mine: { lines: [], next: [], ...a, meant: b.ask } } : null;
+  }
+  // The last 30 days of the shop in figures, for ideas and honest answers.
+  function meanFacts(){
+    const now = Date.now(), all = transactions.filter(t => !t.deleted), l = all.filter(t => Date.parse(t.date) > now - 30 * 86400e3), net = x => money2(x.reduce((a, t)=> a + t.netProfit, 0)), by = (list, f) => list.reduce((o, t)=>{ const k = f(t); (o[k] = o[k] || []).push(t); return o; }, {});
+    const days = by(l, t => dayKey(new Date(t.date))), hours = by(l, t => new Date(t.date).getHours()), n = Object.keys(days).length, week = {};
+    Object.keys(days).forEach(k =>{ const d = new Date(k + 'T12:00:00').getDay(); (week[d] = week[d] || []).push(net(days[k])); });
+    const from = new Date(new Date().getFullYear(), new Date().getMonth(), 1), last = new Date(from.getFullYear(), from.getMonth() - 1, 1), month = all.filter(t => Date.parse(t.date) >= +from), before = all.filter(t => Date.parse(t.date) >= +last && Date.parse(t.date) < +from), monthDays = Object.keys(by(month, t => dayKey(new Date(t.date)))).length, date = new Date().getDate(), whole = new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate();
+    const losing = l.filter(t => t.netProfit < 0), reps = askReports(null).filter(o => o.diff !== null && firstAt(o.x) > now - 30 * 86400e3), short = reps.filter(o => o.diff <= -1), owing = allPending().filter(p => !p.settled && owedLeft(p) > 0), today = dayKey(new Date()), late = owing.filter(p => p.dueDay && p.dueDay < today);
+    const fees = money2(l.reduce((a, t)=> a + (t.customerFee || 0), 0)), term = Object.entries(by(l.filter(t => t.type === 'Withdrawal'), t => t.provider)).filter(([, x]) => x.length >= 5).map(([p, x]) => ({ p: providerDisplay(p), each: net(x) / x.reduce((a, t)=> a + t.amount, 0) * 10000 })).sort((a, b)=> b.each - a.each);
+    return { l, n, net: net(l), a: n ? net(l) / n : 0, hours, week, month: net(month), monthDays, before: net(before), beforeAny: before.length > 0, date, whole, end: monthDays ? net(month) + net(month) / date * (whole - date) : 0, losing, lost: -net(losing), reps, short, shortSum: -money2(short.reduce((a, o)=> a + o.diff, 0)), owing, owed: money2(owing.reduce((a, p)=> a + owedLeft(p), 0)), late, fees, taken: money2(fees - net(l)), term, bills: l.filter(t => t.type === 'Bill').length, enough: l.length >= 20 && n >= 5 };
+  }
+  const MEAN_DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'], meanHour = h => `${(h + 11) % 12 + 1} ${h < 12 ? 'am' : 'pm'} to ${(h + 12) % 12 + 1} ${h + 1 < 12 || h === 23 ? 'am' : 'pm'}`, meanMany = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+  // What to work on, the most money first, then what any shop can try. Each with why, for "why do you say that?"
+  function meanIdeas(f, own){
+    const out = [], add = (worth, text, why, ...lines) => out.push({ worth, text, why, lines });
+    if(own){
+      if(f.lost > 0) add(f.lost, 'Stop the transactions that lose money.', `${meanMany(f.losing.length, 'transaction')} lost ${fmt(f.lost)} in the last 30 days, because the charge was less than what the terminal took.`, 'Never charge below what the terminal takes. Your fee table in Settings shows what each amount should cost.');
+      if(f.shortSum > 0) add(f.shortSum, 'Close the gap in your reports.', `${f.short.length} of ${meanMany(f.reps.length, 'report')} came out short in the last 30 days, by ${fmt(f.shortSum)} in all.`, 'Log each transaction before the next customer, and let two people count at handover.');
+      if(f.late.length) add(f.late.reduce((a, p)=> a + owedLeft(p), 0) / 4, 'Collect what is late.', `${meanMany(f.late.length, 'customer')} ${f.late.length === 1 ? 'is' : 'are'} past the day they promised. ${fmt(f.owed)} is outside in all.`, 'Money outside earns you nothing. Remind them kindly from Pending, and pause new credit for them.');
+      if(f.enough && f.term.length > 1 && f.term[0].each > f.term[f.term.length - 1].each * 1.15) add((f.term[0].each - f.term[f.term.length - 1].each) * 20, `Use ${f.term[0].p} more for withdrawals.`, `For every ₦10,000 withdrawn, ${f.term[0].p} leaves you ${fmt(f.term[0].each)} and ${f.term[f.term.length - 1].p} leaves ${fmt(f.term[f.term.length - 1].each)}, over the last 30 days.`, 'Keep the other one ready for when the network is bad.');
+      if(f.enough && f.bills / f.l.length < .1) add(f.a, 'Sell more airtime, data and bills.', `Only ${f.bills} of your last ${meanMany(f.l.length, 'transaction')} were bills or airtime.`, 'Ask each person after a withdrawal: “Do you need airtime or light?” It takes five seconds.');
+    }
+    add(3, 'Put your charges where everyone can see them.', 'People walk past a shop when they fear the charge will surprise them.', 'A clear, neat list outside brings in those who are shy to ask.');
+    add(2.8, 'Learn the names of the people who come often.', 'A person who is greeted by name rarely tries the shop next door.', 'Pick five regular customers this week, and greet each one by name.');
+    add(2.6, 'Never say “no cash” in the busy hours.', 'A customer sent away once may not come back to check again.', 'Prepare small notes the night before, and top up before the rush.');
+    add(2.4, 'Make friends with the shops around you.', 'They need change, transfers and cash every day, and their customers do too.', 'Offer to be the one they send people to.');
+    add(2.2, 'Be the fastest and calmest shop on the street.', 'When the charge is the same everywhere, people choose who treats them well.', 'Have the terminal charged, the paper loaded and the change sorted before you open.');
+    add(2, 'Open a little earlier, or close a little later, for two weeks.', 'Workers need cash before work and after it, when many shops are closed.', 'Write down what those extra hours bring. Keep it only if it pays, and only if it is safe.');
+    return out.sort((a, b)=> b.worth - a.worth);
+  }
+  const MEAN_OWNER = ['quiet', 'weekday', 'pace', 'beat', 'take', 'hurting', 'strong', 'truth', 'fewer', 'price', 'second', 'machine', 'raise', 'staffgo', 'latestaff', 'trust'];
+  const MEAN_LESSONS = [['Turnover is not profit.', 'A shop can move ₦1,000,000 in a day and keep ₦3,000. Watch what stays, not what passes.'], ['Small leaks sink a shop.', 'One missing ₦500 a day is ₦15,000 a month. That could pay for light.'], ['A record is worth more than a good memory.', 'What is written down can be checked. What is remembered can only be argued about.'], ['Pay yourself a fixed amount.', 'When the owner takes money any time, nobody can tell whether the business is doing well.'], ['The best time to fix a problem is while it is small.', 'A shortage found today has one day of transactions to search. Found next month, it has thirty.'], ['Trust is good, and counting is better.', 'Counting together protects an honest worker as much as it protects your money.'], ['Your slow days are for getting ready.', 'Clean, sort the change, call those who owe, and train someone. The busy day then goes smoothly.']];
+  function meanSay(b, talk){
+    const own = role === 'owner', id = b.ask, one = (l) => chatOne('mean:' + id, l), keep = more =>{ meanLast = { id, at: Date.now(), ...more }; }, name = chatName();
+    if(!own && MEAN_OWNER.includes(id)) return { text: 'That one is for the owner to look at.', lines: ['I can help you with your own work, customers and scams.'], next: ['How am I doing?', 'Give me an idea', 'Tell me a story'] };
+    const figures = /^(quiet|weekday|pace|beat|take|ideas|slow|hurting|strong|truth|todo|fewer|price|second|machine|raise|aboutme|ifyou|nextidea|whyso|quit)$/.test(id), f = figures ? meanFacts() : null, say = (text, lines, next, more) =>{ if(!/^(nextidea|whyso)$/.test(id)) keep({}); return { text, lines: (lines || []).filter(Boolean), next: next || [], needs: figures, ...more }; };
+    const early = `This is from ${f ? meanMany(f.l.length, 'transaction') : ''} on ${f ? meanMany(f.n, 'day') : ''}, so it is only a first look.`, idea = (list, i, lead) =>{ const x = list[i], last = i >= list.length - 1; keep({ id: 'ideas', i, why: x.why }); return { text: `${lead || ''}${x.text}`, lines: [x.why, ...x.lines], next: [...(last ? [] : ['Another idea']), ...(own ? ['Tell me the truth about my business'] : ['How am I doing?']), 'Tell me a story'], needs: figures }; };
+    if(id === 'quiet'){
+      const h = Object.keys(f.hours).map(Number).sort((a, c)=> f.hours[c].length - f.hours[a].length || a - c); if(!h.length) return say('Nothing is logged in the last 30 days, so I cannot tell yet.');
+      const low = h[h.length - 1], open = h.filter(x => x !== h[0]);
+      return say(open.length ? / (quiet|slow|dull|few) /.test(` ${askWords(b.q).join(' ')} `) ? `Quietest: ${meanHour(low)}. Busiest: ${meanHour(h[0])}.` : `Busiest: ${meanHour(h[0])}. Quietest: ${meanHour(low)}.` : `Everything logged so far was from ${meanHour(h[0])}.`, [open.length ? `${meanMany(f.hours[low].length, 'transaction')} in the quiet hour and ${f.hours[h[0]].length} in the busy one, over the last 30 days.` : '', f.enough ? 'Use the quiet hour to count, sort change and call those who owe. Keep two people on for the busy one if you can.' : early], ['Which day of the week is best?', 'Give me an idea', 'How much cash should I keep?']);
+    }
+    if(id === 'weekday'){
+      const avg = Object.entries(f.week).map(([d, l]) => ({ d: +d, n: l.length, v: l.reduce((a, x)=> a + x, 0) / l.length })).sort((a, c)=> c.v - a.v), asked = ASK_DAYS.findIndex(d => askWords(b.q).some(w => w === d || w === d + 's')), day = asked < 0 ? -1 : (asked + 1) % 7, it = avg.find(x => x.d === day);
+      if(!avg.length) return say('Nothing is logged in the last 30 days, so I cannot tell yet.');
+      if(day >= 0) return say(!it ? `Nothing was logged on ${MEAN_DAYS[day]} in the last 30 days, so I can't say yet.` : it.v > f.a * .6 ? `Yes. ${MEAN_DAYS[day]} bring about ${fmt(Math.round(it.v))} each.` : `${MEAN_DAYS[day]} are weak: about ${fmt(Math.round(it.v))} each.`, [`A normal day brings ${fmt(Math.round(f.a))}.`, it && it.n < 3 ? `That is from only ${meanMany(it.n, 'day')}, so watch a few more before you decide.` : '', it ? 'Take off what it costs to open: transport, light and pay. If little is left, rest that day.' : 'Try it for three weeks, and I will show you what it brings.'], ['Which day of the week is best?', 'When is the shop quiet?']);
+      return say(avg.length > 1 ? `Best: ${MEAN_DAYS[avg[0].d]}, about ${fmt(Math.round(avg[0].v))} each. Slowest: ${MEAN_DAYS[avg[avg.length - 1].d]}, about ${fmt(Math.round(avg[avg.length - 1].v))}.` : `Only ${MEAN_DAYS[avg[0].d]} have transactions so far.`, [`From the last 30 days. A normal day brings ${fmt(Math.round(f.a))}.`, f.enough ? 'Keep more cash and your best staff for the strong day.' : early], ['When is the shop quiet?', 'How much cash should I keep?']);
+    }
+    if(id === 'pace' || id === 'beat'){
+      if(!f.monthDays) return say('Nothing is logged this month yet, so there is no pace to go by.');
+      const end = Math.round(f.end), up = end >= f.before, first = id === 'beat' ? !f.beforeAny ? 'I have nothing for last month to compare with.' : f.month > f.before ? 'You have already passed last month.' : up ? 'Yes, if you keep this pace.' : 'Not at this pace.' : `About ${fmt(end)}, if the days go on as they have.`;
+      return say(first, [`So far this month: ${fmt(f.month)} in ${meanMany(f.date, 'day')}.`, id === 'beat' ? `At this pace it ends near ${fmt(end)}.` : '', f.beforeAny ? `Last month: ${fmt(f.before)}.` : '', f.beforeAny && !up && f.whole > f.date ? `To pass it, you need about ${fmt(Math.ceil((f.before - f.month) / (f.whole - f.date)))} a day from here.` : '', 'It is an estimate, not a promise.'], ['Give me an idea', 'What is hurting my profit?']);
+    }
+    if(id === 'take'){
+      const a = askAnswer(askRead('how much capital do i have', null)); const all = [a.text, ...a.lines], at = all.findIndex(x => /above your|below your|short of/i.test(x)); if(at > 0) all.unshift(all.splice(at, 1)[0]); return say(all[0], [...all.slice(1, 4), 'Take only from what is above your capital, and leave a little for a bad week. Money customers still owe you is not in your hand yet.', 'Record it in Settings, under Capital, so your reports still add up.'], ['Give me an idea', 'How do I save money?']);
+    }
+    if(id === 'reports'){
+      const w = b.when || askWhen(['today']), day = dayKey(w.from), have = partsIn(counts[day] || {}), h = new Date().getHours(), today = day === dayKey(new Date()), part = askPart(askWords(b.q)), who = p => `${PART_NAMES[p]}: saved ${handAt(firstAt(counts[day][p]))}${own ? `, by ${nameFor(counts[day][p].by)}` : ''}.`;
+      if(part) return say(have.includes(part) ? `Yes, the ${PART_NAMES[part]} report is saved.` : `No, the ${PART_NAMES[part]} report is not saved ${today ? 'yet' : 'for that day'}.`, have.includes(part) ? [who(part)] : [have.length ? `Saved so far: ${have.map(p => PART_NAMES[p]).join(', ')}.` : 'No report is saved for that day.'], ['Work out my report', 'Tell me about the last report'], { needs: true });
+      const due = [['opening', 6], ['afternoon', 12], ['evening', 18], ['closing', 22]].filter(([p, at]) => !have.includes(p) && (!today || h >= at)).map(x => PART_NAMES[x[0]]);
+      return say(due.length ? `Not saved ${today ? 'yet' : 'that day'}: ${due.join(', ')}.` : 'Every report that is due has been saved.', have.map(who), ['Work out my report', 'Were we short today?'], { needs: true });
+    }
+    if(id === 'start'){
+      const u = askNames(askWords(b.q), Object.keys(teamNames), x => teamNames[x])[0]; if(!u || (!own && u !== currentUser.uid)) return null;
+      const w = b.when || askWhen(['today']), on = ms => ms >= +w.from && ms < +w.to, t = transactions.filter(x => !x.deleted && x.loggedBy === u && on(Date.parse(x.date))).sort((a, c)=> Date.parse(a.date) - Date.parse(c.date))[0], e = activityEvents.filter(x => x.type === 'login' && x.uid === u && on(x.atMs)).sort((a, c)=> a.atMs - c.atMs)[0], clock = ms => logTimeFormat.format(new Date(ms)), n = nameFor(u);
+      return say(e ? `${n} signed in at ${clock(e.atMs)}.` : t ? `${n} logged a first transaction at ${clock(Date.parse(t.date))}.` : `I see nothing from ${n} ${b.when ? w.label : 'today'}.`, [e && t ? `First transaction at ${clock(Date.parse(t.date))}.` : '', 'Ledger sees when someone signs in or logs something, not when they walk in.'], [`How many hours did ${n} work today?`, `How is ${n} doing?`], { needs: true });
+    }
+    if(id === 'ideas') return idea(meanIdeas(f, own), 0, own && f.l.length ? 'Start here: ' : '');
+    if(id === 'slow'){ const l = meanIdeas(f, own).filter(x => x.worth <= 3 || /airtime/.test(x.text)), up = own && f.beforeAny && f.month / Math.max(1, f.date) > f.before / 30; keep({ id: 'ideas', slow: 1, i: 0, why: l[0].why }); return { needs: true, text: up ? "I hear you. The figures aren't as bad as it feels, though." : 'I hear you. Slow days happen to every shop, and there are things to try.', lines: [own && f.beforeAny ? `This month brings about ${fmt(Math.round(f.month / f.date))} a day. Last month brought ${fmt(Math.round(f.before / 30))}.` : '', `Try this first: ${l[0].text} ${l[0].lines[0]}`].filter(Boolean), next: ['Another idea', ...(own ? ['When is the shop quiet?', 'What is hurting my profit?'] : ['Tell me about customers'])] }; }
+    if(id === 'nextidea'){ if(talk.id === 'lesson') return meanSay({ ...b, ask: 'lesson' }, talk); if(talk.id !== 'ideas') return null; let l = meanIdeas(f, own); if(talk.slow) l = l.filter(x => x.worth <= 3 || /airtime/.test(x.text)); const i = talk.i + 1; if(i >= l.length) return { text: 'Those are all my ideas for now.', lines: ['Pick one and try it for two weeks. One idea done beats ten remembered.'], next: ['Tell me the truth about my business', 'Tell me a story'].slice(own ? 0 : 1) }; const a = idea(l, i); if(talk.slow) meanLast.slow = 1; return a; }
+    if(id === 'whyso') return talk.why ? { text: talk.why, lines: ['That is from your own records or from how POS shops work, not a guess about you.'], next: talk.id === 'ideas' ? ['Another idea'] : [] } : null;
+    if(id === 'hurting'){
+      const l = [f.shortSum > 0 && [f.shortSum, `${fmt(f.shortSum)} short in ${meanMany(f.short.length, 'report')}.`], f.lost > 0 && [f.lost, `${fmt(f.lost)} lost on ${meanMany(f.losing.length, 'transaction')} charged below cost.`], f.owed > 0 && [f.owed / 10, `${fmt(f.owed)} outside with ${meanMany(f.owing.length, 'customer')}${f.late.length ? `, ${f.late.length} of them late` : ''}.`]].filter(Boolean).sort((a, c)=> c[0] - a[0]);
+      return say(l.length ? `Mostly this: ${l[0][1]}` : 'Nothing big. Your records for the last 30 days look clean.', [...l.slice(1).map(x => x[1]), f.taken > 0 ? `The terminals took ${fmt(f.taken)} of the ${fmt(f.fees)} you charged. That one is normal.` : '', 'All from the last 30 days.'], ['Give me an idea', 'Why were we short this month?', 'Who is overdue?']);
+    }
+    if(id === 'strong'){
+      const ok = f.reps.length - f.short.length, l = [f.net > 0 && `You made ${fmt(f.net)} in the last 30 days, over ${meanMany(f.n, 'day')}.`, ok > 0 && `${ok} of ${meanMany(f.reps.length, 'report')} had nothing missing.`, f.beforeAny && f.month > f.before && 'This month is already better than last month.', !f.losing.length && f.l.length && 'No transaction lost money.', !f.late.length && f.owing.length && 'Nobody who owes you is late.'].filter(Boolean);
+      return say(l[0] || 'You write things down. Many shops never do, and it is where every strong shop starts.', [...l.slice(1), l.length ? 'And you write things down. Many shops never do.' : ''], ['What is hurting my profit?', 'Give me an idea']);
+    }
+    if(id === 'truth'){
+      let s = 10; const gap = f.net > 0 ? (f.shortSum + f.lost) / f.net : f.shortSum + f.lost > 0 ? 1 : 0; s -= gap > .5 ? 3 : gap > .15 ? 2 : gap > 0 ? 1 : 0; s -= f.late.length > 2 ? 2 : f.late.length ? 1 : 0; s -= f.beforeAny && f.end < f.before * .9 ? 2 : 0; s -= f.net <= 0 ? 3 : 0; if(!f.l.length) return say('There is nothing in the last 30 days to judge by.');
+      return say(`${Math.max(1, s)} out of 10, from your last 30 days.`, [`Good: ${f.net > 0 ? `it makes money, about ${fmt(Math.round(f.a))} each day you open.` : 'you keep records, so you can see where it hurts.'}`, f.shortSum + f.lost > 0 ? `Weak: ${fmt(money2(f.shortSum + f.lost))} went on shortages and transactions charged below cost.` : 'Nothing is leaking that I can see.', f.late.length ? `Watch: ${meanMany(f.late.length, 'customer')} late to pay you.` : '', f.beforeAny ? `${f.end >= f.before ? 'It is on course to match or pass' : 'It is behind'} last month.` : '', f.enough ? "It is only what the records show. They can't see your rent, light or salaries." : early], ['What is hurting my profit?', 'What are my strengths?', 'Give me an idea']);
+    }
+    if(id === 'todo'){
+      const day = dayKey(new Date()), h = new Date().getHours(), l = [], open = own ? openCases() : [], done = partsIn(counts[day] || {}); if(h >= 6 && !done.includes('opening')) l.push('Count and save the Morning report.'); if(h >= 21 && !done.includes('closing')) l.push('Count and save the Night report.');
+      if(open.length) l.push(`Settle what is still open: ${open[0].text}.${open.length > 1 ? ` And ${open.length - 1} more.` : ''}`); if(f.late.length) l.push(`Remind ${f.late.slice(0, 2).map(p => p.name).join(' and ')}${f.late.length > 2 ? ` and ${f.late.length - 2} more` : ''} to pay.`); if(padDraft()) l.push('Finish the report you started with me.');
+      return say(l.length ? `${meanMany(l.length, 'thing')} to do, the first one first:` : 'Nothing is waiting. You are up to date.', l.length ? l.map((x, i) => `${i + 1}. ${x}`) : ['Use the time to sort your change and greet people passing.'], [open.length ? 'What is still open?' : '', f.late.length ? own ? 'Who is overdue?' : 'Who owes?' : '', 'Work out my report', 'Give me an idea'].filter(Boolean));
+    }
+    if(id === 'fewer') return say(f.fees ? `The terminals took ${fmt(f.taken)} of the ${fmt(f.fees)} you charged in the last 30 days.` : 'Nothing is logged in the last 30 days to work from.', [f.term.length > 1 && f.term[0].each > f.term[f.term.length - 1].each ? `${f.term[0].p} leaves you the most on withdrawals: ${fmt(f.term[0].each)} for every ₦10,000. Use it first.` : 'Use the terminal that takes the least for each amount.', 'One large withdrawal usually costs you less than two small ones. Never split one to earn more.', "Ask your terminal company's agent for a better rate when your volume grows."], ['Which terminal is cheaper?', 'Is it better to charge more or have more customers?']);
+    if(id === 'price'){
+      const each = f.l.length ? f.net / f.l.length : 0, fee = f.l.length ? f.fees / f.l.length : 0, down = Math.round(fee * .2 / 10) * 10, need = each > down && down > 0 ? Math.ceil(f.l.length * each / (each - down)) - f.l.length : 0;
+      return say('More customers, as long as each one still pays more than the terminal takes.', [f.l.length ? `You keep about ${fmt(Math.round(each))} from each transaction now.` : '', need ? `If you took ${fmt(down)} off each charge, you would need about ${need} more transactions in 30 days just to stay where you are.` : each && down ? 'There is little room to go lower: a cut would leave you almost nothing.' : '', 'A small rise loses few people if the service is good. A big one sends them next door.', 'Try a change on one amount for two weeks, and compare.'], ['What are my charges?', 'Give me an idea', 'How do I beat the other POS agents?']);
+    }
+    if(id === 'second'){ const ok = f.reps.length ? (f.reps.length - f.short.length) / f.reps.length : 0; return say(!f.enough ? 'It is too early to say from your records.' : ok > .8 && f.net > 0 ? 'You could start planning it.' : 'Not yet. Make this one steady first.', [f.l.length ? `This shop brings about ${fmt(Math.round(f.a))} each day you open.` : '', f.reps.length ? `${f.reps.length - f.short.length} of ${meanMany(f.reps.length, 'report')} had nothing missing. A second shop doubles whatever goes wrong here.` : '', 'It needs its own cash, its own terminal, three months of rent, and one person you trust.', 'Never move the capital of this shop into the new one.'], ['Tell me the truth about my business', 'How do I add another shop?']); }
+    if(id === 'machine'){ const busy = Math.max(0, ...Object.values(f.hours).map(l => l.length / Math.max(1, new Set(l.map(t => dayKey(new Date(t.date)))).size))); return say(busy >= 8 ? 'Yes, it may pay for itself.' : 'Only as a spare, from what I can see.', [f.l.length ? `Your busiest hour has about ${meanMany(Math.max(1, Math.round(busy)), 'transaction')}.${busy >= 8 ? ' People are likely waiting.' : ' One terminal can handle that.'}` : '', 'A second one from another company still saves you when the network fails.', 'Each terminal needs money of its own in it.'], ['When is the shop quiet?', 'How do I add a terminal?']); }
+    if(id === 'raise') return say('Look at the work first, then at what the shop can carry.', [f.n ? `The shop brings about ${fmt(Math.round(f.a * 26))} in a month of 26 days, before rent, light and pay.` : '', 'A raise suits someone who counts well, treats people well and stays honest when nobody is looking.', 'Not sure yet? Start with a bonus for a month with no shortage. You can stop a bonus. You cannot easily stop a raise.'], [b.found.who ? `How is ${b.found.who} doing?` : 'How are my staff doing?', 'What are my staff doing right?']);
+    if(id === 'fail') return say('Rarely from lack of customers. Mostly from inside.', ['They spend the capital, a little at a time.', 'They give credit and do not write it down.', 'They lose one big scam because they trusted a screenshot.', 'They do not count daily, so a small leak runs for months.', 'You are already ahead: you write everything down.'], own ? ['What is hurting my profit?', 'Common scams'] : ['Common scams', 'Give me an idea']);
+    if(id === 'rivals') return say("Don't fight on price. Win on being sure.", ['People go where there is always cash, small notes, and no surprise in the charge.', 'Greet first, be quick, and fix a failed transaction without shouting. They will remember you.', 'If someone near you is much cheaper, they are earning almost nothing. Few can keep that up.'], ['Another way to grow my business', 'Should I lower my charges?'].slice(0, own ? 2 : 1));
+    if(id === 'nocash') return say('More people withdraw than bring cash to you. That is normal for a POS shop.', ['Tell people who bring cash that you take transfers and deposits. Shops and bus drivers often have cash to send.', 'Move money from the terminal to the bank early, and collect cash before the busy hour.', 'Set a level where you stop large withdrawals and keep cash for the small ones. They pay better for each naira.'], own ? ['How much cash should I keep?', 'When is the shop quiet?'] : ['Give me an idea']);
+    if(id === 'staffgo') return say('Good people stay where they are paid on time and spoken to well.', ['Ask what is making them think of leaving, and listen to the end before you answer.', 'A small bonus for a month with no shortage costs less than training someone new.', 'Always have a second person who knows the work. No shop should stop because one person left.'], ['What are my staff doing right?', 'How do I motivate my staff?']);
+    if(id === 'latestaff') return say('In private, calmly, and about one thing only.', ['Say what you saw: “You came at 9 today, and we open at 7.”', 'Ask what happened, and listen. There may be a reason you can fix.', 'Agree on what happens next time, and end with something they do well.', 'If it repeats, write it down with the date. Then the talk is about facts, not feelings.'], ['How are my staff doing?', 'How do I motivate my staff?']);
+    if(id === 'trust') return say('Then let the counting do the trusting for you.', ['Two people count at every handover, and both see the figure.', 'Look at who was on duty when reports came out short, before you suspect anyone.', 'Say it to all of them as a rule of the shop, so no one feels accused.', 'If it is a feeling with nothing behind it, give it time. Good workers leave when they are watched like thieves.'], ['Who was short this month?', 'How are my staff doing?', 'How do I know a staff is stealing?']);
+    if(id === 'profcap') return say('Capital is the seed. Profit is the harvest.', ['Capital is the money you work with: the cash and what is in the terminals. It should stay the same.', 'Profit is what the work adds on top: your charge, less what the terminal takes.', 'Eat the harvest, never the seed. A shop dies when the capital is spent as if it were profit.'], own ? ['Is my capital complete?', 'How much can I take out?'] : ['What is float?', 'Give me an idea']);
+    if(id === 'float') return say('Float is the money you need in hand so that you can say yes.', ['Think of a boy selling water with ten bottles. When the ten are finished, he cannot sell, even if a hundred people come.', 'Your cash is like the bottles. A withdrawal takes some out, and a transfer brings some in.', 'Too little, and you send people away. Too much, and it only invites thieves.'], own ? ['How much cash should I keep?', 'What is the difference between profit and capital?'] : ['What is the difference between profit and capital?']);
+    if(id === 'lesson'){ const i = talk && talk.id === 'lesson' ? (talk.i + 1) % MEAN_LESSONS.length : new Date().getDate() % MEAN_LESSONS.length, x = MEAN_LESSONS[i]; keep({ id: 'lesson', i, why: x[1] }); return { text: x[0], lines: [x[1]], next: ['Another one', 'Tell me a story', 'Give me an idea'] }; }
+    if(id === 'tired') return say(one([`You have been carrying a lot${name}. That is allowed to feel heavy.`, "Then let's go slower. Nothing here is running away."]), ['Drink some water and sit for five minutes. Tired people miscount.', 'Is it your body, or is it something on your mind?'], ['Something is bothering me', 'It is only my body', 'Tell me a story']);
+    if(id === 'hardday') return say(one([`I'm sorry${name}. Some days take more than they give.`, `That sounds like a long one${name}. You still got through it.`]), ['What made it hard: a customer, the money, or people around you?'], ['A customer insulted me', 'The money is not complete', 'I am tired']);
+    if(id === 'quit') return say("Don't decide it on a bad day. But it is a fair question, so let's look at it properly.", [own && f.l.length ? `Your records say: ${fmt(f.net)} profit from ${meanMany(f.n, 'day')} in the last 30.${f.beforeAny ? ` Last month made ${fmt(f.before)}.` : ''}` : '', 'Is it the money, the stress, or something outside work? Each has a different answer.', own ? 'Give yourself a date, two weeks from now, and one thing to fix before it. Then decide with a clear head.' : 'Before you go, tell the owner what is wrong. Sometimes it can be fixed.'], own ? ['Tell me the truth about my business', 'Give me an idea', 'I am tired'] : ['Give me an idea', 'I am tired']);
+    if(id === 'unseen') return say(one([`I hear you${name}. It is hard to give your best and have nobody say so.`, `That hurts${name}. Effort should be seen.`]), [own ? 'You are the one who keeps the whole thing standing. People often forget to thank the person at the top.' : 'Your work is here in the records, every transaction and every report. It counts, even on days when nobody says it.', own ? 'Thank someone else today. It is often how it starts to come back.' : 'Tell the owner one thing you did well this week. Some people only notice what they are shown.'], own ? ['What are my strengths?', 'I am tired'] : ['How am I doing?', 'Tell me a story']);
+    if(id === 'proud') return say(one([`I love to hear that${name}!`, `Well done${name}! You earned that one.`]), ['Remember what you did differently, so you can do it again.', own ? 'Tell your staff too. A thank-you today makes tomorrow easier.' : 'Tell the owner too. Good news should travel.'], own ? ['Tell staff thank you for your hard work today', 'What are my strengths?', 'How much did we make today?'] : ['How am I doing?', 'Tell me a story']);
+    if(id === 'problem') return say(one([`I'm listening${name}. What is it about?`, `Let's think about it together${name}. Which one is closest?`]), ['Tell me in your own words, or tap one. I will say so if it is beyond me.'], own ? ['Money', 'My staff are the problem', 'A customer insulted me', 'Home and family'] : ['A customer insulted me', 'I made a mistake', 'Home and family', 'My boss is angry']);
+    if(id === 'homefront') return say("Home first, then the shop. Money can wait an hour, and people shouldn't have to.", ['Ask one question and only listen: “What is hurting you most?” Do not defend yourself yet.', 'If it is about time, promise one small thing you can truly keep, like closing at 7 on Sundays.', 'Say sorry for your own part only, without “but”.'], ['How do I manage my time?', 'I am tired']);
+    if(id === 'mistake') return say('It happens to every person who works. What kind was it?', ['Whatever it is, do not hide it. A mistake told early is small. One found later looks like theft.'], ['I gave a customer too much money', 'I logged a wrong amount', 'I sent money to the wrong account']);
+    if(id === 'overgave') return say('Act now, while they still remember it.', ['Check the drawer first: count the cash, so you know the exact amount.', 'Call or go to them kindly: “I think I gave you more than I should. Can we check together?” Most honest people return it.', 'Write down the name, amount and time. If they agree to bring it later, put it in Pending.', own ? '' : 'Tell the owner today, before the report shows it.'], ['How do I add someone to Pending?', 'I gave the wrong amount']);
+    if(id === 'accused') return say('Stay calm. Your records will speak for you.', ['Say: “I understand. Let us check it together now.” Do not argue in front of others.', 'Check the terminal history and the Transaction Log for the amount and the time.', 'Count the drawer with someone watching. If there is extra, you will both see it.', own ? 'If they are right, apologise and pay at once. If not, show them the record politely.' : 'If it gets loud, call the owner, and do not pay from your own pocket under pressure.'], ['A customer is angry', 'How do I check a transaction?']);
+    if(id === 'insulted') return say(one([`I'm sorry${name}. That hurts, and you did not deserve it.`, `Nobody should talk to you like that${name}. I'm sorry.`]), ['Most of the time it is about their own day, not about you.', 'Do not reply in the same voice. Serve the next person well, and you have won.', 'If they threatened you, tell the owner and do not stay alone with them.'], ['A customer is angry', 'Tell me a story', 'I am tired']);
+    if(id === 'kinloan') return say('Help from your own pocket, never from the shop.', [own ? 'Capital that is lent out cannot serve tomorrow\'s customers.' : 'The money in the drawer belongs to the shop. Lending it, even to family, can cost you your job.', 'Give only what you can lose without anger, and call it a gift in your heart.', 'You can say: “All the money is working in the shop now. I can give you this small one.”', 'If it must be a loan, agree on the amount and the date in writing.'], own ? ['How much can I take out?', 'Who owes me?'] : ['How do I save money?']);
+    if(id === 'windfall') return say('Do nothing with it for one week. Then share it out.', ['First: clear any debt that grows, such as a loan app.', 'Then: put away one month of what you spend, where you cannot touch it easily.', own ? 'Then: if the shop runs out of cash often, add some to your capital.' : 'Then: use some to learn a skill that earns.', 'Leave a little to enjoy. And if anyone promises to double it, that is a scam.'], own ? ['Why do I keep running out of cash?', 'How do I save money?'] : ['How do I save money?', 'Common scams']);
+    if(id === 'startsave') return say('Save first, then spend what is left. Not the other way round.', ['Start so small that it feels silly: ₦200 a day is about ₦6,000 a month.', 'Do it at the same time every day, and keep it somewhere that is hard to open.', 'Give it a name: rent, school, a terminal. People do not steal from a savings with a name.'], ['Give me a business lesson', own ? 'How much can I take out?' : 'How am I doing?']);
+    if(id === 'aboutme') return say(own ? "I can only see your records, but I like what they say: you check, and you ask." : 'You ask before you guess. In this work, that is worth more than speed.', [own && f.reps.length ? `${meanMany(f.reps.length, 'report')} saved in the last 30 days. Many owners never count at all.` : '', own ? 'Good bosses pay on time, say thank you, and correct in private. Only your staff can tell you about those.' : ''], own ? ['What are my strengths?', 'What is hurting my profit?'] : ['How am I doing?', 'Give me an idea']);
+    if(id === 'ifyou'){ const l = meanIdeas(f, own); keep({ id: 'ideas', i: 0, why: l[0].why }); return { needs: true, text: `If it were my shop, I would do this first: ${l[0].text[0].toLowerCase()}${l[0].text.slice(1)}`, lines: [l[0].why, ...l[0].lines, 'But you see things I cannot, so you decide.'], next: ['Another idea', 'Why do you say that?'] }; }
+    if(id === 'belief') return say("I'm an app, so faith is not mine to have. I respect yours.", ['Many people here say it gives them patience on hard days, and that shows in how they treat customers.'], ['Give me a business lesson', 'Tell me a story']);
+    if(id === 'vote') return say("I don't take sides, and I can't see the future.", ['Look at what each one has done, not only what they promise. Then let it be your own choice.', 'In the shop, it is best to leave politics outside. You need customers from every side.'], ['Tell me a story', 'Give me a business lesson']);
+    if(id === 'worldnow') return say("That kind of thing changes, and I can't look it up from here.", ['I work without the internet, so I would only be guessing. A quick search on your phone will tell you.', 'Your shop, your money and your customers: those I can answer.'], ['Tell me a fun fact', own ? 'How is business?' : 'How am I doing?']);
+    if(id === 'human') return say(/chatgpt|smart|better/.test(b.q.toLowerCase()) ? 'No. ChatGPT knows far more about the world. I know your shop.' : "I'm not a person. I'm the part of Ledger that reads your records and talks with you.", ['I work on your own phone, from rules and examples, and I say so when I do not know.', 'What I do best: your money, your reports, your customers and a good story.'], ['What can you do?', own ? 'Tell me the truth about my business' : 'How am I doing?']);
+    if(id === 'cook') return say(one(["No hands, no kitchen, no voice! I only burn figures, and I try not to.", 'Not me. But I can count the money for the pepper.']), ['What I can do for fun: a story, a riddle, a joke, or something you may not know.'], ['Give me a riddle', 'Tell me a joke', 'Tell me a fun fact']);
+    if(id === 'love') return say(/life|here/.test(b.q) ? 'People have asked that for thousands of years. Most end up near the same place.' : /happ/.test(b.q) ? 'Mostly small things, done often, with people you care about.' : 'Caring about someone enough to do the boring things for them, every day.', [/life|here/.test(b.q) ? 'Be useful to someone, keep people you love close, and do honest work you can be proud of.' : /happ/.test(b.q) ? 'Enough sleep, honest work, someone to laugh with, and not comparing your life with other people\'s.' : 'Not a feeling that comes and goes: a choice. Being there, telling the truth, and staying kind when it is hard.', 'What does it mean to you?'], ['Life advice', 'Tell me a story']);
+    if(id === 'chat'){ const l = own ? [['If the shop made twice as much from tomorrow, what would you change first?', ['Open another shop', 'Pay my staff more', 'Save it']], ['Which customer always makes you smile, and why?', ['Tell me about customers', 'Tell me a story']], ['What is one thing about the shop that you keep postponing?', ['What have I forgotten to do?', 'Give me an idea']]] : [['What is the kindest thing a customer has done for you?', ['Tell me about customers', 'Tell me a story']], ['If you owned this shop, what would you change first?', ['Give me an idea', 'Tell me a story']], ['What do you want to be doing in five years?', ['Life advice', 'How do I save money?']]], i = ((talk && talk.id === 'chat' ? talk.i : new Date().getDate()) + 1) % l.length; keep({ id: 'chat', i }); return { text: `I'd like that${name}. ${l[i][0]}`, lines: ['Answer any way you like. Or we can talk about work, money, home, or nothing serious at all.'], next: [...l[i][1], 'Ask me another question'] }; }
+    if(id === 'sleepless') return say('Take it out of your head and put it on paper.', ['Write down the three things worrying you, and one small step for each. They will still be there in the morning, and smaller.', 'Put the phone down after that. Breathe in for four counts, and out for six, ten times.', 'If it goes on for weeks, please talk to a doctor or someone you trust.'], ['Something is bothering me', 'Tell me a story']);
+    return null;
   }
   // ---------- Several steps in one question ----------
   // "Add today's withdrawals and transfers, remove the charges, then compare with yesterday": each figure is taken
@@ -11269,6 +11569,11 @@
   // What a message is about: an answer from the desk, or the questions in it, one by one.
   function askSort(q){
     q = q.replace(/\bsince (this )?morning( till now)?\b/i, 'today').replace(/\btoday\b(.*)\btoday\b/i, 'today$1').trim();
+    if(newsAsk(q)) return { mine: deskSay(q) };
+    const means = meanAsk(q); if(means && means.mine) return means; meanLast = null; if(means) q = means.q;
+    // "Has Mama Ada paid?", about someone who is nowhere in Pending: said plainly.
+    const payer = !/\d/.test(q) && ` ${askWords(q).join(' ')} `.match(/^ (?:did|has|have) ((?:mama|papa|mr|mrs|madam|oga|alhaji|alhaja|baba|iya|chief|sister|brother|aunty|uncle|miss|dr|pastor) [a-z]+(?: [a-z]+)?) (?:come to |yet |already )*(?:bring|brought|pay|paid|return|returned|settle|settled|cleared?) /);
+    if(payer && !allPending().some(p => payer[1].split(' ').slice(1).some(w => askWords(p.name).includes(w)))) return { mine: { text: `I find nobody called ${payer[1].replace(/\b[a-z]/g, c => c.toUpperCase())} in Pending.`, lines: ['It may be written under another name, or it was never put in Pending.'], next: ['Who owes me?', 'Who paid back this month?'], needs: true } };
     const mine = deskSay(q) || ((longAsk(q) || []).length > 1 ? null : longSay(q)); if(mine) return { mine };
     const asks = longAsk(q) || (askWords(q).length >= LONG_FROM && /\bthis (week|month)\b/i.test(q) && /\blast (week|month)\b/i.test(q) && /\b(slow|slower|down|better|worse|good|bad|low|drop\w*|poor|dull)\b/i.test(q) ? [`compare this ${/this week/i.test(q) ? 'week' : 'month'} with last ${/last week/i.test(q) ? 'week' : 'month'}`] : null);
     if(asks && asks.length === 1 && /\b(any|a|the) (new )?(notes?|messages?|handover)\b.*\b(for me|left|last (person|staff)|previous)\b/i.test(asks[0])){ const a = padAsk('any note for me'); if(a) return { mine: a }; }
@@ -11590,7 +11895,7 @@
   }
   // ---------- It speaks first ----------
   // One message at a time, in the corner: the most pressing thing not yet seen, or a hello once a day. ✕ puts it away
-  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Control Center and every full page cover it.
+  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Filter and every full page cover it.
   let mindOn = null, mindTimer = null;
   const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
   function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
@@ -11710,7 +12015,7 @@
   }
   function openNotice(x){
     if(!x) return;
-    // Another shop's, or from inside Control Center: Ledger opens afresh at the right place.
+    // Another shop's, or from inside a page: Ledger opens afresh at the right place.
     if(x.shop !== bizId || sideOpen() || $('#calcCard').classList.contains('calc-full')){ const problem = switchShop(x.shop, x.go); if(problem) setStatus(problem, 'error'); return; }
     sheetFocus = null;
     if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return goTo(x.go); }
@@ -11719,8 +12024,12 @@
   }
   function goTo(go){
     if(!go || !role) return;
+    if(perfOpen() && go.card){ // what it goes to is on the main screen
+      if(history.state && history.state.ledgerPerf) window.addEventListener('popstate', ()=> setTimeout(goTo, 60, go), { once: true }); else setTimeout(goTo, 60, go);
+      return performancePage.close();
+    }
     if(go.sheet){ teachOpen = null; openSheet(go.sheet); if(go.ask){ passQuit(); ask(go.ask); } return; }
-    if(go.page === 'activity'){ if(role === 'owner'){ openSide(); $('#activityToggle').click(); } return; }
+    if(go.page === 'activity'){ if(role === 'owner') goToPage('activity'); return; }
     if(go.card === 'entry') return fillEntry(go.fill);
     if($(`#${go.card}Content`).style.display !== 'block') $(`#${go.card}Toggle`).click();
     const card = $(`#${go.card}Toggle`).closest('.card');

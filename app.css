@@ -89,7 +89,6 @@
   .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
-  header.top .brand-mark{ width:42px; height:42px; border-radius:13px; }
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
@@ -209,42 +208,14 @@
   @media (min-width: 1024px){
     .wrap{ max-width: 100%; width: 100%; padding: 28px 32px 8px; }
     .top-bar{ margin-left: -32px !important; margin-right: -32px !important; padding-left: 32px !important; padding-right: 32px !important; }
-    /* Equal columns at least 320px wide. When the window is too narrow for all of them
-       (e.g. a 1366-1536px laptop) the rest wrap onto another row in the same columns,
-       instead of running off the side of the screen. */
-    .dashboard-row{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      align-items: start;
-      gap: 18px;
-      padding-bottom: 10px;
-    }
-    /* Wide enough for four columns: Log a Transaction, Transaction Log, Performance
-       Overview and Calculator on the first row; Educational & Safety Tips and Settings on
-       the next. */
-    @media (min-width: 1400px){
-      .dashboard-row{ grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    }
+    /* Log a Transaction, Transaction Log, Daily Reports and Pending: side by side, or two by two in a narrower window. */
+    .dashboard-row{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; padding-bottom: 10px; }
+    @media (min-width: 1280px){ .dashboard-row{ grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     .dashboard-row > .card{
       min-width: 0;
       margin-bottom: 0;
     }
-    /* The open Calculator and Transaction Log cards match the Log a Transaction card's
-       height (measured by the page). The keypad stretches to fit; the log scrolls inside. */
-    #calcCard.calc-open-inline:not(.calc-full){ height: var(--entry-card-h, auto); display:flex; flex-direction:column; }
-    /* Like the full-screen calculator: four fixed sections (history, running answer, display,
-       keypad) sized by the card alone, so a long sum or the opened history never squeezes the
-       keypad; the history and the display scroll inside themselves. */
-    #calcCard.calc-open-inline:not(.calc-full) #calcBody{ display:grid !important; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 22px 13% 64%; row-gap: 6px; flex:1; min-height:0; }
-    #calcCard.calc-open-inline:not(.calc-full) #calcHistoryWrap{ grid-row: 1; min-height: 0; margin: 0; overflow: hidden; display:flex !important; flex-direction:column; }
-    #calcCard.calc-open-inline:not(.calc-full) #calcHistoryWrap[style*="none"]{ display:none !important; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-history-header, #calcCard.calc-open-inline:not(.calc-full) .calc-history-latest{ flex: none; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-history{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
-    #calcCard.calc-open-inline:not(.calc-full) #calcPreview{ grid-row: 2; min-height: 0; margin: 0; align-self: end; }
-    #calcCard.calc-open-inline:not(.calc-full) #calcDisplay{ grid-row: 3; height: 100%; min-height: 0; max-height: none; margin: 0; overflow-y: auto; display:flex; flex-direction:column; padding: 8px 14px; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-expr{ margin-top: auto; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-grid{ grid-row: 4; height: 100%; min-height:0; grid-auto-rows: 1fr; }
-    #calcCard.calc-open-inline:not(.calc-full) .calc-btn{ aspect-ratio:auto; min-height:0; }
+    /* The open Transaction Log matches the Log a Transaction card's height (measured by the page) and scrolls inside. */
     #txLogCard:has(#logContent[style*="block"]){ height: var(--entry-card-h, auto); display:flex; flex-direction:column; }
     #txLogCard:has(#logContent[style*="block"]) #logContent{ flex:1; min-height:0; max-height:none; }
     /* Settings open as a dropdown of the same height, scrolling inside; the full-screen
@@ -272,25 +243,17 @@
     }
     /* Visual reorder only — DOM order is unchanged, so mobile stacking is unaffected. */
     #txLogCard{ order: 1; margin-bottom: 18px; }
-    #perfCard{ order: 1; margin-bottom: 18px; }
-    /* On a PC the Calculator comes before Educational & Safety Tips and Settings, so those
-       two start the next row; on a phone the page order applies (Tips before Calculator). */
-    .dashboard-row > #calcCard{ order: 1; }
     #safetyCard{ order: 2; margin-bottom: 0; }
     .dashboard-row > #settingsCard{ order: 3; }
     .dashboard-row > .cash-card{ order: 2; }
     /* Once open, Performance Overview and Educational & Safety Tips are exactly as tall as
        the Log a Transaction card (like the other open cards) and scroll inside, so they
        never grow past their neighbours or push the next row down the page. */
-    .dashboard-row > .stack-col:has(#summaryContent[style*="block"]){ height: var(--entry-card-h, auto); }
     #safetyCard:has(#safetyContent[style*="block"]){ height: var(--entry-card-h, auto); }
-    #perfCard:has(#summaryContent[style*="block"]){ flex: 1 1 0; margin-bottom: 0; }
-    #perfCard:has(#summaryContent[style*="block"]),
     #safetyCard:has(#safetyContent[style*="block"]){ min-height: 0; display: flex; flex-direction: column; }
-    #perfCard:has(#summaryContent[style*="block"]) > .log-toggle,
     #safetyCard:has(#safetyContent[style*="block"]) > .log-toggle{ flex: none; }
-    #summaryContent[style*="block"], #safetyContent[style*="block"]{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; scrollbar-width: none; }
-    #summaryContent[style*="block"]::-webkit-scrollbar, #safetyContent[style*="block"]::-webkit-scrollbar{ display: none; }
+    #safetyContent[style*="block"]{ flex: 1; min-height: 0; max-height: none; overflow-y: auto; scrollbar-width: none; }
+    #safetyContent[style*="block"]::-webkit-scrollbar{ display: none; }
   }
 
 
@@ -367,27 +330,19 @@
   /* The Filter is in three groups: Period, Terminal and Logged by. */
   #filterCard .tabs, #filterCard .provider-filter{ margin-bottom: 0; }
   .filter-group{ margin: 0 -14px; padding: 12px 14px 14px; border-top: 1px solid var(--line-soft); }
+  .filter-group:first-child{ padding-top: 0; border-top: none; }
   .filter-group:last-child{ padding-bottom: 0; }
   .filter-group:has(> #loggedByFilter[style*="none"]){ display: none; }
   .filter-label{ margin-bottom: 10px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
   #filterCard #customDateWrap{ margin-top: 12px; }
   #filterCard #customDateStatus{ margin-bottom: 0 !important; }
   /* The Filter card in the side menu: always open, with a plain heading. */
-  .filter-card-head{ display:flex; align-items:center; justify-content:center; gap:8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 700; margin: 0 0 12px; }
   #sideCards > #filterCard{ margin: 0 0 20px; padding: 16px 14px; border-width: 1px; border-radius: 16px; box-shadow: none; }
   /* Activity, Settings and Tips are one list, like the list in Settings. */
   #sideCards > :is(#activityCard, #safetyCard):not(.tips-full), #sideCards > #settingsCard:not(.settings-full){ margin: 0; padding: 0; border: 1px solid var(--line-soft); border-bottom: none; border-radius: 0; background: var(--surface); box-shadow: none; }
   #sideCards > #activityCard:not(.tips-full){ border-radius: 16px 16px 0 0; }
   #sideCards > #safetyCard:not(.tips-full){ border-bottom: 1px solid var(--line-soft); border-radius: 0 0 16px 16px; }
   body[data-role="staff"] #sideCards > #safetyCard:not(.tips-full){ border-radius: 16px; }
-  #sideCards .menu-row{ display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 58px; margin: 0; padding: 10px 14px !important; border-radius: inherit; text-align: left; font-family:'Inter',sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); -webkit-tap-highlight-color: transparent; }
-  #sideCards .menu-row .calc-title-icon{ flex: none; width: 21px; height: 21px; margin: 0; color: var(--muted-strong); }
-  #sideCards .menu-row .settings-row-value.live{ color: var(--profit); }
-  #sideCards .menu-row .menu-caret{ flex: none; display: flex; transform: none !important; color: var(--muted); }
-  .menu-caret svg{ width: 15px; height: 15px; }
-  #sideCards .menu-row:active{ background: var(--surface-3); }
-  #sideCards .menu-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; }
-  @media (hover: hover){ #sideCards .menu-row:hover{ background: var(--surface-3); color: var(--text); } }
   #filterCard #customDateRow{ margin-top: 0; }
   /* "Showing: Today · All · Everyone" at the top of Transaction Log and Performance Overview; tapping it opens the Filter. */
   .filter-summary{ display:block; position: relative; width:100%; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--muted-strong); font-family:'Inter',sans-serif; font-size: 12px; font-weight: 600; cursor:pointer; text-align:left; }
@@ -588,16 +543,14 @@
   .pdfbtn.main-btn, .pdfbtn.main-btn:hover{ border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
   #settingsContent > .settings-section:first-child, #settingsContent > .settings-section[style*="none"] + .settings-section{ margin-top: 0; }
   #calcCard{ position: relative; }
-  #calcCard.calc-open-inline:not(.calc-full) .calc-expand{ display:flex; }
   .calc-expand, .settings-expand{ display:none; position:absolute; left: 14px; top: 12px; width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--muted-strong); cursor:pointer; align-items:center; justify-content:center; padding:0; z-index: 1; -webkit-tap-highlight-color: transparent; }
   .calc-expand svg, .settings-expand svg{ width: 18px; height: 18px; }
   .calc-expand:hover, .settings-expand:hover{ color: var(--text); border-color: var(--mp); }
   /* Full-screen Educational & Safety Tips (like Settings). */
-  :is(#safetyCard, #activityCard).tips-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; height:auto !important; border:none; border-radius:0; box-shadow:none; background: var(--bg);
+  :is(#safetyCard, #activityCard, #perfCard).tips-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; height:auto !important; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex !important; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-  :is(#safetyCard, #activityCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  :is(#safetyCard, #activityCard).tips-full :is(#safetyToggle, #activityToggle){ display:none; }
-  :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width:720px; padding-bottom: 8px; }
+  :is(#safetyCard, #activityCard, #perfCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
+  :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width:720px; padding-bottom: 8px; }
   /* Month against last month (Performance Overview). */
   .month-head{ text-align: center; margin: 2px 0 14px; }
   .month-head strong{ display: block; font-family: 'Space Grotesk', sans-serif; font-size: 21px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -679,7 +632,6 @@
   #settingsCard.settings-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
   #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  #settingsCard.settings-full #settingsToggle{ display:none; }
   #settingsCard.settings-full .settings-gate{ flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:720px; margin:0 auto; }
   #settingsCard.settings-full #settingsContent{ flex:1; min-height:0; max-height:none; overflow-y:auto; overscroll-behavior: contain; margin-top: 0; padding-bottom: 8px; }
   /* The page behind the calculator is left scrollable (and given a little extra length) on
@@ -688,20 +640,47 @@
   html.calc-open body{ min-height: calc(100vh + 160px); }
   #calcCard.calc-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px); }
-  #calcCard.calc-full > #calcToggle{ display:none; }
   #calcCard.calc-full .calc-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:560px; margin: 0 auto 6px; }
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  /* Inside Control Center, Settings, Activity and Tips: Back (or the logo) on the left, these
-     in the middle and the X on the right, all one height, with the title centred under them. */
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right){ display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 10px 8px; }
-  #sideDrawer :is(.calc-topbar, .side-head) > .top-right{ grid-column: 2; justify-self: center; }
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.top-right > button, .calc-back, .side-close){ height: 40px; border-radius: 12px; }
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.theme-toggle, .text-size-toggle, .calc-back, .side-close, .side-logo){ width: 40px; min-width: 40px; padding: 0; }
-  #sideDrawer .side-head:has(> .top-right) .side-logo{ height: 40px; border-radius: 12px; }
-  .side-head:has(> .top-right) .side-title{ grid-row: 2; grid-column: 1 / -1; text-align: center; }
-  .calc-topbar:has(> .top-right) > .calc-topbar-title{ grid-row: 2; grid-column: 1 / -1; }
+  /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
+     one that is open), Notifications, Aa, day/dark and Sign out, and the X where there is one.
+     All one size, the logo's: 42px, or as big as lets all nine stand in one row on a phone.
+     Room is measured in the bar itself, so the smaller text size (Aa) counts too. */
+  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind{ container-type: inline-size; --tile: min(42px, (100cqw - 32px) / 9); --tile-gap: clamp(4px, (100cqw - 378px) / 8, 8px); }
+  /* On a computer Calculator, Performance Overview and Ask Ledger stand in it too. */
+  @media (min-width: 1024px){ .side-head{ --tile: min(42px, (100cqw - 40px) / 11); --tile-gap: clamp(4px, (100cqw - 462px) / 10, 8px); } .mind{ container-type: normal; } }
+  .top-right{ gap: var(--tile-gap); }
+  .top-nav{ display: contents; }
+  .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
+  .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
+  :is(.top-nav button, .mind-btn):active{ background: var(--surface-3); }
+  .top-right :is(.top-nav button, .home-btn):focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  @media (hover: hover){ :is(.top-nav button, .mind-btn):hover{ background: var(--surface-3); border-color: var(--muted); } }
+  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn, .top-bar .brand-btn .brand-mark, :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tile); min-width: 0; height: var(--tile); padding: 0; border-radius: calc(var(--tile) * .3); -webkit-tap-highlight-color: transparent; }
+  :is(.top-right :is(.top-nav button, .theme-toggle), .mind-btn) svg{ flex: none; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); }
+  .top-right :is(.theme-toggle, .signout-btn, .text-size-toggle:not([aria-pressed="true"])):not(:hover, .armed){ color: var(--text); background: var(--surface-2); }
+  .home-btn{ margin-right: auto; border: none; background: none; cursor: pointer; }
+  .home-btn .brand-mark{ width: 100%; height: 100%; border-radius: inherit; }
+  #activityToggle.live::after{ content: ''; position: absolute; top: 15%; right: 15%; width: 8px; height: 8px; border-radius: 50%; background: var(--profit); box-shadow: 0 0 0 2px var(--surface-2); }
+  /* Sign out is an icon like the others, and says so in words to confirm. */
+  .top-right .signout-btn:not(.armed){ font-size: 0; }
+  .top-right .signout-btn:not(.armed)::before{ content: ''; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); background: currentColor; -webkit-mask: var(--out) center/contain no-repeat; mask: var(--out) center/contain no-repeat;
+    --out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5.500A1.500 1.500 0 0 0 4 5.500v13A1.500 1.500 0 0 0 5.500 20H10M15 8l4 4-4 4M19 12H9.500'/%3E%3C/svg%3E"); }
+  .top-right .signout-btn.armed{ width: auto; padding: 0 11px; }
+  @container (max-width: 480px){ .top-right:has(.signout-btn.armed) .top-nav{ display: none; } }
+  :is(.calc-topbar, .side-head):has(> .top-right){ display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 12px 0 !important; }
+  :is(.calc-topbar, .side-head) > .top-right{ grid-column: 1; grid-row: 1; }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; text-align: center; }
+  /* The arrow back to the Settings list stands beside the page's title. */
+  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; }
+  /* Performance Overview has all four page icons in its row, so its X stands beside the title. */
+  #perfCard .calc-topbar:has(> .top-right) > .calc-back{ grid-row: 2; grid-column: 1 / -1; justify-self: end; margin: 0; position: relative; z-index: 1; }
+  /* These live beside the Filter, and show only when open. */
+  #sideCards > :is(#settingsCard:not(.settings-full), :is(#safetyCard, #activityCard, #perfCard):not(.tips-full)){ display: none; }
   .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
   .calc-back svg{ width:20px; height:20px; }
   .calc-topbar-title{ font-family:'Space Grotesk',sans-serif; font-size:13px; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; color: var(--muted); }
@@ -769,17 +748,8 @@
     .cash-card .field input[type="date"]:invalid::before{ content: 'Choose a date'; flex: 1; text-align: center; color: var(--muted); }
     .cash-card .field input[type="date"]:invalid::-webkit-date-and-time-value{ display: none; }
   }
-  /* Four columns wide: Pending and Daily Reports take half the row each, with their boxes spread across. */
-  @media (min-width: 1400px){
-    .dashboard-row > .cash-card{ grid-column: span 2; }
-    #pendingForm:not([hidden]){ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
-    #pendingForm > .row2{ display: contents; }
-    #pendingForm > .hint{ grid-column: 1 / -1; }
-    #pendingForm > .addbtn{ align-self: end; height: 48px; margin: 0 0 14px; }
-    #pendingList:has(.owed-item + .owed-item){ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
-    #countFields .row2:has(> :nth-child(3)){ grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    #countFields .row2:has(> :nth-child(4)){ grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  }
+  /* On a phone there is room below for the form to go to the top, clear of the keyboard. */
+  @media (max-width: 1023px){ .wrap:has(#pendingContent[style*="block"] #pendingForm:not([hidden])){ padding-bottom: 60vh !important; } }
   .cash-more{ margin-top: 14px; }
   .cash-more summary{ cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: center; padding: 6px 0; }
   .owed-item{ border-top: 1px solid var(--line-soft); padding: 12px 0; }
@@ -1178,7 +1148,7 @@
   .side-close svg{ width: 20px; height: 20px; }
   .side-cards > .card, .side-cards > #safetyCard, .side-cards > #settingsCard{ margin: 0 0 14px; max-width: none; width: auto; }
   /* A computer with a mouse closes the menu by moving away, Esc or clicking the page: no ×. */
-  @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none; } }
+  @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none !important; } }
   html.side-open, html.side-open body{ overflow: hidden; }
   /* (Clipped, not a scroller of its own, or the bar on top would come loose while the menu is open.) */
   html.side-open body{ overflow: clip; }
@@ -1189,10 +1159,10 @@
      behind it. Browsers without these units keep inset: 0. */
   /* (Screen units are divided by the text-size zoom (Aa), which would otherwise shrink them.) */
   @supports (height: 100lvh){
-    .side-drawer, #settingsCard.settings-full, :is(#safetyCard, #activityCard).tips-full{ bottom: auto; height: calc(100lvh / var(--app-zoom, 1)); }
+    .side-drawer, #settingsCard.settings-full, :is(#safetyCard, #activityCard, #perfCard).tips-full{ bottom: auto; height: calc(100lvh / var(--app-zoom, 1)); }
     .side-drawer{ padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 20px); }
-    #settingsCard.settings-full, :is(#safetyCard, #activityCard).tips-full{ padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 12px); }
-    :is(#safetyCard, #activityCard).tips-full{ height: calc(100lvh / var(--app-zoom, 1)) !important; } /* beats its own height:auto !important */
+    #settingsCard.settings-full, :is(#safetyCard, #activityCard, #perfCard).tips-full{ padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 12px); }
+    :is(#safetyCard, #activityCard, #perfCard).tips-full{ height: calc(100lvh / var(--app-zoom, 1)) !important; } /* beats its own height:auto !important */
   }
   /* On a phone the menu fills the screen (no strip of dimmed page beside it). */
   @media (max-width: 1023px){
@@ -1215,8 +1185,8 @@
   /* What's in Settings, Tips and Activity eases in, on the graphics chip only, so it stays
      smooth. The bar with the X stays still, so a quick tap on it never misses. */
   @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
-  #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
-  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent), .settings-cat-body{ animation: none; } }
+  #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
+  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent), .settings-cat-body{ animation: none; } }
   .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }
@@ -1430,16 +1400,24 @@
   .taught{ display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px 16px; } .taught + .taught{ border-top: 1px solid var(--line-soft); } .taught span{ flex: 1; min-width: 0; overflow-wrap: anywhere; } .taught b, .taught small{ display: block; color: var(--text); font-size: 13.5px; line-height: 1.4; } .taught small{ margin-top: 3px; color: var(--muted-strong); font-size: 12.5px; } .taught button{ flex: none; min-height: 40px; font-size: 13.5px; }
   /* The mind, in the corner: under every full page (900 and up), over the page itself. */
   /* Its centre is over the last of the five buttons in the phone browser's own bar, at any text size. */
-  .mind{ position: fixed; right: max(8px, calc(11.2vw / var(--app-zoom, 1) - 28px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 850; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; transition: visibility 0s .8s, opacity .2s .8s; } .mind[hidden], .mind-card[hidden]{ display: none; } .mind > *{ pointer-events: auto; }
-  .mind-btn{ display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: none; border-radius: 50%; background: var(--text); color: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.28); cursor: pointer; } .mind-btn svg{ width: 26px; height: 26px; }
-  .mind-card{ position: relative; width: min(310px, calc(100vw / var(--app-zoom, 1) - 32px)); border: 1.5px solid var(--line-soft); border-radius: 18px 18px 4px 18px; background: var(--surface); color: var(--text); box-shadow: 0 10px 34px rgba(0,0,0,.24); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
+  .mind{ position: fixed; left: 18px; right: 18px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 850; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; transition: visibility 0s .8s, opacity .2s .8s; } .mind[hidden], .mind-card[hidden]{ display: none; } .mind > *{ pointer-events: auto; }
+  /* On a phone the bottom row stands together in the middle, the size of the icons at the top, any message from Ledger above it. On a computer it is in the top row. */
+  .top-right .mind-row{ display: contents; } .mind > .mind-row .mind-btn{ box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+  .mind-row{ display: flex; flex: none; justify-content: center; gap: var(--tile-gap); pointer-events: none !important; } .mind-row > *{ pointer-events: auto; } .mind-btn[hidden]{ display: none; }
+  /* Calculator and Performance Overview are pages of their own, seen only when open. Performance
+     Overview is under the Filter, the bottom row and the messages, which all show over it. */
+  #calcCard:not(.calc-full), #perfCard:not(.tips-full){ display: none !important; }
+  .stack-col:has(> #perfCard){ display: contents !important; }
+  #perfCard.tips-full{ z-index: 840; }
+  #perfCard.tips-full #summaryContent{ padding-bottom: 84px; }
+  html:has(#perfCard.tips-full), html:has(#perfCard.tips-full) body{ overflow: hidden; } html:has(#perfCard.tips-full) body{ overflow: clip; }
+  .mind-card{ position: relative; width: min(310px, calc(100vw / var(--app-zoom, 1) - 32px)); border: 1.5px solid var(--line-soft); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 10px 34px rgba(0,0,0,.24); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
   .mind-open{ display: block; width: 100%; padding: 14px 52px 16px 14px; border: none; border-radius: inherit; background: none; color: inherit; font: 500 14.5px/1.45 'Inter', sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; } .mind-open small{ display: block; margin-top: 6px; color: var(--muted-strong); font-size: 12.5px; } .mind-open small[hidden]{ display: none; }
   .mind-from{ display: flex; align-items: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted-strong); } .mind-from b{ color: var(--text); } .mind-face{ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--surface); } .mind-face svg{ width: 17px; height: 17px; }
   .mind-x{ position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none; background: none; color: var(--text); cursor: pointer; } .mind-x svg{ width: 16px; height: 16px; }
   .mind-btn:focus-visible, .mind-open:focus-visible, .mind-x:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   /* On a computer it sits beside the button, below the Calculator's keys. */
-  @media (min-width: 600px){ .mind{ right: 16px; } }
-  @media (min-width: 1024px){ .mind{ flex-direction: row; } .mind-card{ width: 400px; } .mind-open{ padding-top: 11px; padding-bottom: 12px; } .mind-from{ margin-bottom: 6px; } }
+  @media (min-width: 1024px){ .mind{ left: auto; right: 32px; } .wrap:has(#mind:not([hidden])){ padding-bottom: 24px !important; } #perfCard.tips-full #summaryContent{ padding-bottom: 16px; } .mind-card{ width: 400px; } .mind-open{ padding-top: 11px; padding-bottom: 12px; } .mind-from{ margin-bottom: 6px; } }
   @keyframes mind-in{ from{ opacity: 0; transform: translateY(10px); } }
   @media (prefers-reduced-motion: reduce){ .mind-card{ animation: none; } }
   /* Room under the last card, and out of the way of the keyboard while something is typed. It comes back a moment later, never
@@ -1508,6 +1486,5 @@
   .bell-none{ padding: 56px 20px; text-align: center; color: var(--text); }
   .bell-none svg{ width: 34px; height: 34px; color: var(--muted); } .bell-none b, .bell-none small{ display: block; }
   .bell-none b{ margin-top: 12px; font-size: 15px; } .bell-none small{ margin: 5px auto 0; max-width: 260px; font-size: 12.5px; line-height: 1.5; color: var(--muted-strong); }
-  @media (max-width: 350px){ .top-right{ gap: 6px; } .top-right .signout-btn{ padding: 0 8px; } #sideDrawer .top-right .bell-btn{ display: none; }
     .top-context{ column-gap: 8px; } .who-person{ gap: 6px; } .shops-btn{ width: 74px; } .who-person .role-chip{ min-width: 74px; }
     #typeSeg{ gap: 6px; } #typeSeg button{ padding-left: 2px; padding-right: 2px; font-size: 10.5px; } #typeSeg button span{ white-space: normal; } }

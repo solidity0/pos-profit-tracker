@@ -1,6 +1,7 @@
 // Pending, Daily Reports, other terminals and Transaction Log search, against the local
 // emulators, on a phone and a computer screen. Run via ./run.sh cash (see README.md).
 const { chromium } = require('playwright');
+const perfAware = require('./perf-aware.cjs');
 const path = require('path'); const fs = require('fs');
 const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
@@ -26,7 +27,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     const c = await b.newContext({ viewport: size, colorScheme: 'light', serviceWorkers: 'block' }); await emu.usePorts(c);
     await c.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
     await c.route('https://fonts.googleapis.com/**', r => r.abort());
-    const p = await c.newPage(); p.on('pageerror', e => errs.push(as + ': ' + e.message));
+    const p = perfAware(await c.newPage()); p.on('pageerror', e => errs.push(as + ': ' + e.message));
     await p.goto(PAGE); await p.waitForSelector('#authForm', { state: 'visible' });
     await p.click(`#authRole button[data-val="${as}"]`);
     await p.fill('#authEmail', email); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
@@ -95,18 +96,17 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   });
   await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible' });
   await card(op, 'count');
-  const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard', 'perfCard', 'calcCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
-  check('on a phone the cards run: log, reports, pending, calculator, performance', (await order()) === 'entryCard,txLogCard,countCard,pendingCard,calcCard,perfCard', await order());
+  const order = () => op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return { id, top: r.top, left: r.left }; }).sort((a, b)=> Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left).map(c => c.id).join());
+  check('on a phone the main screen has four tables: log, transactions, reports, pending', (await order()) === 'entryCard,txLogCard,countCard,pendingCard' && !(await op.isVisible('#calcCard')) && !(await op.isVisible('#perfCard')), await order());
   await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
   // On a computer the wheel moves the page, even with the mouse over a card that has nothing more to scroll.
-  for(const box of ['#entryBody', '#summaryContent']){
-    if(!(await op.isVisible(box))) await op.click('#summaryToggle');
+  for(const box of ['#entryBody']){
     await op.evaluate(q =>{ scrollTo(0, 0); const e = document.querySelector(q); e.scrollTop = e.scrollHeight; }, box); await wait(300);
     const r = await op.locator(box).boundingBox(); await op.mouse.move(r.x + r.width / 2, Math.min(r.y + r.height / 2, 800)); await op.mouse.wheel(0, 200);
     check(`the wheel over ${box} moves the page`, await until(()=> op.evaluate(()=> scrollY > 0), 3000), String(await op.evaluate(()=> [scrollY, document.documentElement.scrollHeight, innerHeight])));
   }
   await op.evaluate(()=> scrollTo(0, 0));
-  check('on a computer, Daily Reports and Pending share the second row', (await order()) === 'entryCard,txLogCard,perfCard,calcCard,countCard,pendingCard', await order());
+  check('on a computer they stand side by side in the same order', (await order()) === 'entryCard,txLogCard,countCard,pendingCard', await order());
   await op.setViewportSize(phone); await wait(300);
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
   check('the count lists Moniepoint, OPay and the added terminals, renamed and kept after a reload', await until(async()=> (await labels()).join() === 'Moniepoint 1 (₦),Moniepoint 2 (₦),OPay 1 (₦),Kuda 1 (₦),UBA 1 (₦),Cash 1 (₦),Cash 2 (₦),Cash 3 (₦),Cash 4 (₦)'), (await labels()).join());
@@ -265,8 +265,8 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const boxes = await sp.evaluate(()=> ['countCard', 'pendingCard'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right, r.width]; }));
   check('on a computer both cards sit side by side inside the page', boxes.every(r => r[0] >= 0 && r[1] <= pc.width && r[2] > 250) && boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
 
-  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { left: r('countCard').left - r('entryCard').left, right: r('pendingCard').right - r('calcCard').right, widths: r('pendingCard').width - r('countCard').width }; });
-  check('...and together fill the whole row, half each', Object.values(row).every(n => Math.abs(n) <= 2), JSON.stringify(row));
+  const row = await sp.evaluate(()=>{ const r = id => document.getElementById(id).getBoundingClientRect(); return { tops: r('countCard').top - r('entryCard').top, top: r('pendingCard').top - r('txLogCard').top, first: r('entryCard').width - r('countCard').width, widths: r('pendingCard').width - r('countCard').width }; });
+  check('...in one row with the other two, a quarter each', Object.values(row).every(n => Math.abs(n) <= 2), JSON.stringify(row));
 
   // ---------- the owner corrects it ----------
   await op.click('#countPart button[data-val="closing"]');
@@ -298,9 +298,9 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('over is green, and the deduction has its own colour', await sp.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); return c('#countResult .count-verdict') === green && c('#countResult .count-line.minus span') === 'rgb(133, 112, 50)'; }));
   await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
   check('saving Deductions returns to the list, with what is set on its row', !(await op.isVisible('#setCatLoanBody')) && /^(Saved ✓ )?₦500 daily$/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
-  const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); const o = r('#signOutBtn'), s = document.querySelector('#signOutBtn'); return [p.right - b.right, b.left - o.right, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), Math.abs((o.top + o.bottom) / 2 - (b.top + b.bottom) / 2), t.top - b.bottom, document.elementFromPoint((o.left + o.right) / 2, (o.top + o.bottom) / 2) === s ? 1 : 0, Math.abs((r('.settings-topbar .top-right').left + o.right) / 2 - (p.left + p.right) / 2), Math.abs(o.height - b.height)].map(Math.round); });
+  const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); const o = r('#signOutBtn'), s = document.querySelector('#signOutBtn'); return [p.right - b.right, b.left - o.right, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), Math.abs((o.top + o.bottom) / 2 - (b.top + b.bottom) / 2), t.top - b.bottom, document.elementFromPoint((o.left + o.right) / 2, (o.top + o.bottom) / 2) === s ? 1 : 0, Math.abs(r('#homeBtn').left - p.left), Math.abs(o.height - b.height)].map(Math.round); });
   check('there is no Done button: Back is the one way out', !(await op.$('#settingsDoneBtn')));
-  check('in Settings, Aa, day/dark and Sign out sit beside the X, all one height, centred over the title', bar[0] === 0 && bar[1] >= 0 && bar[2] <= 1 && bar[3] <= 1 && bar[4] >= 0 && bar[5] === 1 && bar[6] <= 1 && bar[7] === 0, bar.join());
+  check('in Settings, Aa, day/dark and Sign out sit beside the X, all one height, with the logo at the left and the title centred below', bar[0] === 0 && bar[1] >= 0 && bar[2] <= 1 && bar[3] <= 1 && bar[4] >= 0 && bar[5] === 1 && bar[6] <= 1 && bar[7] === 0, bar.join());
   await op.screenshot({ path: path.join(OUT, 'settings-phone.png'), fullPage: true });
   await op.click('#setCatLoan .settings-row');
   const canSave = () => op.isEnabled('#loanSaveBtn');
