@@ -7974,7 +7974,7 @@
   }
   // [what was said, the ways to answer it, lines under it, what to offer next]
   const CHAT = [
-    [/^$/, () => [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `Hello${chatName()}! I'm here.`], chatPulse, 1],
+    [/^$/, r => / (morning|afternoon|evening|day) /.test(` ${r.words.join(' ')} `) ? [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `${dayPart()}${chatName()}! I hope you are well.`] : [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `Hello${chatName()}! I'm here.`], chatPulse, 1],
     [/^(what ?s ?up|whats? ?sup|sup|wassup|wazzup|wats ?up|whatsup|how far|how far now|how now|wetin dey|wetin dey sup|wetin dey happen|how things?|how is it going|hows it going|how is everything|hows everything|how is life|hows life|whats new|what is new|whats good|whats the gist|any gist|any news|xup)$/, () => [`All good here${chatName()}! I'm keeping an eye on the books.`, `I'm good${chatName()}! Just watching the numbers.`, `Not much${chatName()}. Glad you came by.`], chatPulse, 1],
     [/^(how are (you|u|we)( doing| feeling)?|how r u|how (you|u|una) dey|you dey|una dey|how is your day( going)?|hows your day( going)?|how body|how do you do|how have you been|you good|are you (ok|okay|fine|good)|hope (you are|youre|u are|you) (fine|good|ok|okay|well|dey))$/, () => [`I'm doing well, thank you for asking${chatName()}. How are you?`, "I'm fine! I don't get tired, that's the good part of being an app. And you?", `Very well, thank you. How is your day going${chatName()}?`], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
     [/^(and )?(i am|im|i|am|we are|were)? ?(am |dey |doing |very |also |just )*(fine|good|great|ok|okay|well|kampe|alright|happy|excited|blessed|dey|not bad|it was (good|fine|great|ok|okay)|my day (was|is) (good|fine|great|going well|ok|okay)|no wahala)( thanks| thank you| and you| what about you| you nko| we thank god| thank god)*$/, () => ["Glad to hear it! Let's have a good day.", 'Good! That makes two of us.', "That's what I like to hear."], chatPulse, 1],
@@ -8095,8 +8095,10 @@
   // One of the ways to say it, not the one said last time.
   function chatOne(key, l){ const from = l.length > 1 ? l.filter((_, i) => i !== chatSaid[key]) : l, x = from[Math.floor(Math.random() * from.length)]; chatSaid[key] = l.indexOf(x); return x; }
   function tellChat(r){
-    const c = CHAT[r.chat], own = role !== 'owner', next = c[4] || (own ? ['How am I doing?', 'Who owes?', 'Tell me a story', 'Tell me a joke'] : ['What happened today?', 'Who owes me?', 'What is my staff doing now?', 'Tell me a joke']);
-    return { text: chatOne('c' + r.chat, c[1]()), lines: c[2](r), next, ...(c[3] && !r.quiet ? own ? { say: 'Want to see how you are doing?', offer: 'How am I doing?' } : { say: "Want the full story of today?", offer: 'What happened today?' } : {}) };
+    // Before anything is logged there's no story of today, so yesterday's is offered, if it has one.
+    const on = w =>{ const d = askWhen([w]); return transactions.some(t => !t.deleted && Date.parse(t.date) >= +d.from && Date.parse(t.date) < +d.to); }, day = r.quiet || on('today') ? 'today' : on('yesterday') ? 'yesterday' : '';
+    const c = CHAT[r.chat], own = role !== 'owner', next = c[4] || (own ? ['How am I doing?', 'Who owes?', 'Tell me a story', 'Tell me a joke'] : [day === 'yesterday' ? 'What happened yesterday?' : 'What happened today?', 'Who owes me?', 'What is my staff doing now?', 'Tell me a joke']);
+    return { text: chatOne('c' + r.chat, c[1](r)), lines: c[2](r), next, ...(c[3] && !r.quiet ? own ? { say: 'Want to see how you are doing?', offer: 'How am I doing?' } : day ? { say: day === 'today' ? 'Want the full story of today?' : 'Want to see how yesterday went?', offer: `What happened ${day}?` } : {} : {}) };
   }
   // A few words after a figure, and one more thing to look at. "Yes" is enough to ask for it.
   function askAside(r, a){
