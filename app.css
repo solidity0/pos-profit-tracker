@@ -58,6 +58,8 @@
   }
   *{ box-sizing: border-box; touch-action: manipulation; }
   html{ -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* Pulling down at the top must not reload the page: it's easily done by accident while typing. */
+  html, body{ overscroll-behavior-y: contain; }
   body{
     margin:0;
     background: var(--bg);

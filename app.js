@@ -3707,12 +3707,13 @@
   // when nobody is in the middle of something. A refresh comes back to the same page.
   const RUNNING = [...document.querySelectorAll('script[src*="app.js?v="], link[href*="app.css?v="]')].map(e => e.src || e.href);
   const typedIn = new Set(); // boxes typed in since the page opened
+  const RESTED_MS = /[?&]emulator=1/.test(location.search) ? 3000 : 60000; // left alone this long, unless just come back to
   let touchedAt = 0, askedAt = 0, asking = false, newerWaiting = null;
   ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(ev => window.addEventListener(ev, ()=>{ touchedAt = Date.now(); }, { passive: true, capture: true }));
   document.addEventListener('input', e =>{ touchedAt = Date.now(); typedIn.add(e.target.closest('#countFields') ? 'report' : e.target); }, true);
   function midway(){
     const at = document.activeElement, shown = e => !!(e && e.offsetParent);
-    if(Date.now() - touchedAt < 3000 || (at && at.matches('input:not([type=checkbox]), textarea, select'))) return true;
+    if(Date.now() - touchedAt < RESTED_MS || document.documentElement.classList.contains('sheet-open') || (at && at.matches('input:not([type=checkbox]), textarea, select'))) return true;
     if(!shown($('#countFields'))) typedIn.delete('report');
     for(const e of typedIn) if(e !== 'report' && !(e.isConnected && /^(text|tel|email|password|number|textarea)$/.test(e.type) && e.value)) typedIn.delete(e);
     // (A box on the main screen counts even when its card is closed; one in Settings or for signing in, only while it's open. Picking a date isn't typing.)
@@ -5498,6 +5499,22 @@
   const countInput = key => document.querySelector(`#countFields input[data-key="${CSS.escape(key)}"]`);
   const countVal = key => { const el = countInput(key); return el ? money2(parseFloat(el.value.replace(/,/g, '')) || 0) : 0; };
 
+  // What is typed in a report is kept on this phone until it's saved, for this person only, so a page that
+  // reloads (a phone short of memory does that by itself) doesn't lose it. Forgotten after two hours.
+  const typedKey = () => `${LS_PREFIX}typed:${currentUser.uid}:${bizId}`;
+  function typedAll(){
+    let all = {}; try{ all = JSON.parse(localStorage.getItem(typedKey())) || {}; }catch(e){}
+    Object.keys(all).forEach(k =>{ if(!(Date.now() - all[k].at < 7200000)) delete all[k]; });
+    return all;
+  }
+  function typedKeep(clear){
+    const at = `${countDay()} ${countPart}`, all = typedAll(), boxes = {};
+    if(!clear && (counts[countDay()] || {})[countPart]) return; // editing a saved one
+    document.querySelectorAll('#countFields input').forEach(i =>{ boxes[i.dataset.key] = i.value.replace(/,/g, ''); });
+    if(clear || !Object.values(boxes).some(Boolean)) delete all[at]; else all[at] = { at: Date.now(), cash: cashBoxes, boxes };
+    try{ localStorage.setItem(typedKey(), JSON.stringify(all)); }catch(e){}
+  }
+
   function renderCount(){
     if(!role) return;
     const today = dayKey(new Date());
@@ -5539,13 +5556,13 @@
       const samePlace = was.slice(0, 4).join() === now.slice(0, 4).join(), samePrefill = samePlace && was[5] === now[5];
       if(samePlace) document.querySelectorAll('#countFields input').forEach(i => { kept[i.dataset.key] = i.value; });
       countFormKey = key;
-      const from = saved || (countPart === 'opening' && prev && !handed ? prev.report : null);
-      const start = {};
-      const parts = cashPartsOf(from), used = handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
+      // Nothing is filled in for them: every figure has to be counted, not carried over from the last report.
+      const typed = saved || samePlace ? null : typedAll()[`${day} ${countPart}`], start = typed ? typed.boxes : {};
+      const parts = cashPartsOf(saved), used = typed ? 0 : countPart === 'opening' && !saved && !handed ? cashPartsOf(prev && prev.report).length : handed ? cashPartsOf(handed.report).length : before && !saved ? cashPartsOf(c[before]).length : parts.length;
       // Four, or as many as the last report used when that was more. Boxes added or removed (✕) on this form stay that way.
-      cashBoxes = samePrefill ? cashBoxes : Math.max(samePlace ? cashBoxes : CASH_BOXES_START, used);
+      cashBoxes = samePrefill ? cashBoxes : typed ? typed.cash : Math.max(samePlace ? cashBoxes : CASH_BOXES_START, used);
       parts.forEach((n, i) => { start['cash:' + i] = n; });
-      if(from){ from.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
+      if(saved){ saved.terminals.forEach(t => { start['t:' + t.id] = t.amount; }); }
       const box = (k, label) => `<div class="field"><label>${escapeHtml(label)} (₦)</label><input type="text" inputmode="decimal" autocomplete="off" data-key="${escapeHtml(k)}" placeholder="0" /></div>`;
       const cashBox = i => `<div class="cash-box">${box('cash:' + i, 'Cash ' + (i + 1))}<button type="button" class="cash-box-x" aria-label="Remove Cash ${i + 1}" title="Remove">✕</button></div>`;
       // Each kind of money in its own group, with what it comes to so far.
@@ -5554,7 +5571,7 @@
         + group('Cash at hand', `<div class="row2" id="cashBoxes">${Array.from({ length: cashBoxes }, (_, i) => cashBox(i)).join('')}</div>
         <button class="add-transfer" id="addCashBoxBtn" type="button">+ Add 2 more cash boxes</button>`, 'countCashSum');
       const addCash = $('#addCashBoxBtn');
-      const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', renderCountTotals); };
+      const wireBox = i =>{ attachCommaFormatting(i); i.addEventListener('input', ()=>{ renderCountTotals(); typedKeep(); }); };
       // The ✕ is hidden while only one box is left.
       const showCashButtons = ()=>{
         addCash.style.display = cashBoxes >= CASH_BOXES_MAX ? 'none' : '';
@@ -5565,7 +5582,7 @@
         for(let n = 0; n < add; n++) $('#cashBoxes').insertAdjacentHTML('beforeend', cashBox(cashBoxes + n));
         cashBoxes += add;
         cashInputs().slice(-add).forEach(wireBox);
-        showCashButtons();
+        showCashButtons(); typedKeep();
       });
       $('#cashBoxes').addEventListener('click', e =>{
         const x = e.target.closest('.cash-box-x');
@@ -5580,7 +5597,7 @@
         });
         cashBoxes = left.length;
         showCashButtons();
-        renderCountTotals();
+        renderCountTotals(); typedKeep();
       });
       showCashButtons();
       document.querySelectorAll('#countFields input').forEach(i =>{
@@ -5588,20 +5605,20 @@
         const v = start[i.dataset.key];
         i.value = i.dataset.key in kept && (samePrefill || kept[i.dataset.key] !== '') ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
       });
+      $('#countForm').dataset.typed = typed ? '1' : '';
     }
     // Reports are saved in order, and an Afternoon or Evening only on its day: what was logged and owed by
     // then can't be worked out later.
     const blocked = saved ? '' : after ? `${PART_NAMES[after]} is already saved, so ${name} can't be added now.`
       : countPart !== 'opening' && countPart !== 'closing' && !saved && day !== today ? `The ${name} report can only be saved on its own day.` : '';
     const logged = !before && !saved && day === today ? dayProfit(day).n : 0;
-    const filled = countPart === 'opening' && prev && !saved && !handed ? `Filled in from ${PART_NAMES[prev.part]} on ${dayText(prev.day)}. ` : '';
     $('#countHint').textContent = !showForm ? '' : blocked ? blocked
       : isHandover(countPart) && !saved ? `Taking over from ${nameFor(loggerOf(c[before]))}. Count and enter what you have right now, even if nothing changed.`
       : handed ? `Taking over from ${nameFor(loggerOf(handed.report))}, who saved ${PART_NAMES[handed.part]} on ${dayText(handed.day)}. Count and enter what you have right now, even if nothing changed.`
-      : logged ? `${filled}${logged} transaction${logged === 1 ? ' is' : 's are'} already logged today, so enter what you have right now.`
-      : filled ? filled + 'Check each one before saving.'
+      : logged ? `${logged} transaction${logged === 1 ? ' is' : 's are'} already logged today, so enter what you have right now.`
       : before ? `What you have right now. It's compared with ${PART_NAMES[before]}.`
       : countPart === 'opening' ? 'What you had before the first transaction of the day.' : 'What you have right now.';
+    if(showForm && !blocked && !saved && $('#countForm').dataset.typed) $('#countHint').textContent = `These are the figures you typed earlier. ${name} is not saved yet, so check each one. ${logged || handed || isHandover(countPart) ? $('#countHint').textContent : ''}`.trim();
     // Left alone between its two taps, unless it's now for the other part or day.
     const saveBtn = $('#countSaveBtn'), saveFor = day + countPart;
     if(saveBtn.dataset.armed !== '1' || saveBtn.dataset.for !== saveFor){
@@ -5972,7 +5989,7 @@
         .then(()=>{ if(part === 'closing') sendDueSummary(); sendDueAlerts(); })
         .catch(err => fail('Not saved: ' + err.message));
       const passed = noteWhy(day, part);
-      countEditing = false; showDoubt(''); doubts = []; doubted = '';
+      typedKeep(true); countEditing = false; showDoubt(''); doubts = []; doubted = '';
       cashStatus('#countStatus', name + ' saved ✓' + (passed ? ' What you told Ledger about it is passed on too.' : ''), 'deepgreen');
       renderCount();
     });
@@ -8522,8 +8539,10 @@
       .replace(/\b(multiplied by|multiply by|times|multiply)\b/g, '*').replace(/\b(divided by|divide by|divide|over)\b/g, '/').replace(/\b(plus|added to|add)\b/g, '+').replace(/\b(minus|less|take away|subtract)\b/g, '-').replace(/\bfactorial( of)? (\d+)/g, '$2!').replace(/(\d) factorial\b/g, '$1!')
       .replace(/\b(a )?half of\b/g, '0.5*').replace(/\b(a |one )?quarter of\b/g, '0.25*').replace(/\bthree quarters of\b/g, '0.75*').replace(/\b(a |one )?third of\b/g, '(1/3)*').replace(/\b(double|twice)\b/g, '2*').replace(/\b(triple)\b/g, '3*').replace(/% of\b/g, '%*').replace(/([\d)]) ?x ?(?=[\d(])/g, '$1*').replace(/([\d)]) ?x ?(?=[\d(])/g, '$1*').trim();
     // "Divide that by 2", "+ 500": on from the last answer.
-    e = e.replace(/^x ?(?=\d)/, '* ');
-    if(mathLast && (/\b(that|it|this|the answer|the result|ans)\b/.test(e) || /^[-+*/^] ?\d[\d. ]*%?$/.test(e) && (e[0] !== '-' || / /.test(e)))&& /\d/.test(e)){
+    e = e.replace(/^x ?(?=\d)/, '* ').replace(/% ?of ?(?=\d)/g, '%*');
+    // "Take 14,000 from 500,000", "500,000 remove 14,000".
+    e = e.replace(/^(?:-|take|remove|deduct|subtract|minus) ?(\d[\d.]*) (?:out of|away from|from) (\d[\d.]*)$/, '$2 - $1').replace(/^(\d[\d.]*) (?:remove|deduct|take out|take away|take|subtract) (\d[\d.]*)$/, '$1 - $2');
+    if(mathLast && (/\b(that|it|this|the answer|the result|ans)\b/.test(e) || /^[-+*/^] ?\d[\d. ]*%?$/.test(e) && true)&& /\d/.test(e)){
       let on = e.replace(/^\/ (that|it|this) by /, 'ans / ').replace(/^\* (that|it|this) by /, 'ans * ').replace(/^\+ (\d[\d.]*) to (that|it|this)$/, 'ans + $1').replace(/^- (\d[\d.]*) from (that|it|this)$/, 'ans - $1').replace(/^(that|it|this) (\+|-|\*|\/) /, 'ans $2 ').replace(/\b(that|it|this|result|ans)\b/g, ' ans ');
       if(/^[-+*/^]/.test(on)) on = 'ans ' + on;
       if(!/[a-z]/.test(on.replace(/\b(ans|sqrt|cbrt|pi)\b/g, ''))){ const before = mathLast; e = on.replace(/\bans\b/g, `(${mathLast.v})`); money = money || before.money; }
@@ -8543,8 +8562,9 @@
       }
       if(letters.length || !/\d|pi/.test(e) || !/[+*/^%!-]|sqrt|cbrt/.test(e.replace(/^\s*-/, ''))) return null;
       if(/^24 ?\/ ?7$/.test(e) && !asked) return null;
-      if(/^[\d.]+ ?%$/.test(e) || /^\d+(-\d+)+$/.test(e.replace(/ /g, '')) && !/ - |minus|less/.test(s) && !asked) return null;
-      e = e.replace(/\((\d+(?:\.\d+)?)\)/g, '$1'); if(/^\d[\d.]*( ?[-+] ?\d[\d.]*)+$/.test(e) && e.match(/\d[\d.]*/g).every(n => +n >= 100)) money = true; // amounts, not counts
+      if(/^[\d.]+ ?%$/.test(e) || /^(0\d*(-\d+)+|\d{1,2}-\d{1,2}-\d{4}|\d{4}-\d{1,2}-\d{1,2})$/.test(e.replace(/ /g, '')) && !/ - |minus|less/.test(s) && !asked) return null; // a phone number or a date
+
+      e = e.replace(/\((\d+(?:\.\d+)?)\)/g, '$1'); if(/^\d[\d.]*( ?[-+] ?\d[\d.]*)+$/.test(e.replace(/[()]/g, '').trim()) && e.match(/\d[\d.]*/g).every(n => +n >= 100)) money = true; // amounts, not counts
       const v = mathRead(e), fr = money ? '' : mathFraction(v), tidy = e.replace(/\s+/g, '').replace(/\d+(?:\.\d+)?/g, k => mathShow(+k)).replace(/sqrt/g, '√').replace(/cbrt/g, '∛').replace(/pi/g, 'π').replace(/%\*/g, '% of ').replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\+/g, ' + ').replace(/([\d)%!])-/g, '$1 − ').replace(/\s+/g, ' ');
       return give(show(v), [`${tidy} = ${show(v)}`, fr ? `As a fraction: ${fr}` : ''], v);
     }catch(err){ return err.said ? give(err.said) : null; }
@@ -10601,10 +10621,12 @@
     const box = $('#mind'); if(!box) return;
     box.hidden = !role;
     if(!role){ mindOn = null; $('#mindCard').hidden = true; return; }
-    if(!sheet && !mindOn && countsReady && pendingReady && !cashError){
-      const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
+    const hand = x => /\|(hand|note):/.test(x.key); // from the last person on: before all else, even what is already showing
+    if(!sheet && (!mindOn || !(mindOn.note && hand(mindOn.note))) && countsReady && pendingReady && !cashError){
+      const said = mindSaid(), rank = x => hand(x) ? -1 : x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
-      if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
+      if(mindOn && !(l.length && hand(l[0]))){ /* leave it */ }
+      else if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
       else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
     }
     const card = $('#mindCard'), show = !!mindOn && !sheet;
@@ -10709,7 +10731,7 @@
     const put = (key, v) =>{ const el = countInput(key); if(el) el.value = v === undefined ? '' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
     Object.keys(got).filter(k => k !== 'cash').forEach(k => put(k, got[k]));
     cashInputs().forEach((el, i) => put(el.dataset.key, got.cash[i]));
-    showDoubt(''); renderCountTotals();
+    showDoubt(''); renderCountTotals(); typedKeep();
     cashStatus('#countStatus', 'Filled in from your draft. Check it, then tap Save.', 'deepgreen');
     clearTimeout($('#countStatus')._t); // it stays until Save is tapped
   }
