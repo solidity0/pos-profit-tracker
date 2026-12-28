@@ -7312,7 +7312,7 @@
   function hideSheet(){
     if(!sheet) return;
     sheet = null; sheetNote = sheetErr = ''; newShop = null;
-    $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
+    $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; fitAsk();
     document.documentElement.classList.remove('sheet-open');
     stopShopTx(); drawMind();
     if(sheetFocus && sheetFocus.isConnected) sheetFocus.focus({ preventScroll: true });
@@ -7929,14 +7929,13 @@
   // ---------- Stories for the team ----------
   // Short made-up stories from POS shops, each with a happy ending, a question to answer, why it matters, and one
   // thing to do today. Most are about treating customers well. The right answer is written first; they're shown mixed.
-  // What the boss writes down in "Who pays the salary?": one withdrawal for each amount in the service fee
-  // table in Settings, less the terminal charges, then a month of such customers. Only the rent is an example.
+  // What the boss writes down in "Who pays the salary?": one withdrawal, picked from the service fee table in Settings,
+  // less the terminal charges, then a month of customers like that one. Only the rent is an example.
   function salarySum(){
-    const p = settings.providers[0] || 'Moniepoint', fees = settings.customerFees || {}, x = feeTiers.filter(a => fees[a] > 0).map(a => ({ a, fee: fees[a], b: computeBreakdown(p, 'Withdrawal', a) }));
-    const sum = f => money2(x.reduce((n, l) => n + f(l), 0)), left = sum(l => l.fee - l.b.total), base = sum(l => l.b.base), stamp = sum(l => l.b.stamp || 0), auto = sum(l => l.b.autosave || 0);
-    if(!x.length || left <= 0) return [];
-    const month = money2(left / x.length * 40 * 26), step = month >= 9000 ? 1000 : 100, rent = Math.floor(month / 3 / step) * step, fewer = money2(left / x.length * 30 * 26);
-    return [...x.map(l => [`${fmt(l.a)} withdrawal`, fmt(l.fee)]), ['Service fees', fmt(sum(l => l.fee)), 1], [`${providerDisplay(p)} takes`, '−' + fmt(base)], ...(stamp ? [['Stamp duty', '−' + fmt(stamp)]] : []), ...(auto ? [[forStaff('Auto save'), '−' + fmt(auto)]] : []), [x.length > 1 ? `Left from ${x.length} customers` : 'Left from one customer', fmt(left), 1],
+    const p = settings.providers[0] || 'Moniepoint', fees = settings.customerFees || {}, all = feeTiers.filter(a => a >= 1000).map(a =>{ const b = computeBreakdown(p, 'Withdrawal', a), fee = fees[a] || 0; return { a, fee, b, left: money2(fee - b.total) }; }).filter(l => l.left > 0);
+    if(!all.length) return [];
+    const x = all[Math.floor(Math.random() * all.length)], month = money2(x.left * 40 * 26), step = month >= 9000 ? 1000 : 100, rent = Math.floor(month / 3 / step) * step, fewer = money2(x.left * 30 * 26);
+    return [['A customer withdraws', fmt(x.a)], ['Our service fee', fmt(x.fee)], [`${providerDisplay(p)} takes`, '−' + fmt(x.b.base)], ...(x.b.stamp ? [['Stamp duty', '−' + fmt(x.b.stamp)]] : []), ...(x.b.autosave ? [[forStaff('Auto save'), '−' + fmt(x.b.autosave)]] : []), ['Left from one customer', fmt(x.left), 1],
       ['40 customers a day, 26 days', fmt(month)], ['Say rent, light and data', '−' + fmt(rent)], ['Left for salaries and growth', fmt(money2(month - rent)), 1], ['If 10 of the 40 stop coming', fmt(money2(fewer - rent)), 1]];
   }
   const TALES = [
@@ -7960,7 +7959,7 @@
     { on: 'calm no credit pending customer firm', title: 'A kind no', say: ['"Give me ₦20,000. I will transfer tomorrow. Don\'t you trust me?" It was a neighbour. Everybody was watching Esther.', 'She felt her face go hot. Then she said softly, "I do respect you, sir. The money is not mine, and only my boss can agree to that. Shall we call now?"', 'He called. The boss agreed to ₦5,000, and it was written down with the date. He paid it back on time and told Esther, "You said no to me with respect. I would want you in my own shop."'], ask: 'How did Esther say no?', pick: ['Kindly, with a reason and a way forward', 'By walking away', 'By giving him the money secretly'], why: 'No is not rude when it comes with respect. It protects you, your boss and the customer.', today: 'Practise it once: "Only my boss can agree to that. Shall we call?"' },
     { on: 'team handover report teamwork', title: 'The two-minute handover', say: ['Bola and Samuel used to argue every day. "It was short before I came!" "No, it was short after!"', 'One day Bola said, "Let us count it together, before I go." It took two minutes. They both agreed on the figure and saved it in the report.', 'The arguments stopped that week. They began to share lunch. A year later they opened a small shop together, and they still count the cash together at every change.'], ask: 'What ended the arguments?', pick: ['Counting together and saving the report', 'Blaming the other person first', 'Not counting at all'], why: 'A clear record protects friends. Nobody has to defend themselves when both have seen the figure.', today: 'Count with the next person before you hand over.' },
     { on: 'calm bad day smile attitude mood', title: 'The bad morning', say: ['Peace had missed the bus, it was raining, and her phone screen had cracked. When she reached the shop, she wanted to frown at everyone.', 'The first customer was a little girl sent to buy airtime. "Aunty, are you okay?" Peace laughed, for the first time that day. "I am now."', 'She decided to start her day again from that moment. The girl\'s mother came later to meet "the aunty who laughed". She was hiring for her own business, and Peace\'s younger brother got the job.'], ask: 'What did Peace decide?', pick: ['One bad moment does not have to spoil the day', 'To close the shop and go home', 'To let customers feel her anger'], why: "Customers didn't cause your bad morning, and a smile often helps you before it helps them.", today: 'If today started badly, start it again now. Greet the next customer warmly.' },
-    { on: 'customer salary paid pay wages important', title: 'Who pays the salary?', say: ['"Oga pays me," said Yusuf, when customers were waiting and he was busy on his phone. His boss smiled, and took out a pen and paper.', '"Let us count it together, with the service fees we have set. Say 40 customers come each day, a mix of small and big amounts, for 26 days."', salarySum, '"The rent stays the same, even when customers don\'t come," said his boss. Yusuf looked up at the people waiting, and put his phone away. "Good morning, ma. Sorry to keep you." In three months the shop was so busy that his pay went up.'], ask: 'Who really pays the salary?', pick: ['The customers who keep coming back', 'The terminal company', 'The boss, whether customers come or not'], why: 'The boss hands you the salary, but every customer puts a little of it in the drawer.', today: 'Thank each customer as if they had just paid you. In a way, they have.' },
+    { on: 'customer salary paid pay wages important', title: 'Who pays the salary?', say: ['"Oga pays me," said Yusuf, when customers were waiting and he was busy on his phone. His boss smiled, and took out a pen and paper.', '"Let us count it together, with our own service fee. Say 40 customers like this one come each day, for 26 days."', salarySum, '"The rent stays the same, even when customers don\'t come," said his boss. Yusuf looked up at the people waiting, and put his phone away. "Good morning, ma. Sorry to keep you." In three months the shop was so busy that his pay went up.'], ask: 'Who really pays the salary?', pick: ['The customers who keep coming back', 'The terminal company', 'The boss, whether customers come or not'], why: 'The boss hands you the salary, but every customer puts a little of it in the drawer.', today: 'Thank each customer as if they had just paid you. In a way, they have.' },
     { on: 'customer phone attention listen', title: 'Two minutes on the phone', say: ['Kemi was laughing at a video when a man asked for ₦50,000. "One minute," she said, without looking up. When she did, he had gone.', 'Her colleague Bayo saw it happen. The next day he put a small box under the counter. "Phones sleep here when a customer comes in."', 'They both did it. The man passed again on Friday, and Kemi stood up to greet him. "I am sorry about last time, sir." He stayed, and he has come every Friday since.'], ask: 'Why did the man leave the first time?', pick: ['Nobody gave him attention', 'The charge was too high', 'The network was bad'], why: 'A customer who feels ignored rarely complains. They just go to the next shop.', today: 'Look up, greet and put the phone down when someone walks in.' },
     { on: 'customer lost return regular', title: 'The customer who stopped coming', say: ['Mr Ade came every morning for a year. Then he stopped. "Maybe he travelled," everyone said.', 'Zainab saw him across the road and greeted him. "We have missed you, sir. Did we do something wrong?" He was quiet for a while. "Someone threw my money on the counter. I am not a beggar."', 'She apologised, and told the team. From that day they placed the money in each customer\'s hand and said thank you. Mr Ade came back the next morning. So did two neighbours he had warned to stay away.'], ask: 'How did Zainab win him back?', pick: ['She asked, listened and put it right', 'She gave him free transactions', 'She told him it was not her'], why: 'Losing one customer often means losing their friends as well. Asking kindly can bring them all back.', today: 'Hand over money with respect: in the hand, counted, with a thank you.' },
     { on: 'customer market woman trust community', title: 'The woman who sold pepper', say: ['Mama Sikira could not read well. She always asked, "My daughter, how much is there?" Other shops told her to hurry.', 'Hauwa read her every figure slowly, and showed her how to know the notes on the screen. "It is your money, Mama. You should understand it."', 'The market women chose Mama Sikira as their leader. At her first meeting, 60 women asked her where to send their savings from. She pointed at one shop only. Hauwa\'s.'], ask: 'What did Hauwa give that others did not?', pick: ['Time, and a clear explanation', 'A lower charge', 'A free gift'], why: 'People trust the person who helps them understand, not the one who makes them feel small.', today: 'Explain one charge or receipt slowly to someone who looks unsure.' },
@@ -9616,6 +9615,22 @@
     askLog.push({ text: m.text, lines: more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     drawAsk();
   }
+  // The keyboard covers the bottom of the page without making it shorter, which left the question box floating in the
+  // middle with the page behind showing under it. While it's open, Ask Ledger takes the part of the screen that is left.
+  let tallest = 0, tallWide = 0;
+  function fitAsk(){
+    const v = window.visualViewport, el = $('#sheet'); if(!v) return;
+    if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
+    tallest = Math.max(tallest, document.documentElement.clientHeight, v.height);
+    const typing = sheet === 'ask' && document.activeElement === $('#askBox') && v.height < tallest - 120, was = el.classList.contains('typing');
+    if(!typing && !was) return;
+    const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
+    el.classList.toggle('typing', typing);
+    el.style.top = typing ? v.offsetTop / zoom + 'px' : ''; el.style.height = typing ? v.height / zoom + 'px' : '';
+    if(typing && !was) el.scrollTop = el.scrollHeight;
+  }
+  if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitAsk));
+  ['focusin', 'focusout'].forEach(e => $('#sheet').addEventListener(e, ()=> setTimeout(fitAsk, 0)));
   $('#mindBtn').addEventListener('click', openMind);
   $('#mindOpen').addEventListener('click', openMind);
   $('#mindX').addEventListener('click', ()=>{ mindDone(true); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
