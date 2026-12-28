@@ -1356,6 +1356,8 @@
   /* Your shops, All shops, Add a shop and Notifications: a page over everything. */
   .sheet{ position: fixed; inset: 0; z-index: 1100; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px calc(env(safe-area-inset-bottom, 0px) + 24px); }
   .sheet[hidden]{ display: none; }
+  /* A page of its own: nothing of the page before it is drawn, so none of it can show at the edges or behind the keyboard. */
+  html.sheet-open .wrap, html.sheet-open .side-drawer, html.sheet-open .side-backdrop{ visibility: hidden; } html.sheet-open .sheet{ visibility: visible; }
   html.sheet-open, html.sheet-open body{ overflow: hidden; }
   html.sheet-open body{ overflow: clip; }
   @supports (height: 100lvh){ .sheet{ bottom: auto; height: calc(100lvh / var(--app-zoom, 1)); padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 24px); } }
@@ -1382,6 +1384,9 @@
   .ask-form{ position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; margin-top: 18px; padding: 10px 0; background: var(--bg); }
   .ask-form{ box-shadow: 0 60px 0 var(--bg); } /* nothing shows through under it */
   /* With the keyboard open the page is exactly what is left of the screen (fitAsk), and the box sits on the keyboard. */
+  /* Ask Ledger: the name and the x stay at the top, the question box at the bottom, and only the conversation moves. */
+  .sheet[data-page="ask"]{ padding-top: 0; } .sheet[data-page="ask"] .sheet-top{ position: sticky; top: 0; z-index: 2; margin: 0 0 8px; padding: calc(env(safe-area-inset-top, 0px) + 14px) 0 8px; background: var(--bg); }
+  .sheet[data-page="ask"] .ask-me{ scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 78px); }
   .sheet.typing{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
   .sheet.typing .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet.typing #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet.typing .ask-form{ margin-top: auto; }
   .ask-form input{ flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }

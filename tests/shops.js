@@ -288,7 +288,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...and how the latest report came out, and whose', /^Short by ₦1,000Second Staff, /.test(all.cards[1].lines['Afternoon report']) && /^Short by ₦1,500Helper, /.test(all.cards[0].lines['Afternoon report']), JSON.stringify(all.cards));
   await tx(BOSS, 'late1', 50, Date.now(), HELP);
   check('it follows what is logged while it is open', await until(async()=> naira(await op.textContent('.all-total strong')) === one + two + 50), await op.textContent('.all-total strong'));
-  await op.reload(); await opened(op);
+  await op.reload(); await op.waitForSelector('.shop-cards', { state: 'visible', timeout: 25000 }); // a page of its own: nothing behind it shows
   check('a refresh stays on All shops', await until(async()=> await op.isVisible('.shop-cards') && naira(await op.textContent('.all-total strong')) === one + two + 50, 20000), await op.textContent('#sheetBody').catch(()=> ''));
   await op.click('.shop-card:has-text("First Shop")'); check('tapping a shop there opens it', await isShop(op, 'First Shop · Big Boss · OWNER'), await label(op));
 
