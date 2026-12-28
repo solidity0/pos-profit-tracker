@@ -3,7 +3,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, verify, createECDH, hkdfSync, createDecipheriv, randomBytes } from 'node:crypto';
 import emu from './emulator.cjs';
 import worker from '../email-service/worker.js';
 
@@ -59,13 +59,32 @@ function parseMail(raw){
     subject: headers.subject, textContent: parts[0], htmlContent: parts[1] };
 }
 
+// A phone signed up for alerts: read() opens one the way a browser does (RFC 8291).
+export function testPhone(endpoint = 'https://web.push.apple.com/test-phone'){
+  const me = createECDH('prime256v1'), pub = me.generateKeys(), auth = randomBytes(16);
+  return { sub: { endpoint, p256dh: pub.toString('base64url'), auth: auth.toString('base64url') }, read(body){
+    const b = Buffer.from(body), salt = b.subarray(0, 16), n = b[20], theirs = b.subarray(21, 21 + n), sealed = b.subarray(21 + n);
+    const ikm = Buffer.from(hkdfSync('sha256', me.computeSecret(theirs), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, theirs]), 32));
+    const key = Buffer.from(hkdfSync('sha256', ikm, salt, 'Content-Encoding: aes128gcm\0', 16)), iv = Buffer.from(hkdfSync('sha256', ikm, salt, 'Content-Encoding: nonce\0', 12));
+    const d = createDecipheriv('aes-128-gcm', key, iv); d.setAuthTag(sealed.subarray(-16));
+    const open = Buffer.concat([d.update(sealed.subarray(0, -16)), d.final()]);
+    return JSON.parse(open.subarray(0, open.lastIndexOf(2)).toString());
+  } };
+}
 export async function startEmailService({ port = 0, ipLimit = null, addressLimit = null } = {}){
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const state = { sent: [], tokenRequests: [], commands: [], connects: [], smtp: 'ok', delay: 0, publicKey };
+  const alertKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }), jwk = alertKey.privateKey.export({ format: 'jwk' });
+  const state = { sent: [], pushes: [], tokenRequests: [], commands: [], connects: [], smtp: 'ok', delay: 0, publicKey };
   let base = '';
   const env = {
     APP_URL: `${APP_ORIGIN}/index.html?emulator=1`, APP_ORIGIN, PROJECT_ID: 'ledger-3c7f0', WEB_API_KEY: 'test',
     SENDER_NAME: 'Ledger', SENDER_EMAIL: 'sender@test.com', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
+    PUSH_KEY: Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url'), PUSH_PRIVATE_KEY: jwk.d,
+    PUSH_FETCH: async (url, o) =>{
+      const [, t, k] = o.headers.Authorization.match(/^vapid t=(.+), k=(.+)$/), [h, c, sig] = t.split('.');
+      state.pushes.push({ url, headers: o.headers, body: o.body, k, claims: JSON.parse(Buffer.from(c, 'base64url')), signed: verify('sha256', Buffer.from(`${h}.${c}`), { key: alertKey.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')) });
+      return new Response(null, { status: /gone/.test(url) ? 410 : 201 });
+    },
     IDENTITY_BASE: emu.AUTH + '/identitytoolkit.googleapis.com', FIRESTORE_BASE: emu.DB
   };
   if(ipLimit) env.IP_LIMIT = limiter(ipLimit);

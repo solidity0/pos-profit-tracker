@@ -127,3 +127,18 @@ self.addEventListener('fetch', (event)=>{
     })());
   }
 });
+
+// An alert for the owner, sent by the email service when a report comes out short or over.
+self.addEventListener('push', (event)=>{
+  let m = {}; try{ m = event.data.json(); }catch(e){}
+  event.waitUntil(self.registration.showNotification(m.title || 'Ledger', { body: m.body || 'Open Ledger to see it.', tag: m.tag, renotify: !!m.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' }));
+});
+self.addEventListener('notificationclick', (event)=>{
+  event.notification.close();
+  event.waitUntil((async ()=>{
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find(c => isHome(new URL(c.url)));
+    if(!open) return self.clients.openWindow(HOME);
+    open.postMessage('bell');
+    return open.focus();
+  })());
+});

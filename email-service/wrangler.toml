@@ -7,6 +7,7 @@ APP_URL = "https://solidity0.github.io/pos-profit-tracker/"
 APP_ORIGIN = "https://solidity0.github.io"
 PROJECT_ID = "ledger-3c7f0"
 WEB_API_KEY = "AIzaSyA5ZVSiUTvfSamlj6UKdOgSglN8TdcodkI"
+PUSH_KEY = "BKI4hA5RPbYuAu5mvrqCJeA4YIr5crDVuath9FiIl6k5M9p5HR-yGqBzhlvR4z4Le7JLluK2_84rI4Fq8LsHSE4"
 SENDER_NAME = "Ledger"
 SENDER_EMAIL = "terminalsledger@gmail.com"
 

@@ -193,6 +193,8 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
 
   // ---------- Teaching it ----------
+  await op.click('#bellBtn'); check('the owner is offered alerts on this phone', await until(async()=> /Alert this phone\s+When a report is short or over, even with Ledger closed/.test(await sheet(op))), await sheet(op)); await wait(400); await op.screenshot({ path: path.join(OUT, 'alerts-bell.png') }); await op.click('#sheetClose'); await until(()=> op.isHidden('#sheet'));
+  await sp.click('#bellBtn'); check('...and staff are not', !/Alert this phone/.test(await sheet(sp))); await sp.click('#sheetClose');
   await op.click('#bellBtn'); check('the owner is told of the question', await until(async()=> /Question to answer\s+Second Shop · Second Staff · where is the spare paper roll/.test(await sheet(op))), await sheet(op));
   await op.click('.bell-row:has-text("Question to answer")'); await op.locator('[data-teach="0"]').waitFor();
   await wait(500); await op.screenshot({ path: path.join(OUT, 'teach.png') });

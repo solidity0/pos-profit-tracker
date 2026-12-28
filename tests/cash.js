@@ -904,11 +904,24 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   for(const box of await sp.locator('#countFields input').all()) await box.fill('0');
   await sp.fill('#countFields input[data-key^="cash"]', '50000'); await twice(sp, '#countSaveBtn');
   check('the Night report tries to send the summary', await until(()=> posts.some(x => x.path === '/summary' && !x.ok)));
+  check('...and to alert the owner that it is off', await until(()=> posts.some(x => x.path === '/alert' && !x.ok)));
   up.ok = true;
   check('...and sends it once it can', await until(()=> mails('/summary').length === 1, 10000), JSON.stringify(posts.map(x => x.path + x.ok)));
   const s = mails('/summary')[0] ? mails('/summary')[0].body : {};
   check('...with the day\'s figures', s.business === OWNER && s.day === ymd(0) && s.figures.count > 0 && s.figures.owing > 0 && s.figures.overdue > 0 && typeof s.diffs.closing === 'number' && !/Late/.test(JSON.stringify(s)), JSON.stringify({ ...s, idToken: '' }));
   await wait(4000); check('...once', mails('/summary').length === 1, String(mails('/summary').length));
+  const alerted = mails('/alert')[0] ? mails('/alert')[0].body : {};
+  check('...and the alert too, once, with what it is off by', mails('/alert').length === 1 && alerted.business === OWNER && alerted.day === ymd(0) && alerted.part === 'closing' && alerted.diff === s.diffs.closing && Math.abs(alerted.diff) >= 1, JSON.stringify({ ...alerted, idToken: '' }));
+  // Switching the alerts on, with the phone's own service stood in for.
+  await op.evaluate(()=>{ window.phoneSub = null; const sub = { endpoint: 'https://web.push.apple.com/x1', toJSON: () => ({ endpoint: 'https://web.push.apple.com/x1', keys: { p256dh: 'BKey', auth: 'aKey' } }), unsubscribe: async ()=>{ window.phoneSub = null; return true; } };
+    Object.defineProperty(navigator.serviceWorker, 'ready', { configurable: true, get: () => Promise.resolve({ pushManager: { getSubscription: async ()=> window.phoneSub, subscribe: async o =>{ window.subscribedWith = o; return window.phoneSub = sub; } } }) });
+    window.allowed = 'denied'; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => window.allowed }); Notification.requestPermission = async ()=> window.allowed; });
+  const phones = async ()=>{ const d = await (await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/settings/alerts`, { headers: { Authorization: 'Bearer owner' } })).json(); return d.fields ? JSON.parse(d.fields.phones.stringValue) : []; };
+  await op.click('#phoneAlerts'); check('alerts that the phone blocks are not switched on, and it says why', await until(async()=> /Alerts are blocked/.test(await text(op, '#phoneAlertsHint'))) && !(await op.isChecked('#phoneAlerts')) && !(await phones()).length, await text(op, '#phoneAlertsHint'));
+  await op.evaluate(()=>{ window.allowed = 'granted'; }); await op.click('#phoneAlerts');
+  check('allowed, this phone is on the list', await until(async()=> (await op.isChecked('#phoneAlerts')) && (await phones()).length === 1) && (await phones())[0].p256dh === 'BKey' && await op.evaluate(()=> window.subscribedWith.userVisibleOnly && window.subscribedWith.applicationServerKey.length === 65), JSON.stringify(await phones()));
+  await op.locator('#phoneAlerts').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'alerts-settings.png') });
+  await op.click('#phoneAlerts'); check('...and off it when switched off', await until(async()=> !(await phones()).length) && !(await op.isChecked('#phoneAlerts')));
   await op.click('#dailySummary'); await wait(1500);
   await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key^="cash"]', '51000'); await twice(sp, '#countSaveBtn'); await wait(4000);
   check('with the summary switched off, none goes', mails('/summary').length === 1, String(mails('/summary').length));
