@@ -4533,6 +4533,7 @@
 
   // --- Pending
   function openPendingForm(open){
+    if(!open && /^Filled in/.test($('#pendingStatus').textContent)) cashStatus('#pendingStatus', '');
     $('#pendingForm').hidden = !open;
     $('#pendingNewBtn').setAttribute('aria-expanded', String(open));
     $('#pendingNewBtn').lastElementChild.textContent = open ? 'Close' : 'Add a customer who owes';
@@ -10876,6 +10877,7 @@
       cashStatus('#pendingStatus', 'Filled in from your message. Check it, then tap Add Pending.', 'deepgreen'); clearTimeout($('#pendingStatus')._t);
       return $('#pendingForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
+    openPendingForm(false);
     if(!pendingOpen.some(p => p.id === f.id)) return;
     if(f.amount < f.left){ pendingPartId = f.id; pendingEditId = pendingAsk = null; renderPending(); putIn('#pendingPartAmount', f.amount); }
     const item = document.querySelector(`#pendingList .owed-item[data-id="${CSS.escape(f.id)}"]`); if(item) item.scrollIntoView({ block: 'center', behavior: 'smooth' });

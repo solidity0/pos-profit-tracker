@@ -547,6 +547,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.fill('#pendingName', ''); await op.fill('#pendingAmount', ''); await op.fill('#pendingDue', ''); await op.click('#pendingNewBtn'); await op.evaluate(()=> document.activeElement.blur());
   await op.click('#mindBtn'); check('money paid back is understood', await mind(op, 'Ada paid 2,000', /Paid back[\s\S]*₦2,000[\s\S]*Left to pay/), (await chat(op)).slice(-400));
   check('money paid back goes to that customer', await fill(async()=> (await val('#pendingPartAmount')) === '2,000' && /Ada/.test(await op.locator('.owed-item:has(#pendingPartAmount)').innerText()))); await wait(900); await shot(op, 'form-paid.png');
+  check('...with nothing left over from the form before', !/Add Pending/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   await op.locator('.owed-item:has(#pendingPartAmount) .owed-some').click();
   check('none of it was saved by the chat', (await text(op, '#logCount')) === logged && (await text(op, '#pendingTotal')) === owed, `${await text(op, '#logCount')} ${await text(op, '#pendingTotal')}`);
   await op.click('#handGotBtn'); check('...until they tap Got it', await until(async()=> !(await op.$('.hand-brief'))));
