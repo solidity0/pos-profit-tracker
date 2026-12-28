@@ -550,6 +550,11 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...with nothing left over from the form before', !/Add Pending/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   await op.locator('.owed-item:has(#pendingPartAmount) .owed-some').click();
   check('none of it was saved by the chat', (await text(op, '#logCount')) === logged && (await text(op, '#pendingTotal')) === owed, `${await text(op, '#logCount')} ${await text(op, '#pendingTotal')}`);
+  // ---------- long messages ----------
+  await op.click('#mindBtn'); check('the question is found in a long message', await mind(op, 'good morning ledger, please i want to know how much profit we made today because i was not around and nobody told me anything', /profit today/), (await chat(op)).slice(-300)); await wait(900); await shot(op, 'long-ask.png');
+  check('...and a story goes in the form', await mind(op, 'there was this woman called Ngozi who came in the afternoon and collected 5,000, she said she will pay tomorrow', /Ngozi[\s\S]*₦5,000[\s\S]*Pay back by/), (await chat(op)).slice(-300)); await wait(900); await shot(op, 'long-story.png');
+  check('two questions in one get two answers', await mind(op, "i don't want to see the whole report, just tell me the profit for today and the pending balance", /owes? you/) && /profit today/.test((await op.locator('.ask-it').allInnerTexts()).slice(-2)[0]), (await chat(op)).slice(-400)); await wait(900); await shot(op, 'long-two.png');
+  await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet')));
   await op.click('#handGotBtn'); check('...until they tap Got it', await until(async()=> !(await op.$('.hand-brief'))));
   await sp.reload(); await until(()=> sp.isVisible('#appWrap')); await card(sp, 'count'); await until(async()=> /1,600/.test(await text(sp, '#countHistory')));
   check('...and it stays away after Ledger is opened again', !(await sp.$('.hand-brief')), await text(sp, '#countHandover'));

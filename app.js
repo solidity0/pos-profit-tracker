@@ -10478,6 +10478,147 @@
       return inShop(s.id, ()=>{ const l = transactions.filter(t => !t.deleted && Date.parse(t.date) >= +from && Date.parse(t.date) < +to), sum = x => money2(x.reduce((a, t)=> a + t.netProfit, 0)); return { name, net: sum(l), n: l.length, today: sum(transactions.filter(t => !t.deleted && Date.parse(t.date) >= midnight)) }; });
     });
   }
+  // ---------- Long messages ----------
+  // "Good morning, please I want to know how much we made yesterday because I was not around": the question is taken out of
+  // the story round it. "She" and "it" are who and what the story was about. null: there is no question in it to take out.
+  const LONG_FROM = 11, LONG_ASK = /^(how|what|whats|who|whos|whose|when|where|which|why|did|does|do|is|are|was|were|has|have|had|can|could|should|will|would|compare|show|check|list|remind|explain|calculate)\b/i;
+  const LONG_LEAD = [/^(good (morning|afternoon|evening|day)|hello|hi|hey|dear|gm)( (ledger|mind|boss|sir|ma|there))?\b/i, /^(please|pls|plz|abeg|biko|ledger|ok|okay|so|and|then|but|now|well|actually|just|kindly|also|oya|or|sir|ma)\b/i, /^(before i (close|open)( today| now)?(?= i want you)|since (the shop|we) opened( today| this morning)?)\b/i,
+    /^(i|we) (just |really |only |also |still )*(want|wanted|need|needed|wan|would like|will like|d like|am trying|m trying|have been trying|ve been trying|was trying|am asking|was asking) (you )?(to )?(just )?(know|see|find out|understand|ask( you)?( about)?|check|confirm|hear)( if| whether| about)?\b/i, /^(what|all) i (just |really |actually )?(want|need|wanted) (to know|to ask|to see|to find out)( is| was)?\b/i, /^i want you to\b/i, /^(the|my) question is( that)?\b/i, /^(i was|im|i am) (just )?wondering( if| whether)?\b/i,
+    /^(can|could|will|would) (you|u)( please| pls| kindly)?( help me| help)?( to)?( tell me| show me| check| confirm| find out| see| explain( to me)?| remind me)( in (very )?(simple|plain) (words|terms|english))?( for me)?( if| whether| of| about| that)?\b/i, /^help me( to)?( check| confirm| find out| see| know| look)?( for me)?( if| whether| at)?\b/i, /^(just )?(tell|show) me( about| if| whether)?\b/i, /^(let me|make i) know( if| whether)?\b/i, /^check (it|this|that)( for me)?( and| then)?\b/i, /^do you know( if| whether)?\b/i, /^(i|we) (dont|do not|cant|cannot) understand\b/i, /^.*\b(ask|asks|asked|asking)( me| us)?( tomorrow| today| again| now)* (?=(how|what|who|which|when|why|where)\b)/i, /^(is it possible|i dont know|i do not know)( to)?( know| tell| if)?\b/i];
+  const LONG_ASIDE = /^(because|cos|cause|since (i|he|she|they|my|nobody)|as (i|we)|although|even though|the reason|i know\b|i dont (want|need)\b|i do not (want|need)\b|i am not sure|im not sure|you (said|told)|nobody told)/i;
+  function longLead(s){
+    let t = s.trim().replace(/^[\s,:-]+/, ''), was, led = false;
+    do{ was = t; LONG_LEAD.forEach((re, i) =>{ const m = t.match(re); if(m){ t = t.slice(m[0].length).replace(/^[\s,:-]+/, ''); if(i > 1) led = true; } }); }while(t !== was);
+    return { t, led };
+  }
+  // Said in the past or the present, with nothing asked: "she said", "I was in church".
+  let twice = null; // "today or yesterday": asked for each
+  function longParts(q){
+    twice = null;
+    return q.replace(/['’]/g, '').replace(/\b(?:among|out of|between) (?:all )?(?:my |our |the )(staff|customer|worker|terminal)s?,? (?:who|which( one)?)\b/i, 'which $1').replace(/\b(?:the )?differences? between (?:what|how much) (?:we|i) (?:made|did|make) (.+?) and (?:(?:what|how much) (?:we|i) (?:made|did|make) )?((?:today|yesterday|(?:this|last) \w+))\b/i, 'compare $1 with $2').replace(/\b(today|yesterday) (?:or|and) (today|yesterday)\b/i, (m, a, b) => { twice = [a, b]; return a; }).replace(/(\d),(?=\d{3})/g, '$1').split(/[.?!;\n]+\s*|,\s+|\s+(?=(?:because|cos|but|although|even though)\s)|\s+so\s+(?=(?:i|how|what|can|please|do|did|is|tell|many)\b)|\s+(?:and|then|or)\s+(?=(?:please |then |also )*(?:how|what|who|when|where|which|why|did|does|do|is|are|can you|could you|tell me|show me|(?:i|we) (?:want|need|wan|would like|will like)|let me know|will|among|if)\b)/i).map(x => (x || '').trim()).filter(x => askWords(x).length);
+  }
+  function longAsk(q){
+    const all = askWords(q); if(all.length < LONG_FROM) return null;
+    const parts = longParts(q), asks = [], story = []; let hold = '';
+    parts.forEach((x, i) =>{
+      if(/^(but|so|and)?\s*(if|when|whenever|suppose)\b/i.test(x) && !longLead(x).led && parts[i + 1]){ hold = x; return; } // "if a customer wants 50,000, how much…"
+      const side = LONG_ASIDE.test(x.replace(/^(but|and|so)\s+/i, '')), { t, led } = longLead(x);
+      if(!side && t && (led || LONG_ASK.test(t)) && askWords(t).length > 1 && !(asks.length && /^(if|is|are|has|have)\b/i.test(t) && /^or\b/i.test(x))){ asks.push((hold ? hold + ' ' : '') + t); hold = ''; }
+      else{ if(hold) story.push(hold); hold = ''; story.push(x); }
+    });
+    if(hold) story.push(hold);
+    if(!asks.length) return null;
+    // Who "she" is, and which day "it" was: from the story, else from the question before.
+    const back = ' ' + story.join(' ') + ' ', name = askNames(askWords(q), allPending(true), p => p.name)[0], person = askNames(askWords(q), Object.keys(teamNames), u => teamNames[u])[0];
+    const who = name ? name.name : person ? teamNames[person] : /\b(staffs?|workers?|sales ?girl|sales ?boy|girl|attendant|cashier|employee)\b/i.test(back) ? 'my staff' : /\b(customer|man|woman|guy|lady|someone|person)\b/i.test(back) ? 'the customer' : '';
+    let day = (q.match(/\b(today|yesterday|(this|last) (week|month|year)|(last|this) (monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i) || [''])[0];
+    const real = asks.filter(a => !LONG_VAGUE.test(a)); if(!real.length) return /\bhow (do|can|should) (i|we) (go about|do) (it|this)\b/i.test(q) && /\breports?\b/i.test(q) ? ['how do i do my report'] : null;
+    const owing = allPending().filter(p => !p.settled), people = owing.filter(p => askNames(askWords(q), [p], x => x.name).length).map(p => p.name), top = owing.slice().sort((a, b)=> owedLeft(b) - owedLeft(a))[0];
+    const both = people.length > 1 && people.slice(0, 3).join(' and ');
+    return real.map((a, i) =>{
+      let t = a.replace(/\bin the same (week|month|day)\b|\b(in|for) that (week|month|day)\b/i, () => day).replace(/\bof it\b/i, () => /\b(made|make|profit)\b/i.test(back + asks.slice(0, i).join(' ')) ? `profit ${day}` : 'of it');
+      const prev = real.slice(0, i).join(' ');
+      t = t.replace(/\b(,? ?so )?let me know$/i, '').replace(/^among (?:all )?(?:my |our |the )?(staff|customer|worker|terminal)s?,? (?:who|which( one)?)\b/i, 'which $1').replace(/^who among (?:all )?(?:my|our|the) (staff|customer|worker)s?\b/i, 'which $1').replace(/^there (is|are|was)\b/i, '$1 there').replace(/^(how|what|when|where|why) (i|we) (can|should|could|will|do)\b/i, '$1 $3 $2');
+      if(/\bcustomers?\b.*\b(not|never|yet to|hasnt|havent) (yet )?(paid|pay|returned|settled)\b/i.test(t)) return 'who has owed the longest';
+      t = t.replace(/^(if|whether) /i, '').replace(/ before i (give|pay|hand|release)\b.*$/i, '');
+      if(role === 'owner' && /\b(steal|stealing|stole|thief|robbing)\b/i.test(q) && /\bknow\b/i.test(t)) return 'is anything unusual';
+      if(/\bterminals?\b.*\b(take|took|deduct|deducted|remove|collect)\b/i.test(t) && /\b(fees?|charges?|of it)\b/i.test(t + prev)) return `how much did we pay in fees ${day}`.trim();
+      if(day && i < real.length - 1 && !askWhen(askWords(t)) && /\b(profit|made|make|transactions?|fees?|short|shortage)\b/i.test(t) && !/\b(can|should|will)\b/i.test(t)) t += ' ' + day;
+      if(/^calculate\b/i.test(t)) t = t.replace(/ for me$/i, '');
+      if(/\b(passed|past|exceeded) (the|their) (date|day|time)\b/i.test(t)) return 'who is overdue';
+      if(/^how much is (it|that)\b/i.test(t) && /\b(profit|made)\b/i.test(back)) return `how much profit ${day}`;
+      if(/\bwill\b.*\bcapital\b.*\b(complete|okay|ok|intact)\b/i.test(t)) return 'is my capital complete';
+      if(/\b(time|hour)\b.*\b(highest|most|many|plenty)\b.*\bcustomers?\b/i.test(t)) return `which hour was best ${day}`;
+      const where = !formTerm(t) && formTerm(back); if(where) t = t.replace(/\b(on|from|with|through) (it|that|that one)\b/i, `$1 ${providerDisplay(where)}`);
+      if(/\bcharge\b/i.test(t) && !formNums(t).length){ const x = formNums(back); if(x.length === 1) return `how much do i charge for ${withCommas(x[0].v)}`; }
+      if(/^when .*\b(pay|return|bring|settle)\b/i.test(t) && /\bow(e|es|ing)\b/i.test(prev) && !name && top) return /\bmost|biggest|highest\b/i.test(prev) ? `when will ${top.name} pay` : 'who is due to pay';
+      if(both) t = t.replace(/\b(are|do|have|did) they\b/i, `$1 ${both}`).replace(/\bthey\b/i, both);
+      if(name && !both) t = t.replace(/\bare they owing\b/i, `is ${who} owing`);
+      if(who && !both && !askNames(askWords(t), [who], x => x).length) t = t.replace(/\b(she|he|they)\b/i, who).replace(/\b(her|him|them)\b/i, who);
+      if(/\bcustomers?\b/i.test(t + back) && /\b(come|coming|came) back\b/i.test(t) && /^(how|what)\b/i.test(t)) return 'how do i keep my customers';
+      if(/^(remind me )?(of |about )?(what|the things?|things|everything)\b.*\bcheck\b/i.test(t) && /\b(close|closing|go home|leave)\b/i.test(q)) return 'what should i check before closing';
+      if(/\benough (cash|money)\b/i.test(t)){ const x = formNums(q); if(x.length === 1) return `do we have up to ${withCommas(x[0].v)} cash`; }
+      return t.replace(/\b(is|are) (making|bringing|giving) (me |us )?(more|the most|most) (money|profit)( for (me|us))?\b/i, 'made the most profit').replace(/ between [a-z]+( and [a-z]+)+$/i, x => /^which\b/i.test(t) ? '' : x).replace(/\bfrom (the )?morning (till|to|until|up to) now\b/i, '').replace(/\s+/g, ' ').trim();
+    }).flatMap(t => twice && t.includes(twice[0]) && !/^compare/.test(t) ? twice.map(d => t.replace(twice[0], d)) : [t]).slice(0, 3);
+  }
+  // A long account of something that happened, said the short way: "There was this woman called Ngozi who came and collected
+  // 5,000, she said she will pay on Friday" is "Ngozi owes 5,000, paying Friday".
+  function longTale(q){
+    if(askWords(q).length < LONG_FROM || /\?\s*$/.test(q)) return null;
+    const NAME = "((?:(?:mr|mrs|miss|mama|papa|alhaji|alhaja|madam|chief|pastor|oga|baba|iya|aunty|uncle) )?[\\p{L}'-]+(?: \\p{Lu}[\\p{L}'-]+)?)", came = /\b(?:just |later )?(came|comes|come|walked in|stopped by|was here)( back)?( here)?( (to|at|into) (the|my|our) (shop|store|place|office))?( (this|in the|yesterday) (morning|afternoon|evening|night)| today| now)*( (and|to)( (he|she|they))?)?\b/gi;
+    let t = longLead(q).t.replace(/['’]/g, '').replace(new RegExp(`^.*?\\b(?:called|named|name is|by name) ${NAME}`, 'iu'), '$1').replace(/^(there (was|is)|we had) (this|a|one) /i, '').replace(came, ' ').replace(/^(\S+(?: \S+){0,2}?) (who|that|she|he)\b\s+/i, '$1 ').replace(/\s+/g, ' ').replace(/ ,/g, ',').trim();
+    const pay = t.match(/\b(?:(?:she|he|they|and|who|will|to|said|promised|promise|would|is going to|agreed) )+(?:pay|return|bring|refund|settle)\b(.*)$/i);
+    if(pay && /\b(collected|took|borrowed|got|received|withdrew|carried)\b/i.test(t.slice(0, pay.index)) && !/\b(not|never|did ?nt|failed|refused)\b/i.test(t)){
+      const m = t.slice(0, pay.index).match(new RegExp(`^${NAME} (?:just |has |also |later )*(?:collected|took|borrowed|got|received|withdrew|carried)\\b[^\\d₦]*(₦?\\s?\\d[\\d,.]*\\s?k?)\\b`, 'iu'));
+      if(m) return `${m[1]} owes ${m[2]}, paying ${pay[1].replace(/^[\s,]*(it |them |the money |everything |all )?(back )?/i, '')}`.trim();
+    }
+    const mineToo = t.match(new RegExp(`^(?:i|we) (?:just )?(?:collected|received|got) (₦?\\s?\\d[\\d,.]*\\s?k?) from ${NAME}\\b`, 'iu')); const from = mineToo && askNames(askWords(t), allPending().filter(p => !p.settled), p => p.name)[0]; if(from) return `${from.name} paid back ${mineToo[1]}`;
+    const gave = t.match(new RegExp(`^${NAME} (?:just |has |and |later )*(?:(?:gave|given|sent) (?:me|us)|sent (?:her|his|their|a|the) \\S+ (?:to (?:bring|pay|return|give)|with)(?: me| us| back)?) (₦?\\s?\\d[\\d,.]*\\s?k?)\\b`, 'iu')); if(gave && formOwing(gave[1]).length) return `${gave[1]} paid back ${gave[2]}`;
+    // "Withdrew 40,000 and I gave him 39,500": what was kept is the fee.
+    const kept = t.match(/^(.*?\bwithdrew\b[^\d]*?)(\d[\d,]*)\b(.*?)\bgave (?:him|her|them|the \w+) (?:cash (?:of )?)?₦?(\d[\d,]*)\b(.*)$/i); if(kept){ const [a, b] = [kept[2], kept[4]].map(x => +x.replace(/,/g, '')), x = formNums(kept[5]); if(a > b && (a - b) * 10 <= a && (!x.length || (x.length === 1 && x[0].v === a - b))) return `${kept[1]}${kept[2]}${formTerm(kept[3] + kept[5]) ? ' on ' + providerDisplay(formTerm(kept[3] + kept[5])) : ''}, fee ${a - b}`; }
+    t = t.replace(/\b(?:and )?(?:i |we )?(?:collected|took|got|received|charged) (₦?\s?\d[\d,.]*\s?k?)(?: from (?:her|him|them|the \w+))? (?:as|for) (?:the |my |a )?(?:service )?(?:charges?|fees?)\b/i, ', fee $1');
+    const paid = t.match(new RegExp(`^${NAME} (?:just |has |and |later |finally )*(paid|returned|brought|refunded)(?: me| us)?(?: back)? (₦?\\s?\\d[\\d,.]*\\s?k?)\\b`, 'iu')); if(paid) return `${paid[1]} paid back ${paid[3]}`;
+    return t === q.trim() ? null : t;
+  }
+  // Only "what should I do?" or "what happened?": it means nothing without the story, so the whole message is read as it was.
+  const LONG_VAGUE = /^((so |and )?what (should|can|do|must|would|will) (i|we)( do| say| tell (him|her|them|the \w+))?( now| about it| next)?|what (happened|is happening|went wrong|is wrong)|is (that|it|this)( .*)?|are they|how|why|how (do|can|should) (i|we) (go about|do|put|solve|handle|fix) (it|this|that)( in ledger)?( now)?|how (do|does|can|should) (they|he|she|i|we|people) (do|stop|avoid|prevent|know|escape) (it|this|that|them)|we are doing (better|worse|well).*)$/i;
+  // Things asked most often in the middle of a story, with an answer of their own.
+  function longSay(q){
+    const said = ' ' + askWords(q.replace(/\btwo\b/gi, '2').replace(/\bthree\b/gi, '3')).join(' ') + ' ', any = re => re.test(said), own = role === 'owner', n = formNums(q), mine = transactions.filter(t => !t.deleted && (own || t.loggedBy === currentUser.uid)), inside = w => mine.filter(t => Date.parse(t.date) >= +w.from && Date.parse(t.date) < +w.to), today = askWhen(['today']);
+    // "The cash was 400,000 and Moniepoint is 300,000, what is my total?"
+    if(n.length > 1 && any(/ (total|altogether|all together|in all|sum) /) && !any(/ (profit|fees?|charges?|owes?|owing|pending|withdraw|withdrew|withdrawals?|transfers?|transactions?|made) /)){
+      const got = n.map(x =>{ const w = x.was.slice(Math.max(0, x.was.search(/[^\d]*$/))), t = formTerm(w), no = w.match(/\b([2-9])\D*$/); return { v: x.v, k: t ? providerDisplay(t) + (no ? ' ' + no[1] : '') : /\b(cash|money at hand|drawer|box)\b/i.test(w) ? 'Cash' : /\b(pending|owed)\b/i.test(w) ? 'Pending' : '' }; });
+      if(got.every(x => x.k)){ const v = money2(got.reduce((a, x)=> a + x.v, 0)); mathLast = { v, money: true }; return { text: `${fmt(v)} in all.`, rows: [...got.map(x => [x.k, fmt(x.v)]), ['Total', fmt(v), 1]], lines: ['Nothing is saved. This is only the sum.'], next: ['Work out my report'] }; }
+    }
+    // "I have 500,000, I give out 120,000 and someone pays me 30,000. How much is left?"
+    if(n.length > 2 && any(/ how much /) && any(/ (left|remain|remaining|balance|have) /) && /\b(have|had|start|started|with|got)\b[^\d]*$/i.test(n[0].was)){
+      let at = 0; const got = n.map((x, i) =>{ const w = x.was.slice(at); at = x.was.length + (x.was.length ? 1 : 0); const plus = /\b((pays?|paid|gives?|gave|sends?|sent|returns?|returned|brings?|brought) (me|us|back)|add(ed)?|receives?|received|collect(ed)?|deposit(ed)?|get|got)\b/i.test(w), minus = /\b(give|gave|spend|spent|remove|removed|take|took|withdrew|withdraw|buy|bought|pay|paid|lend|lent|send|sent|lost)\b/i.test(w); return i ? plus ? x.v : minus ? -x.v : null : x.v; });
+      if(!got.includes(null)){ const v = money2(got.reduce((a, b)=> a + b, 0)); mathLast = { v, money: true }; return { text: `${padMoney(v, true)} left.`, rows: [...got.map((x, i) => [i ? x > 0 ? 'Came in' : 'Went out' : 'You have', padMoney(x, true)]), ['Left', padMoney(v, true), 1]], lines: ['This is only the sum. Nothing is saved.'], next: [] }; }
+    }
+    // "30 transactions a day at 100 each, how much in a month?"
+    const each = said.match(/ (\d+) (?:transactions?|customers?|withdrawals?|transfers?|people) (?:every|each|per|a|in a) day /);
+    if(each && n.length === 2 && any(/ each /) && any(/ how much /)){ const per = n.map(x => x.v).find(v => v !== +each[1]) || +each[1], d = money2(per * each[1]), days = any(/ week /) ? 7 : any(/ year /) ? 365 : any(/ month /) ? 30 : 1; mathLast = { v: d * days, money: true }; return { text: days === 1 ? `${fmt(d)} a day.` : `${fmt(money2(d * days))} in ${days} days.`, rows: [['A day', `${each[1]} × ${fmt(per)} = ${fmt(d)}`], ...(days > 1 ? [[`${days} days`, `${fmt(d)} × ${days} = ${fmt(money2(d * days))}`, 1]] : [])], lines: ['If every day goes the same, before what the terminals take.'], next: ['How much did we make this month?', 'Set a target'].slice(0, 1) }; }
+    // Goods sold beside the POS.
+    if(any(/ (sold|sell|selling) /) && any(/ (put|record|enter|log|write|add) /) && any(/ (how|can|where) /) && !any(/ (airtime|data|transactions?) /)) return { text: 'Ledger keeps POS money only, not goods you sell.', lines: ['Keep the money for goods apart from the POS cash.', 'If it stays with the POS cash, the report will come out over by that amount.'], next: ['Leave a note'] };
+    // "If I take out 50,000, how much will remain?"
+    if(own && n.length === 1 && any(/ (take|taking|remove|withdraw|collect|use|spend|borrow|lend|give) /) && any(/ (remain|remains|remaining|left|balance) /) && any(/ (if|when|after|suppose) /) && !any(/ (customer|owes?|owing|pending|fee|charge) /)){
+      const s = shopNow(); if(!s) return null;
+      const left = money2(s.inHand - n[0].v), all = money2(left + s.pending);
+      return { needs: true, text: left < 0 ? `There isn't ${fmt(n[0].v)} in the shop.` : `${fmt(left)} would be left in cash and terminals.`, rows: [['Cash and terminals', fmt(s.inHand)], ['Taken out', '−' + fmt(n[0].v)], ['Left', padMoney(left, true), 1]],
+        lines: [`From the last count: ${PART_NAMES[s.part]}, ${dayText(s.day)}.`, s.pending ? `With the ${fmt(s.pending)} customers owe, ${padMoney(all, true)}.` : '', settings.capital ? all < settings.capital ? `That is ${fmt(money2(settings.capital - all))} below your ${fmt(settings.capital)} capital.` : `Your ${fmt(settings.capital)} capital stays complete.` : ''].filter(Boolean), next: ['How much money do I have?', 'Am I making profit?'] };
+    }
+    // What customers were charged.
+    if(any(/ (total )?(service )?(fees?|charges?) /) && any(/ (total|collect|collected|make|made|get|got|received|gotten|from customers) /) && !n.length && !any(/ (moniepoint|opay|terminals?|deducted|took|paid|pay|vat|stamp|save|how much is the fee|should|do i|charge for|settings|every) /) && any(/ (service|collect|collected|from customers|total) /)){
+      const w = askWhen(said.trim().split(' ')) || today; if(w.from.toISOString() < recentSinceISO()) return null;
+      const l = inside(w), v = money2(l.reduce((a, t)=> a + (t.customerFee || 0), 0)), net = money2(l.reduce((a, t)=> a + t.netProfit, 0));
+      return { needs: true, text: `${fmt(v)} in service fees ${w.label}, from ${l.length} transaction${l.length === 1 ? '' : 's'}.`, lines: [own ? `${signedFmt(net)} of it is profit, after what the terminals took.` : 'These are your own transactions.'], next: own ? ['How much did we make today?', 'How much did we pay in fees today?'] : ['How am I doing?'] };
+    }
+    // "When will Ada pay?"
+    if(/^ when .* (pay|paying|return|bring|settle|due) /.test(said) && !any(/ (last|did|has|have) /)){
+      const l = allPending().filter(p => !p.settled && askNames(askWords(q), [p], x => x.name).length);
+      if(l.length) return { needs: true, text: l.length === 1 ? l[0].dueDay ? `${l[0].name} is to pay by ${dayText(l[0].dueDay)}.` : `No pay-back day was entered for ${l[0].name}.` : `${l.length} entries.`, lines: l.map(p => `${p.name}: ${fmt(owedLeft(p))} left, given on ${dayText(p.givenDay)}${l.length > 1 ? p.dueDay ? `, to pay by ${dayText(p.dueDay)}` : ', no day entered' : ''}`), next: ['Who owes me?', 'Who is overdue?'].slice(own ? 0 : 1) };
+    }
+    // Days with nothing logged.
+    if(own && any(/ (days?|when) /) && any(/ (not|didnt|never|no|without) /) && any(/ (log|logged|transactions?|open|opened|work|worked) /) && any(/ (any|which|what|how many|a) (\w+ )?(day|days) | days? .*(without|no) /) && !any(/ (staff|she|he|they) /)){
+      const w = askWhen(said.trim().split(' ')) || askWhen(['last', '14', 'days']); if(w.from.toISOString() < recentSinceISO()) return null;
+      const busy = new Set(inside(w).map(t => dayKey(new Date(t.date)))), quiet = []; for(let d = new Date(+w.from); d < w.to && d <= new Date(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) if(!busy.has(dayKey(d))) quiet.push(dayKey(d));
+      return { needs: true, text: quiet.length ? `${quiet.length} day${quiet.length === 1 ? '' : 's'} with nothing logged ${w.label}.` : `No. Something was logged every day ${w.label}.`, lines: quiet.length > 7 ? [...quiet.slice(-7).reverse().map(dayText), `And ${quiet.length - 7} earlier.`] : quiet.reverse().map(dayText), next: ['How many transactions today?', 'Compare with last month'] };
+    }
+    return null;
+  }
+  // What a message is about: an answer from the desk, or the questions in it, one by one.
+  function askSort(q){
+    q = q.replace(/\bsince (this )?morning( till now)?\b/i, 'today').replace(/\btoday\b(.*)\btoday\b/i, 'today$1').trim();
+    const mine = deskSay(q) || ((longAsk(q) || []).length > 1 ? null : longSay(q)); if(mine) return { mine };
+    const asks = longAsk(q) || (askWords(q).length >= LONG_FROM && /\bthis (week|month)\b/i.test(q) && /\blast (week|month)\b/i.test(q) && /\b(slow|slower|down|better|worse|good|bad|low|drop\w*|poor|dull)\b/i.test(q) ? [`compare this ${/this week/i.test(q) ? 'week' : 'month'} with last ${/last week/i.test(q) ? 'week' : 'month'}`] : null);
+    if(asks && asks.length === 1 && /\b(any|a|the) (new )?(notes?|messages?|handover)\b.*\b(for me|left|last (person|staff)|previous)\b/i.test(asks[0])){ const a = padAsk('any note for me'); if(a) return { mine: a }; }
+    if(asks && asks.some(x => longSay(x) || askRead(x, askLast).about)) return { parts: asks.flatMap(x => longSay(x) ? [x] : askParts(x, askLast)).slice(0, 3) };
+    // A long account with nothing asked in it: a figure picked from it would be a guess.
+    const r = askWords(q).length >= LONG_FROM && !/\?/.test(q) && !asks && !longParts(q).some(x => LONG_ASK.test(longLead(x).t) || longLead(x).led) && askRead(q, askLast);
+    if(r && (!r.about || ASK_FIGURES.includes(r.about) || ['amount', 'help', 'safe', 'more'].includes(r.about) && !/^(notin|debited|angry)/.test(r.more || ''))) return { mine: { text: 'Should I keep that as a note for the next person?', lines: ["I don't see a question in it, so I won't guess.", 'If you wanted something else, ask it in a few words.'], next: ['Yes', 'No'], offer: `leave a note that ${q}` } };
+    const l = askParts(q, askLast), clear = l.filter(x => !LONG_VAGUE.test(longLead(x).t));
+    return { parts: l.length > 1 && clear.length && askWords(q).length >= LONG_FROM ? clear : l };
+  }
   // ---------- Entries typed in the chat ----------
   // "withdrew 20,000 on Moniepoint, fee 300", "Ada owes 5,000, paying Friday", "Ada paid 2,000": what was understood is
   // shown, and put in the form when asked. Nothing is saved from here: the person checks the form and taps its button.
@@ -10561,6 +10702,7 @@
   // middle of a report; the desk would take them for cash spent, or for a transfer.
   function deskSay(q){
     const back = /^(i |we )?(received|got|collected) .*\bfrom\b|^.+ (paid|pay|returned|brought|refunded|settled)\b/i.test(q) && !FORM_ASKING.test(q.replace(/^(i |we )?collected/i, '')) && askNames(askWords(q), allPending().filter(p => !p.settled), p => p.name).length;
+    const tale = longAsk(q) ? null : longTale(q), told = tale && !formOn && formAsk(tale); if(told && (told.form || told.needs)) return told;
     const a = formMore(q) || (back && formAsk(q)) || padAsk(q);
     if(a){ if(!a.form) formOn = null; return a; }
     return formAsk(q);
@@ -10629,11 +10771,11 @@
     if(meant.undo) special = { text: 'Sorry. I will not take it that way again.', lines: ['Ask it another way.'], next: (role === 'owner' ? ASK_START : STAFF_START).slice(0, 3) };
     if(!still()) return;
     // The desk needs today's records for a report, but never for a sum.
-    let mine = special || null;
-    if(!mine) try{ if(!askTale(q, askWords(q), askLast || {}, null)) mine = deskSay(q); if(mine && (mine.needs || (mine.draft && mine.draft !== 'Your figures')) && !(txReady && countsReady && pendingReady)) mine = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] }; }catch(e){ mine = null; }
+    let mine = special || null, list = null;
+    if(!mine) try{ if(!askTale(q, askWords(q), askLast || {}, null)) { const x = askSort(q); mine = x.mine; list = x.parts; } if(mine && (mine.needs || (mine.draft && mine.draft !== 'Your figures')) && !(txReady && countsReady && pendingReady)) mine = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] }; }catch(e){ mine = null; }
     if(mine) answers.push(mine);
-    else for(const part of askParts(q, askLast)){
-      const one = await askOne(part, still, askWhen(askWords(q)));
+    else for(const part of list || askParts(q, askLast)){
+      const quick = list && txReady && countsReady && pendingReady && longSay(part), one = quick || await askOne(part, still, askWhen(askWords(q)));
       if(!one) return;
       if(!answers.some(x => x.text === one.text && x.lines.join() === one.lines.join())) answers.push(one);
     }
