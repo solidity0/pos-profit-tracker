@@ -8707,13 +8707,13 @@
     fillReport(data, d.day, d.part, c || {}, partBefore(c || {}, d.part));
     const doubt = countDoubts(d.day, d.part, data), out = { doubt, pending: data.pending || 0 };
     counts[d.day] = Object.assign({}, c, { [d.part]: data });
-    try{ const x = countCompare(d.day, d.part); Object.assign(out, { total: x.total, base: x.base, before: x.base ? balances(c[x.base]) + (savedPending(c[x.base]) || 0) : null, profit: x.profit, corrected: x.corrected, putIn: x.putIn || 0, took: x.took || 0, loan: x.loan, expected: x.expected, v: verdictOf(d.day, d.part), why: whyOff(d.day, d.part) }); }
+    try{ const x = countCompare(d.day, d.part); Object.assign(out, { total: x.total, base: x.base, before: x.base ? balances(c[x.base]) + (savedPending(c[x.base]) || 0) : null, profit: x.profit, corrected: x.corrected, putIn: x.putIn || 0, took: x.took || 0, loan: x.loan, expected: x.expected, diff: diffOf(d.day, d.part), v: verdictOf(d.day, d.part), why: whyOff(d.day, d.part) }); }
     finally{ if(c) counts[d.day] = c; else delete counts[d.day]; }
     return out;
   }
   function draftSay(d, first){
     const items = draftItems(d), left = items.filter(x => x.v === undefined), have = items.filter(x => x.v !== undefined), rows = have.map(x => [x.name, fmt(draftSum(x.v))]), name = draftName(d), day = d.day === dayKey(new Date()) ? '' : ` for ${dayText(d.day)}`;
-    d.ask = left.length ? left[0].id : null; padSave();
+    d.ask = left.length ? left[0].id : null; d.seen = Date.now(); padSave();
     if(left.length){
       if(have.length) rows.push(['So far', fmt(money2(have.reduce((a, x)=> a + draftSum(x.v), 0))), 1]);
       return { text: `${first || ''}${left[0].id === 'cash' ? 'How much cash is at hand?' : `How much is in ${left[0].name}?`}`, draft: `${name} report${day}`, rows, lines: [left[0].id === 'cash' ? 'If it is in several places, send each one: 50,000 + 20,000 + 4,500.' : have.length ? '' : 'You can type a sum, or several at once, such as: OPay 90,000, cash 45,000.', left.length > 1 && have.length ? `Still needed: ${left.map(x => x.name).join(', ')}.` : ''].filter(Boolean), next: have.length ? ['Leave it for later'] : [] };
@@ -8725,7 +8725,7 @@
     if(x.base && own){
       rows.push([`${PART_NAMES[x.base]} total`, fmt(money2(x.before))], ['Profit logged since', signedFmt(x.profit)], ...[['Pending corrected', x.corrected], ['Added by the owner', x.putIn], ['Taken out by the owner', -x.took], [(x.loan || {}).name || 'Deducted', -((x.loan || {}).amount || 0)]].filter(k => k[1]).map(([k, n]) => [k, signedFmt(n)]));
       rows.push(['Should have', fmt(x.expected), 1]);
-    }
+    } else if(x.diff && own) rows.push(['Should have', fmt(money2(x.total - x.diff)), 1]);
     if(own && x.v && x.v.cls !== 'ok') (x.why || []).slice(0, 2).forEach(w => lines.push(w.text));
     if(x.doubt && !lines.includes(x.doubt)) lines.push(x.doubt + ' Check it before you save.');
     if(!own && !x.doubt) lines.push('Nothing looks wrong with the figures. Ledger will tell you if it balances once it is saved.');
@@ -8760,6 +8760,46 @@
     const along = /\d{3}/.test(q || '') && padNamed(q.split(/,(?!\d{3})|[;\n]|\.\s|:\s/).filter(x => /\d/.test(x)).join(', '), p.draft);
     if(along && along.got) Object.assign(p.draft.got, along.got);
     return draftSay(p.draft, `Let's work out the ${PART_NAMES[part]} report. `);
+  }
+  // "I think someone sent 5,100 and hasn't collected cash": what that would do to the count, weighed against how far
+  // off it is. `by` is what it adds to the count: cash still here is more than there should be, cash gone is less.
+  const REASONS = [
+    { up: 1, re: / (sent|send|paid|transfer(red)?|deposited|withdrew|withdrawn?|pos) .*(hasnt|havent|not|didnt|did not|never|yet to|without|forgot( to)?) .*(collect\w*|take|taken|taking|pick\w*|come for|given|give|got|get|receive\w*) .*(cash|money|it|change) | (hasnt|havent|not|didnt|never|yet to) .*(collect\w*|pick\w*|come for) .*(cash|money) | (i|we) (havent|have not|didnt|did not|never|yet to|forgot to) .*(give|given|gave|pay|paid) .*(him|her|them|customer|cash) /, what: a => `A customer who sent ${a} and has not collected it leaves that cash with you`, keep: a => `Put ${a} apart for the customer, with their name and the time. It is not the shop's money.` },
+    { up: -1, re: / (transfer|alert|payment|money|it|he|she|they|customer|person) .*(hasnt|havent|not|didnt|did not|never|yet to|still) .*(enter\w*|land\w*|comes?|came|coming|drop\w*|reflect\w*|arriv\w*|show\w*|sent|send|transfer\w*) | (gave|given|collected|took) .*(cash|money) .*(hasnt|havent|not|didnt|never|yet to|before|without) .*(paid|pay|sent|send|transfer\w*|enter\w*|land\w*) /, what: a => `Cash of ${a} given out before the money came in`, keep: () => "Check the terminal's own history. If it has still not come in, call the customer." },
+    { up: 1, re: / (paid|pays|pay) (me |us )?(back|their debt|his debt|her debt|what (he|she|they) owes?) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|writ\w*|log\w*|mark\w*|add\w*) | (not|didnt|havent|forgot( to)?|never) .*(record\w*|enter\w*|mark\w*|log\w*|writ\w*) .*(paid back|payment|debt) /, what: a => `A debt of ${a} paid back and not recorded`, keep: () => 'Record it in Pending, then the count and Pending agree.' },
+    { up: -1, count: 1, re: / (forgot|didnt|did not|havent|not) .*(to )?(count|counted|add|added|include|included) .*(cash|drawer|bag|box|purse|safe|pocket|envelope|coins?) | (more|another|other|extra) .*(in|inside|at) (the |my |another |other )*(drawer|bag|box|purse|safe|pocket|envelope|house|home) /, what: a => `Cash of ${a} that was not counted`, keep: () => 'Add it to the count.' },
+    { up: -1, re: / (credit|owes?|owing|pending|lent|loaned) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|add\w*|writ\w*|log\w*|pending) | (not|didnt|havent|forgot( to)?|never) .*(add|put|enter|record|write|log)\w* .*(pending|credit) /, what: a => `${a} given on credit and not added to Pending`, keep: () => 'Add the customer to Pending, with the amount and the date.' },
+    { up: -1, re: / (bought|buy|spent|spend|used|removed|took|take|taken|gave|given|paid) .*(fuel|diesel|petrol|light|nepa|food|transport|data|water|from (the )?(cash|drawer|money|shop)|out of|for (the )?(shop|rent|repairs?)|owner|boss|oga|madam|expenses?) /, what: a => `${a} taken from the cash and not written down`, keep: () => 'Write down who took it and what it was for. Money the owner took out goes in Capital.' }
+  ];
+  function draftWhy(d, q, said){
+    if(!d.seen || d.seen < Date.now() - 45 * 60000 || draftItems(d).some(x => x.v === undefined)) return null;
+    const own = role === 'owner', nums = (mathPlain(q).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50), name = `${draftName(d)} report`;
+    const total = / (total|sum|addition|adding|calculation|figures?|count) .*(correct|right|okay|ok|accurate|complete|good|balanced?) | (correct|right) (total|sum|figure) /.test(said) && !/ (not|isnt|wrong) (correct|right|balanced?) /.test(said);
+    if(total && (!nums.length || nums.length === 1)){
+      const x = draftCheck(d), why = d.why && d.why.sum === x.total ? d.why : null, off = own && x.diff !== null && Math.abs(x.diff) >= 1;
+      const asked = nums[0], sum = !asked || Math.abs(asked - x.total) < 1, rows = [['Total', fmt(x.total), 1]];
+      if(own && x.diff !== null){ rows.push(['Should have', fmt(money2(x.total - x.diff))]); if(off) rows.push([x.diff < 0 ? 'Short by' : 'Over by', fmt(Math.abs(x.diff)), 1]); if(off && why){ rows.push([why.by > 0 ? 'Belongs to the customer' : 'Your reason', signedFmt(-why.by)]); const rest = money2(x.diff - why.by); rows.push([rest < 0 ? 'Then short by' : rest > 0 ? 'Then over by' : 'Then', rest ? fmt(Math.abs(rest)) : 'Balanced', 1]); } }
+      const text = !sum ? `No. Your figures add up to ${fmt(x.total)}, not ${fmt(asked)}.` : off ? `The adding is right, but the ${draftName(d)} count is not. It is ${x.diff < 0 ? 'short' : 'over'} by ${fmt(Math.abs(x.diff))}.` : own && x.diff !== null ? 'Yes, the adding is right and it balances.' : `Yes, your figures add up to ${fmt(x.total)}.`;
+      const lines = off && why && !why.fits ? [`The ${fmt(why.a)} you mentioned doesn't explain it.`] : off && why ? [`The ${fmt(why.a)} you mentioned would explain ${Math.abs(money2(x.diff - why.by)) < 1 ? 'all of it' : 'most of it'}. Check that it really happened.`] : [];
+      if(!own) lines.push('Whether it balances is shown once it is saved.');
+      return { text, draft: name, rows, lines, say: 'This is a draft. It is not in Daily Reports yet.', next: ['What should I check?', 'Change cash at hand', 'Put it in Daily Reports'] };
+    }
+    if(nums.length !== 1 || /^ (how|what|who|when|where|which|did|do|does|show|tell) /.test(said)) return null;
+    const why = REASONS.find(x => x.re.test(said)); if(!why) return null;
+    const a = nums[0], by = why.up * a, amt = fmt(a), x = draftCheck(d), diff = x.diff, up = by > 0 ? 'higher' : 'lower', does = `${why.what(amt)}, so the count comes out ${amt} ${up}.`, next = [...(why.count ? [`Add ${a.toLocaleString('en-US')} to cash`] : []), 'What should I check?', 'Change cash at hand'];
+    const out = (text, lines, rows) => ({ text, draft: name, rows: rows || [], lines, say: 'This is a draft. It is not in Daily Reports yet.', next });
+    // Staff aren't told before saving how far off it is, so only which way it pulls.
+    if(!own || diff === null) return out(`That would make the count ${amt} ${up} than it should be.`, [does, why.keep(amt), ...(own ? [] : ['Tell the owner. Whether it balances is shown once it is saved.'])]);
+    const rest = money2(diff - by), near = Math.abs(rest) <= Math.max(100, Math.abs(diff) * .1), same = diff * by > 0, side = n => n < 0 ? `short by ${fmt(-n)}` : `over by ${fmt(n)}`;
+    d.why = { a, by, sum: x.total, fits: same && near }; padSave();
+    const rows = [[diff < 0 ? 'Short by' : diff > 0 ? 'Over by' : 'Now', diff ? fmt(Math.abs(diff)) : 'Balanced'], ['That would make it', signedFmt(by)], [rest ? `${rest * diff > 0 ? 'Still' : 'Then'} ${rest < 0 ? 'short' : 'over'} by` : 'Left', rest ? fmt(Math.abs(rest)) : '₦0', 1]];
+    if(same && near) return out(Math.abs(rest) < 1 ? 'Yes, that would explain all of it.' : `That would explain nearly all of it. ${fmt(Math.abs(rest))} is left.`, [does, why.keep(amt), 'Check that it really happened before you save.'], rows);
+    if(same && Math.abs(by) < Math.abs(diff)) return out(`That explains only part of it. You would still be ${side(rest)}.`, [does, why.keep(amt)], rows);
+    if(same) return out(`That is more than the difference. You would then be ${side(rest)}.`, [does, why.keep(amt)], rows);
+    // The wrong way round: it hides a bigger difference. The opposite may be what happened.
+    rows[2][0] = rest < 0 ? 'Really short by' : 'Really over by';
+    const turned = REASONS[by > 0 ? 1 : 0], back = money2(diff + by), other = diff && Math.abs(back) <= Math.max(100, Math.abs(diff) * .1) && (why === REASONS[0] || why === REASONS[1]);
+    return out(`${diff ? "No, that doesn't explain it. It" : 'It balances now, so that'} would mean you are really ${side(rest)}.`, [does, ...(other ? [`Could it be the other way round? ${turned.what(amt)} would explain ${Math.abs(back) < 1 ? 'all of it' : `all but ${fmt(Math.abs(back))}`}.`, "Check the terminal's own history for it."] : []), why.keep(amt)], rows);
   }
   // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
   function draftFix(d){
@@ -8872,6 +8912,7 @@
           d.got[at.ask] = at.ask === 'cash' ? (up && [].concat(was || []).length < CASH_BOXES_MAX ? [].concat(was || [], +move[2]) : [to]) : to; padSave(); return draftSay(d);
         }
       }
+      const why = draftWhy(d, q, said); if(why) return why;
       const named = padNamed(q, d);
       if(named){
         if(named.which) return { text: `Which ${named.which}?`, lines: draftItems(d).filter(x => x.name.toLowerCase().startsWith(named.which)).map(x => x.name), next: [] };

@@ -306,7 +306,8 @@ function sideAware(p){
     check('...by hour for Today', /hour/.test(await op.textContent('#trendStats')));
     check('...drawn as a line with a dot on the latest point', await op.isVisible('#trendChart path.line') && !!(await op.$('#trendChart circle.dot.end')));
     const hitI = await op.evaluate(()=> { const d = document.querySelector('#trendChart .dot.end'); const cx = +d.getAttribute('cx'); return [...document.querySelectorAll('#trendChart .hit')].find(h => cx >= +h.getAttribute('x') && cx < +h.getAttribute('x') + +h.getAttribute('width')).dataset.i; });
-    await op.click(`#trendChart .hit[data-i="${hitI}"]`);
+    // (Past the hour, the latest point can be an hour with nothing in it yet: then the one before.)
+    for(let i = +hitI; i >= Math.max(0, hitI - 1); i--){ await op.click(`#trendChart .hit[data-i="${i}"]`); if(await until(async()=> /(profit|loss) .*₦/.test(await op.textContent('#trendTip')), 2500)) break; }
     check('...tapping the chart shows that hour\'s profit and transactions', await until(async()=> /(profit|loss) .*₦[\d,.]+ · \d+ transactions?/.test(await op.textContent('#trendTip'))), await op.textContent('#trendTip'));
   }
   check("staff don't have Activity", !(await sp.evaluate(()=> { const e = document.getElementById('activityCard'); return !!e && !!e.offsetParent; })));
