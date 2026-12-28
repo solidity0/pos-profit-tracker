@@ -398,15 +398,23 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
   for(const [name, p] of [['phone', op], ['computer', sp]]){ const out = await spills(p); check(`every box stays inside its card on a ${name}`, out.length === 0, out.join()); }
 
-  // ---------- tomorrow's opening is filled in from the last closing ----------
+  // ---------- tomorrow's opening starts empty ----------
   await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(-1)}`, { day: str(ymd(-1)), closing: { mapValue: { fields: { cash: { integerValue: '777' }, by: str(OWNER), atMs: { integerValue: '1' }, pending: { integerValue: '0' }, openingPending: { integerValue: '0' }, profit: { integerValue: '0' }, txCount: { integerValue: '0' }, terminals: { arrayValue: { values: [{ mapValue: { fields: { id: str('Opay'), name: str('OPay'), amount: { integerValue: '888' } } } }] } } } } }, opening: { mapValue: { fields: { cash: { integerValue: '1665' }, by: str(OWNER), atMs: { integerValue: '1' }, terminals: { arrayValue: {} } } } } });
   await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { method: 'DELETE', headers: emu.ADMIN });
   await op.click('#countPart button[data-val="opening"]');
-  check('the opening is filled in from the last closing', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:0"]')) === '777' && (await op.inputValue('#countFields input[data-key="t:Opay"]')) === '888'), await text(op, '#countHint'));
+  const boxesNow = p => p.$$eval('#countFields input', l => l.map(i => i.value).join('|'));
+  check('nothing is filled in for them, though a Night report is there', await until(async()=> /^\|+$/.test(await boxesNow(op))) && !/Filled in/.test(await text(op, '#countHint')), await boxesNow(op) + await text(op, '#countHint'));
+  // A page that reloads halfway keeps what was typed, and says it is theirs and not saved.
+  await op.fill('#countFields input[data-key="cash:0"]', '4321'); await op.fill('#countFields input[data-key="t:Opay"]', '888'); await op.locator('#countCard').screenshot({ path: 'out/report-typed.png' });
+  await op.reload(); await until(()=> op.isVisible('#appWrap')); await card(op, 'count'); await op.click('#countPart button[data-val="opening"]');
+  check('what was typed is still there after a reload', await until(async()=> (await op.inputValue('#countFields input[data-key="cash:0"]')) === '4,321' && (await op.inputValue('#countFields input[data-key="t:Opay"]')) === '888'), await boxesNow(op));
+  check('...and it says so', /^These are the figures you typed earlier\. Morning is not saved yet/.test(await text(op, '#countHint')), await text(op, '#countHint')); await op.locator('#countCard').screenshot({ path: 'out/report-kept.png' });
+  check('pulling the page down does not reload it', await op.evaluate(()=> getComputedStyle(document.documentElement).overscrollBehaviorY === 'contain'));
+  await op.fill('#countFields input[data-key="cash:0"]', '');
 
   // Started in the middle of the day: what was logged before the opening is already in its figures.
   check('an opening after some transactions asks for what is there now', /3 transactions are already logged today/.test(await text(op, '#countHint')), await text(op, '#countHint'));
-  await op.fill('#countFields input[data-key="cash:0"]', ''); await op.click('#countSaveBtn');
+  await op.fill('#countFields input[data-key="cash:0"]', ''); await until(async()=>{ await op.click('#countSaveBtn'); return /^Enter /.test(await text(op, '#countStatus')); }); // (just reloaded: the transactions may still be coming)
   check('saving asks for every terminal and the cash still blank', /^Enter Moniepoint 1, Moniepoint 2, Kuda 1, UBA 1 and cash at hand \(0 if there is none\)\.$/.test(await text(op, '#countStatus')), await text(op, '#countStatus'));
   check('...and goes to the first one', await op.evaluate(()=> document.activeElement.dataset.key === 't:Moniepoint'));
   await op.fill('#countFields input[data-key="cash:0"]', '777'); await zeros(op); await wait(400);
@@ -524,6 +532,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('what it is not sure of, it asks', await mind(op, 'my ego don reach where', /^Did you mean/), await chat(op)); await shot(op, 'mind-guess.png');
   await op.locator('#askLog [data-ask="How much money do I have?"]').last().click(); check('...answers the one tapped, and learns it', await mind(op, '', /I will know it next time, for you and your staff/), await chat(op));
   check('...so the next time it is understood', await mind(op, 'my ego don reach where', /I took “my ego don reach where” to mean/), await chat(op)); await shot(op, 'mind-learnt.png');
+  check('a sum typed without spaces is worked out', await mind(op, '500,000-14,000', /₦486,000/), await chat(op)); await shot(op, 'mind-sum.png');
   check('the name and the x stay at the top while the chat moves', await op.evaluate(()=>{ const s = document.querySelector('#sheet'); s.scrollTop = s.scrollHeight; const b = document.querySelector('#sheetClose').getBoundingClientRect(); return s.scrollTop > 100 && b.top >= 0 && b.top < 40; }));
   await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); check('closing it brings the page back', await op.evaluate(()=> getComputedStyle(document.querySelector('#countCard')).visibility === 'visible'));
   await op.click('#handGotBtn'); check('...until they tap Got it', await until(async()=> !(await op.$('.hand-brief'))));
