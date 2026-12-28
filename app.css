@@ -975,6 +975,7 @@
   #countDoubt{ margin-bottom: 14px; }
   .think b{ display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 13.5px; } .think svg{ width: 17px; height: 17px; flex: none; }
   .think p{ margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .think .lone{ text-align: center; text-wrap: balance; }
   .think em{ display: block; margin-top: 3px; font-size: 11.5px; font-style: normal; font-weight: 700; color: var(--muted-strong); }
   .think.note{ padding: 9px 12px; border-color: var(--line-soft); } .think.note p{ display: flex; gap: 8px; margin: 0; padding: 0; border: none; font-size: 12px; }
   .count-verdict.ok, .count-ok{ color: var(--profit) !important; }
