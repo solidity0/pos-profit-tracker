@@ -171,6 +171,9 @@ console.log('--- activity (everyone notes their own; only the owner reads; nobod
     await expect(`staff notes a ${type} change (owner only)`, false, ()=>setDoc(act('SA','b2'), ev(SA, type, { detail:'x' })));
     await expect(`owner notes a ${type} change`, true, ()=>setDoc(act('A','b-' + type), ev(A, type, { detail:'x' })));
   }
+  await expect('staff sends the owner a question the mind could not answer', true, ()=>setDoc(act('SA','q1'), ev(SA, 'asked', { detail:'Where is the spare paper roll?' })));
+  await expect('...but not in someone else\'s name', false, ()=>setDoc(act('SA','q2'), ev(A, 'asked', { detail:'x' })));
+  await expect('...nor one that is too long', false, ()=>setDoc(act('SA','q3'), ev(SA, 'asked', { detail:'x'.repeat(201) })));
   await expect('staff notes an unknown kind of event', false, ()=>setDoc(act('SA','a6'), ev(SA, 'anything')));
   await expect('staff adds extra fields', false, ()=>setDoc(act('SA','a7'), ev(SA, 'login', { note:'hi' })));
   await expect('staff adds an over-long detail', false, ()=>setDoc(act('SA','a8'), ev(SA, 'delete', { detail:'x'.repeat(201) })));

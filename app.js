@@ -103,6 +103,8 @@
     capital: 0, // what the shop should always hold, for the owner's own view: 0 = not set
     takeOuts: [], // money the owner took out: [{ id, amount, note, atMs }], oldest first
     // autoBackup and dailySummary (true or false once the owner has chosen): see mailOn
+    taught: [], // answers the owner gave the mind: [{ id, q, a, atMs }], read by the whole team
+    skipped: [], // questions the owner said need no answer
     addIns: [], // money the owner put in when raising the capital: [{ id, amount, atMs }], oldest first
     customerFeesCombo: { r1:'100', r2:'200', r3:'300', r4:'500', r5:'700 – 1,000', r6:'1,500 – 3,000' },
     safetyTips: [
@@ -1057,6 +1059,7 @@
     const inWas = was.addIns || [], inNow = now.addIns || [];
     inNow.forEach(t =>{ if(!inWas.some(x => x.id === t.id)) out.push(`Money added: ${fmt(t.amount)}`); });
     inWas.forEach(t =>{ if(!inNow.some(x => x.id === t.id)) out.push(`Money added, removed: ${fmt(t.amount)}`); });
+    (now.taught || []).filter(t => !(was.taught || []).some(x => x.id === t.id)).forEach(t => out.push(`Taught Ledger: ${t.q}`));
     [['autoBackup', 'Weekly backup email'], ['dailySummary', 'Daily summary email']].forEach(([k, label]) => add(label, mailOn(k, was), mailOn(k, now), v => v ? 'on' : 'off'));
     if(JSON.stringify(was.safetyTips) !== JSON.stringify(now.safetyTips)) out.push('Safety tips changed');
     return out;
@@ -4383,6 +4386,7 @@
     if(!bounds) shown = [];
     else if(activityRangeUnsub) shown = activityRangeEvents || [];
     else shown = activityEvents.filter(e => e.atMs >= bounds.start && e.atMs < bounds.end);
+    shown = shown.filter(e => e.type !== 'asked'); // those are in Questions to answer
     if(bounds){
       // If a long period had too much to fetch, everything stops at the same point.
       const from = activityRangeEvents && activityRangeEvents.length >= ACTIVITY_MAX_LOADED ? activityRangeEvents[activityRangeEvents.length - 1].atMs : bounds.start;
@@ -6003,7 +6007,7 @@
     return m.traineeHistory.some(p => (p.from === null || p.from === undefined || ms >= p.from) && ms < p.to);
   }
   function updateWhoLabel(){
-    $('#shopsBtn').hidden = role !== 'owner'; $('#bellBtn').hidden = !role;
+    $('#shopsBtn').hidden = role !== 'owner'; $('#bellBtn').hidden = !role; drawMind();
     if(!currentUser || !role) { $('#whoLabel').textContent = ''; return; }
     const roleLabel = role === 'owner' ? 'OWNER' : (isTrainee(currentUser.uid) ? 'TRAINEE STAFF' : 'STAFF');
     const name = teamNames[currentUser.uid];
@@ -7065,7 +7069,7 @@
     shopsUnsub = null; shops = []; shopsLive = false;
     clearTimeout(othersTimer); othersTimer = null; othersOn = false;
     Object.values(others).forEach(stopOther); others = {};
-    clearTimeout(bellTimer); bellTimer = null; bellItems = []; showBellCount();
+    clearTimeout(bellTimer); bellTimer = null; bellItems = []; showBellCount(); mindOn = null; clearTimeout(mindTimer); drawMind();
   }
   // Brings a change to the owner's name, email or phone over to their other shops.
   const OWNER_DETAILS = ['ownerName', 'ownerEmail', 'ownerPhone'];
@@ -7193,7 +7197,7 @@
   // --- The page over everything: Your shops, All shops, Add a shop and Notifications
   let sheet = null, sheetNote = '', sheetErr = '';
   const STAFF_SHEETS = ['bell', 'ask'];
-  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened', ask: 'Ask Ledger' };
+  const SHEETS = { shops: 'Your shops', all: 'All shops', add: 'Add a shop', bell: 'Notifications', story: 'What happened', ask: 'Ask Ledger', teach: 'Teach Ledger' };
   const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SHOP_ICON = ICON('<path d="M4 10v9.500h16V10"/><path d="M3 9.500L5 4.500h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 19.500v-5h4v5"/>');
   const GO_ICON = '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -7203,12 +7207,12 @@
     if(!role || (role !== 'owner' && !STAFF_SHEETS.includes(name))) return;
     if(!sheet) sheetFocus = document.activeElement;
     showSheet(name);
-    addStep({ ledgerSheet: name });
+    addStep({ ledgerSheet: name, sheets: history.state && history.state.ledgerSheet ? (history.state.sheets || 1) + 1 : 1 }); // how many are open, one over the other
   }
   function showSheet(name){
-    if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; }
+    if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; if(name === 'teach'){ teachNote = ''; teachGoing = null; } }
     sheet = name;
-    $('#sheet').hidden = false; $('#sheet').scrollTop = 0;
+    $('#sheet').hidden = false; $('#sheet').scrollTop = 0; drawMind();
     $('#sheetTitle').textContent = SHEETS[name];
     $('#sheetBody')._html = null;
     document.documentElement.classList.add('sheet-open');
@@ -7223,7 +7227,7 @@
     sheet = null; sheetNote = sheetErr = ''; newShop = null;
     $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
     document.documentElement.classList.remove('sheet-open');
-    stopShopTx();
+    stopShopTx(); drawMind();
     if(sheetFocus && sheetFocus.isConnected) sheetFocus.focus({ preventScroll: true });
   }
   function closeSheet(){ if(history.state && history.state.ledgerSheet) history.back(); else hideSheet(); }
@@ -7242,7 +7246,8 @@
     const body = $('#sheetBody');
     if(sheet === 'add'){ if(!body._html){ body._html = 'add'; drawNewShop(); } return; }
     if(sheet === 'ask') return drawAsk();
-    const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml, story: storyHtml }[sheet]();
+    if(sheet === 'teach' && teachOpen !== null && $('#teachForm')) return; // what is being typed stays
+    const html = { shops: shopsHtml, all: allShopsHtml, bell: bellHtml, story: storyHtml, teach: teachHtml }[sheet]();
     if(body._html === html) return;
     body._html = html; body.innerHTML = html;
   }
@@ -7299,7 +7304,10 @@
   $('#sheetBody').addEventListener('click', e =>{
     const b = e.target.closest('button');
     if(!b) return;
-    if(b.dataset.sheet){ if(b.dataset.sheet === 'story') storyDay = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.sheet){ if(b.dataset.sheet === 'story') storyDay = null; if(b.dataset.sheet === 'teach') teachOpen = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.teach || b.dataset.untaught) return teachClick(b);
+    if(b.dataset.ask === 'Teach Ledger more'){ teachOpen = null; return openSheet('teach'); }
+    if(b.dataset.ask === 'Show me' && askLog.length && askLog[askLog.length - 1].note) return openNotice(askLog[askLog.length - 1].note);
     if(b.dataset.ask) return ask(b.dataset.ask);
     if(b.dataset.story){ storyDay = b.dataset.story; renderSheet(); const again = document.querySelector(`[data-story="${storyDay}"]`); if(again) again.focus(); return; }
     if(b.dataset.again){ Object.values(others).forEach(o =>{ o.txFailed = false; if(o.failed){ stopOther(o); delete others[o.id]; } }); watchOthers(); return renderSheet(); }
@@ -7437,6 +7445,7 @@
     allPending().forEach(p => (p.payments || []).forEach(x =>{
       if(x.atMs >= since && x.by !== me) add(`paid:${p.id}:${x.atMs}`, x.atMs, 'cash', 'green', `paid back ${fmt(x.amount)}`, p.settled ? 'Paid in full' : `${fmt(owedLeft(p))} left`, { card: 'pending' }, p.name);
     }));
+    events.filter(e => e.type === 'asked' && e.atMs >= since && e.uid !== me && e.detail && !(settings.skipped || []).includes(teachKey(e.detail)) && !askTaught(askWords(e.detail))).forEach(e => add(`question:${e.id}`, e.atMs, 'warn', '', 'Question to answer', `${nameFor(e.uid)} · ${e.detail}`, { sheet: 'teach' }));
     events.filter(e => (e.type === 'delete' || e.type === 'clear') && e.atMs >= since && e.uid !== me).forEach(e =>
       add(`deleted:${e.id}`, e.atMs, 'bin', 'red', e.type === 'delete' ? 'Transaction deleted' : 'Transactions deleted', `${nameFor(e.uid)} · ${e.detail}`, { page: 'activity' }));
     return out;
@@ -7457,7 +7466,7 @@
     $('#bellBtn').setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications');
   }
   // Called whenever something it's worked out from arrives; many can at once.
-  function bellSoon(){ if(!bellTimer) bellTimer = setTimeout(()=>{ bellTimer = null; if(!role) return; bellItems = allNotices(); if(sheet === 'bell' || sheet === 'story') renderSheet(); if(sheet !== 'bell') showBellCount(unseenNotices().length); }, 200); }
+  function bellSoon(){ if(!bellTimer) bellTimer = setTimeout(()=>{ bellTimer = null; if(!role) return; bellItems = allNotices(); if(['bell', 'story', 'teach'].includes(sheet)) renderSheet(); if(sheet !== 'bell') showBellCount(unseenNotices().length); drawMind(); }, 200); }
   setInterval(()=>{ if(role && !document.hidden) bellSoon(); }, 60000);
   // ---------- the owner's report: all that happened in a day, in words ----------
   let storyDay = null;
@@ -7522,7 +7531,7 @@
     const span = (from, to, label) => ({ from, to, label, day: +to - +from < 90000000 ? dayKey(from) : null }), one = (d, label) => span(d, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), label);
     const Y = d0.getFullYear(), M = d0.getMonth(), week = day(-((d0.getDay() + 6) % 7)), back = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
     if(is(/ day before yesterday /)) return one(day(-2), dayText(dayKey(day(-2))));
-    if(is(/ yesterday /)) return one(day(-1), 'yesterday');
+    if(is(/ yesterdays? | last night /)) return one(day(-1), 'yesterday');
     if(is(/ (last|past) week /)) return span(back(week, -7), week, 'last week');
     if(is(/ (last|past) month /)) return span(new Date(Y, M - 1, 1), new Date(Y, M, 1), 'last month');
     if(is(/ (last|past) year /)) return span(new Date(Y - 1, 0, 1), new Date(Y, 0, 1), 'last year');
@@ -7543,7 +7552,7 @@
     if(is(/ (this|the) month /)) return span(new Date(Y, M, 1), day(1), 'this month');
     if(is(/ (this|the) year /)) return span(new Date(Y, 0, 1), day(1), 'this year');
     if(is(/ (all time|ever|since i started|since we started|altogether|overall) /)) return span(new Date(2000, 0, 1), day(1), 'since you started');
-    if(is(/ (today|2day|tonight|now) /)) return one(d0, 'today');
+    if(is(/ (todays?|2day|tonight|now) /)) return one(d0, 'today');
     return null;
   }
   // Everyone a question could mean by a name: the full name, or a word of it nobody else has.
@@ -7644,8 +7653,8 @@
   }
   // What staff may ask. The rest is the owner's: the shop's money, everyone's figures, and how much
   // a report is over by (they are only told it's in profit).
-  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team', 'charge', 'tips', 'tip', 'now', 'fact', 'tx', 'lastreport', 'given'];
-  const STAFF_START = ['Tell me a story', 'How much do I charge for ₦5,000?', 'Who owes?', 'Common scams', 'A customer is rushing me', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
+  const STAFF_ASK = ['how', 'help', 'change', 'future', 'owe', 'due', 'paid', 'profit', 'count', 'lost', 'best', 'compare', 'why', 'report', 'team', 'charge', 'tips', 'tip', 'now', 'fact', 'tx', 'lastreport', 'given', 'earn', 'amount'];
+  const STAFF_START = ['Let me calculate here first', 'Work out my report', 'Tell me a story', 'How much do I charge for ₦5,000?', 'Who owes?', 'Common scams', 'A customer is rushing me', "Customer didn't pay for a transfer, what do I do?", 'The report is short, what do I do?', 'Give me advice', 'Teach me the basics', 'A customer is angry', 'How do I hand over?'];
   // "What are staff doing right?", "Is Joy making mistakes?", "How am I doing?": how someone's work is
   // going, or (with nobody named) how the shop is. Which side of it is asked for is the mood.
   function askReview(words, last){
@@ -7716,6 +7725,17 @@
     const m = q.toLowerCase().replace(/(\d),(?=\d{3})/g, '$1').match(/(\d+(?:\.\d+)?) ?(k|thousand|m|million)?(?![a-z0-9])/);
     return m ? +m[1] * (/^k|^t/.test(m[2] || '') ? 1000 : m[2] ? 1000000 : 1) : 0;
   }
+  // "26 dec", "the last 30 days", "2 staff": a number that isn't money.
+  const dayInWords = words => !!askWhen(words) && / \d{1,2} /.test(' ' + words.join(' ') + ' ') && !/ \d{1,3} \d{3} | \d{3,} | \d+k /.test(' ' + words.join(' ') + ' ');
+  // The service fee in the shop's own table for an amount: one figure, or the two nearest where the table has a gap.
+  function feeFor(amt){
+    const fees = settings.customerFees || {}, top = feeTiers[feeTiers.length - 1], over = k => Math.max(fees[top] || 0, k * (settings.customerFeeAboveRate || 0));
+    if(feeTiers.includes(amt)) return [fees[amt] || 0];
+    const two = amt > top ? [over(Math.floor(amt / 10000)), over(Math.ceil(amt / 10000))] : [feeTiers.filter(t => t < amt).pop(), feeTiers.find(t => t > amt)].filter(Boolean).map(t => fees[t] || 0);
+    return two[0] === two[1] ? [two[0]] : two;
+  }
+  // The part of the day a question names, but not the one in "good morning".
+  const askPart = words =>{ const s = (' ' + words.join(' ') + ' ').replace(/ good (morning|afternoon|evening|night) /, ' ').replace(' tonight ', ' night '); return ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => s.includes(` ${['morning', 'afternoon', 'evening', 'night'][i]} `)) || null; };
   // What to charge, the shop's own safety tips, and whether the money is safe.
   function askQuick(q, words, last, when){
     const any = re => re.test(' ' + words.join(' ') + ' '), amount = askAmount(q), combo = any(/ (withdraw|withdrawal|withdrew) .*(transfer|send) | (transfer|send) .*(withdraw|withdrawal) /);
@@ -7763,7 +7783,7 @@
     [/^ i (really )?(love|like) (you|ledger|this app) $/, 'Thank you! That is kind.', ["I'm only a helper inside an app, but I'm glad to be useful."], ['Tell me a story']],
     [/^ (you are|youre|u are|this is|ledger is) (so |very )?(stupid|useless|dumb|foolish|mad|rubbish|not smart|nonsense) $/, "I'm sorry I got it wrong.", ['Ask me again in a few plain words, one thing at a time.'], []],
     [/ (i am|im|so|very) (so |very )?(hungry|thirsty) /, 'Then eat something, and drink some water. You think and count better after it.', ['Finish with the customer in front of you, and lock the drawer first.', 'Keep a small snack and water at the shop for busy days.'], []],
-    [/ (weather|forecast|will it rain|premier league|who won|football (score|match)|latest news|in the news|dollar rate|exchange rate|fuel price|who is the president|election) /, "I can't see that. I have no news, weather, scores or prices.", ['I know your shop, POS work, and everyday life advice.'], []],
+    [/ (weather|forecast|will it rain|premier league|who won (?!.* (19|20)\d\d )(?!the (nobel|world war|civil war))|(football|match) (scores?|results?)|latest news|in the news|dollar rate|exchange rate|\d+ (dollars?|pounds|euros?) (in|to) naira|going to rain|fuel price) /, "I can't see that. I have no news, weather, scores or prices.", ['I know your shop, POS work, and everyday life advice.'], []],
     [/ (real life|life (advice|lessons?|tips|skills?)|(advice|advise me|teach me|talk to me|lessons?) (on|about|for) (real )?life|about life|what is life|meaning of life|live (a )?(good|better|happy) life|how to be happy|be happy) /, 'What helps most people, most days:', ['Keep your word, even in small things. It is your name.', 'Spend less than you earn, and save before you spend.', 'Sleep, eat and move. A tired mind sees every problem bigger.', 'Be kind, but learn to say no.', 'Ask for help early, not when it is too late.', "Don't compare your life with what people show online.", 'Say thank you, and say sorry.'], ['How do I save from my salary?', 'I have a problem with my family', 'How do I achieve my goals?', 'Motivate me']]
   ];
   // ---------- Stories for the team ----------
@@ -7853,16 +7873,104 @@
     const done = TALES.filter((_, i) => read.includes(i)).length;
     return { text: r.picked === 0 ? "That's right. Well done!" : r.picked > 0 ? 'Good try. The better answer is:' : 'The answer is:', lines: [r.picked === 0 ? '' : t.pick[0] + '.', t.why, 'Try it today: ' + t.today, done === TALES.length ? `You have finished all ${done} stories. Read them again any time, or share one with a new staff member.` : `You have finished ${done} of ${TALES.length} stories.`].filter(Boolean), next: more };
   }
+  // ---------- Small talk ----------
+  // "What's up?", "how far", "thank you": answered like a person would, with a little of today in it. Only a message
+  // that is nothing but small talk is matched, so a question about the shop is never taken for one.
+  const CHAT_CALLS = ' ledger bro brother sis sister boss oga madam sir ma dear friend my guy buddy man o oh sha jare abeg please there again today too everyone ', chatSaid = {};
+  const HELLO = /^(?:hi+|hello+|hey+|helo|hallo|hy|yo|morning|afternoon|evening|good (?:morning|afternoon|evening|day)|greetings|sannu|kaabo|nnoo|bawo)( |$)/;
+  const dayPart = () =>{ const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+  const chatName = () =>{ const n = nameFor(currentUser.uid); return /^(owner|staff)$/i.test(n) ? '' : ', ' + n; };
+  // How today is going, said in a line or two. Staff hear only about their own work.
+  function chatPulse(r){
+    if(r.quiet) return [];
+    const from = +askWhen(['today']).from, own = role !== 'owner', l = transactions.filter(t => !t.deleted && Date.parse(t.date) >= from && (!own || t.loggedBy === currentUser.uid)), sum = money2(l.reduce((a, t)=> a + t.netProfit, 0)), many = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
+    const day = dayKey(new Date()), late = allPending().filter(p => !p.settled && p.dueDay && p.dueDay < day), short = own ? [] : askReports(askWhen(['today'])).filter(o => o.diff !== null && o.diff <= -1);
+    return [l.length ? `${own ? 'You have' : 'We have'} logged ${many(l.length, 'transaction')} today, with ${sum < 0 ? '−' : ''}${fmt(Math.abs(sum))} profit.${sum > 0 ? ' Keep it up.' : ''}` : own ? "You haven't logged anything yet today." : 'Nothing is logged yet today.',
+      short.length ? `One thing to look at: ${many(short.length, 'report')} came out short today.` : '', late.length ? `${many(late.length, 'customer')} ${late.length === 1 ? 'is' : 'are'} late to pay back.` : ''].filter(Boolean);
+  }
+  // [what was said, the ways to answer it, lines under it, what to offer next]
+  const CHAT = [
+    [/^$/, () => [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `Hello${chatName()}! I'm here.`], chatPulse, 1],
+    [/^(what ?s ?up|whats? ?sup|sup|wassup|wazzup|wats ?up|whatsup|how far|how far now|how now|wetin dey|wetin dey sup|wetin dey happen|how things?|how is it going|hows it going|how is everything|hows everything|how is life|hows life|whats new|what is new|whats good|whats the gist|any gist|any news|xup)$/, () => [`All good here${chatName()}! I'm keeping an eye on the books.`, `I'm good${chatName()}! Just watching the numbers.`, `Not much${chatName()}. Glad you came by.`], chatPulse, 1],
+    [/^(how are (you|u|we)( doing| feeling)?|how r u|how (you|u|una) dey|you dey|una dey|how is your day( going)?|hows your day( going)?|how body|how do you do|how have you been|you good|are you (ok|okay|fine|good)|hope (you are|youre|u are|you) (fine|good|ok|okay|well|dey))$/, () => [`I'm doing well, thank you for asking${chatName()}. How are you?`, "I'm fine! I don't get tired, that's the good part of being an app. And you?", `Very well, thank you. How is your day going${chatName()}?`], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
+    [/^(and )?(i am|im|i|am|we are|were)? ?(am |dey |doing |very |also |just )*(fine|good|great|ok|okay|well|kampe|alright|happy|excited|blessed|dey|not bad|it was (good|fine|great|ok|okay)|my day (was|is) (good|fine|great|going well|ok|okay)|no wahala)( thanks| thank you| and you| what about you| you nko| we thank god| thank god)*$/, () => ["Glad to hear it! Let's have a good day.", 'Good! That makes two of us.', "That's what I like to hear."], chatPulse, 1],
+    [/^(i am|im|am|i|we are|my day is|today is|it is|its)? ?(not (fine|good|ok|okay|great|happy|doing well|too good|feeling it)|bad|having a bad day|had a bad day|(a )?bad day|stressed|so stressed|stressed out|overwhelmed|frustrated|worried|fed up)( at all)?$/, () => ["I'm sorry. Some days are like that.", "Sorry to hear it. It won't always feel like this."], () => ['Take one small thing at a time, and drink some water.', 'Want to talk about it? Tell me what happened, in a few words. I also have advice, or a story if you need a break.'], 0, ['How do I calm down?', 'Tell me a story', 'Tell me a joke']],
+    [/^(what (are|r) (you|u) (doing|up to)|what do you do all day|are you busy|you busy|wetin you dey do)$/, () => ['Watching the books and waiting for you.', "Counting, checking, and hoping nobody forgets to log a transaction."], chatPulse, 1],
+    [/^(are you (there|here|awake|online|working|listening)|you there|anybody (there|home)|can you hear me|test|testing|knock knock)$/, () => [`I'm here${chatName()}. What do you need?`, 'Yes, right here. Go on.'], () => [], 0],
+    [/^(whats|what is|tell me) your name|do you have a name|what (should|can|do) i call you$/, () => ["I'm Ledger. I look after the books here, and I like a good chat too.", "Call me Ledger. I'm the one who never forgets a transaction."], () => [], 0],
+    [/^(where (are you from|do you live|are you)|how old are you|when were you (born|made)|whats your age)$/, () => ["I live inside this app, right next to your transactions. I have no birthday, but I have a very good memory for figures."], () => [], 0],
+    [/^(do|did|can|have|are) you (sleep|eat|eaten|chop|rest|slept|sleep well|dream|get tired|tired|bored|hungry|married|single|have (a )?(feelings|family|friends?|wife|husband|girlfriend|boyfriend|children))( yet| well| now)?$|^you don chop$/, () => ["No, I'm only an app, so there's no food, sleep or family for me. But I hope you have eaten!", "Not me! I'm an app: I run on your phone's battery. Look after yourself, though."], () => [], 0],
+    [/^(how was (your|the) (night|day|weekend)|did you sleep well|how did you sleep)$/, () => ["Quiet, thank you. Nothing was lost on my side. How was yours?", 'Peaceful! I kept the records safe. And yours?'], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
+    [/^(thank you|thanks|thank u|thx|tnx|ty|many thanks|god bless you|bless you|i appreciate( it| you)?|much appreciated|well done|good job|nice one|you do well|you try|weldone)( so much| very much| a lot| alot)?$/, () => [`You're welcome${chatName()}. Any time.`, "You're welcome! That's what I'm here for.", "You're welcome. It's a pleasure to help."], () => [], 1],
+    [/^(you are|youre|u are|ur|this is|thats|that is|ledger is|so|very)? ?(so |very |really |too |the |a )*(smart|clever|good|great|nice|cool|sweet|amazing|awesome|wonderful|helpful|funny|brilliant|intelligent|excellent|perfect|best|beautiful|lovely|genius)$/, () => ["Thank you! You just made my day.", "That's kind of you. I had a good teacher: your records.", "Thank you! You're not bad yourself."], () => [], 1],
+    [/^(l+o+l+|ha(ha)+h?|he(he)+|lmao|rofl|very funny|so funny|thats funny)$/, () => ["Ha! Glad you smiled.", "Good, a shop needs some laughter."], () => [], 0, ['Tell me another joke', 'Tell me a story']],
+    [/^(wow|really|seriously|omg|chai|ehen|ah|aha|hmm+|interesting|are you sure|you sure|for real|na wa)$/, () => ["Yes! I only say what is in the records.", 'True. If something looks wrong, ask me about it another way and we can check it.'], () => [], 1],
+    [/^(yes|yeah|yep|yea|sure|of course|alright|ok|okay|k|kk|cool|got it|i understand|understood|noted|no problem|fine then|oya|perfect then)( thanks| thank you)?$/, () => ["Good. What should we look at?", "Alright. I'm here when you need me."], () => [], 1],
+    [/^(no|nope|nah|no thanks|no thank you|not now|not really|nothing|never ?mind|forget it|later|dont worry|leave it)$/, () => ["No problem. I'm here when you need me.", 'Alright. Just ask when you are ready.'], () => [], 0],
+    [/^(sorry|i am sorry|im sorry|my bad|my mistake|pardon|excuse me)$/, () => ["No need to be sorry. We're fine!", "It's nothing. What can I do for you?"], () => [], 0],
+    [/^(can (we|you|i) (chat|talk|gist)( with me| to you)?|lets (chat|talk|gist)|(talk|chat|gist) (to|with) me|say something|tell me something|keep me company|i (want|need) to (talk|chat|gist)( to you| with you| to someone)?|i am lonely here|be my friend|are you my friend)$/, () => [`I'd like that${chatName()}. How is your day going?`, "Of course! Pull up a chair. What's on your mind?"], () => ["We can talk about the shop, work or life. Or I can tell you a story."], 0, ["I'm fine", 'Tell me a story', 'Tell me a joke', 'Life advice']],
+    [/^(happy|merry) (new year|christmas|xmas|sunday|monday|tuesday|wednesday|thursday|friday|saturday|weekend|new week|new month|independence day|birthday|easter|sallah|holidays?|eid)( in advance)?$|^(compliments of the season|eid mubarak|barka da sallah)$/, () => [`Thank you${chatName()}, and the same to you! May the shop be busy and every report balance.`], () => [], 0],
+    [/^(i am back|im back|i have come|i am here|im here|i have resumed|just got here|i just resumed)$/, () => [`Welcome back${chatName()}!`, `There you are${chatName()}. Welcome!`], chatPulse, 1],
+    [/^(i (miss|missed) (you|u)|did you miss me|long time|long time no see|its been a while)$/, () => [`Good to have you back${chatName()}!`, "It has been quiet without you."], chatPulse, 1],
+    [/^(have a (nice|good|great|lovely) (day|one|evening|night|weekend)|take care|stay safe|all the best|good luck)$/, () => [`Thank you${chatName()}, you too!`, 'And you! Come back any time.'], () => [], 0],
+    [/^(welcome|you are welcome|youre welcome)$/, () => ['Thank you! It is good to be here.'], () => [], 1],
+    [/^(congratulations|congrats)$/, () => ['Thank you! But the hard work is yours.'], () => [], 1],
+    [/^(guess what|(can|may) i ask (you )?(something|a question|you a question)|i have (a |one )?questions?|i want to ask (you )?(something|a question))$/, () => ["Go on, I'm listening.", `Ask me anything${chatName()}.`], () => [], 0],
+    [/^((what do you think|whats your opinion|what is your opinion|any (thoughts|ideas))( about (it|this|that))?)$/, () => ['I think a shop does well when every transaction is logged and every customer is greeted.', "Ask me about one thing, and I'll tell you what the records show."], () => [], 1],
+    [/^(tell me about (yourself|you)|introduce yourself)$/, () => ["I'm Ledger's helper. I read your shop's records and explain them in plain words."], () => ['I can look up profit, balances, reports, who owes, and any amount you name.', 'I also know POS work, scams to avoid, stories, and a joke or two.', "I'm an app, not a person. When I don't know, I say so."], 0],
+    [/^(you no try|you (did not|didnt) (help|try|do well)|i (hate|dont like) you|you are (annoying|slow|boring)|youre (annoying|slow|boring)|that is wrong|thats wrong|you are wrong|youre wrong|wrong answer|not correct|not what i asked)$/, () => ["I'm sorry. Let me try again.", 'Sorry about that. I can do better.'], () => ['Ask it another way, one thing at a time. If a figure looks wrong, check it on its own page.'], 0],
+    [/^(how (is|are) (your )?(the )?(family|kids|children|wife|husband|people)|sing( for me| a song)?|dance( for me)?)$/, () => ["No family and no singing voice here, I'm only an app! But thank you for asking.", "I'd scare your customers away. A joke, maybe?"], () => [], 0],
+    [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['Our chat clears after a few minutes, so that nobody else reads it.'], 0],
+    [/^(who is your (boss|owner|favou?rite)|do you (like|love) me|do you (like|love) (us|working here)|whats your favou?rite (colou?r|food|thing|terminal))$/, () => ["I like everyone who logs their transactions on time. That includes you, I hope!"], () => [], 0],
+  ];
+  function askChat(words){
+    let w = words.filter(x => !(words.length > 1 && CHAT_CALLS.includes(` ${x} `)));
+    const s = w.join(' '), plain = words.join(' '), rest = s.replace(HELLO, '').trim(), hello = HELLO.test(s);
+    if(!words.length || words.length > 12) return null;
+    return CHAT.slice(1).find(c => c[0].test(plain) || c[0].test(s) || (hello && rest && c[0].test(rest))) || (hello && !rest.replace(HELLO, '').trim() ? CHAT[0] : null);
+  }
+  // One of the ways to say it, not the one said last time.
+  function chatOne(key, l){ const from = l.length > 1 ? l.filter((_, i) => i !== chatSaid[key]) : l, x = from[Math.floor(Math.random() * from.length)]; chatSaid[key] = l.indexOf(x); return x; }
+  function tellChat(r){
+    const c = CHAT[r.chat], own = role !== 'owner', next = c[4] || (own ? ['How am I doing?', 'Who owes?', 'Tell me a story', 'Tell me a joke'] : ['What happened today?', 'Who owes me?', 'What is my staff doing now?', 'Tell me a joke']);
+    return { text: chatOne('c' + r.chat, c[1]()), lines: c[2](r), next, ...(c[3] && !r.quiet ? own ? { say: 'Want to see how you are doing?', offer: 'How am I doing?' } : { say: "Want the full story of today?", offer: 'What happened today?' } : {}) };
+  }
+  // A few words after a figure, and one more thing to look at. "Yes" is enough to ask for it.
+  function askAside(r, a){
+    if(a.unknown || a.pick || a.say || !a.text) return a;
+    const own = role !== 'owner', t = a.text, put = (l, offer) => Object.assign(a, { say: chatOne('a' + r.about, l), offer });
+    if(r.about === 'profit' && !r.shops && !r.part && /^(Yes\. )?₦/.test(t)) return put(own ? ['Nice work! Want to see which hour was best?', 'Well done. Shall I show your best hour?'] : ['Nice! Want to see which hour was best?', 'Well done to the team. Shall I show the best hour?'], 'Which hour was best?');
+    if(r.about === 'count' && !r.part && /^[1-9]/.test(t) && /with ₦/.test(t)) return put(['Busy hands! Want to see which hour was best?', 'Good going. Shall I show the best hour?'], 'Which hour was best?');
+    if(r.about === 'owe' && /owes? you ₦/.test(t)) return put(['Want to know who has owed the longest?', 'Shall I show who has owed the longest?'], 'Who has owed the longest?');
+    if(r.about === 'owe' && /^Nobody owes/.test(t)) return put(['Lovely. That is how I like it!']);
+    if(r.about === 'why' && /^Yes, short/.test(t)) return put(["Don't worry yet. First look for anything that wasn't logged."]);
+    if(r.about === 'due' && /^Nobody/.test(t)) return put(['Good news for once!']);
+    return a;
+  }
+  const askYes = q => /^(yes|yeah|yep|yea|sure|ok|okay|please|of course|alright|why not|oya|go ahead|show me|tell me|i do)( (please|sure|go ahead|show me|tell me|of course|ok|okay|i do))*$/.test(askWords(q).join(' '));
+  // "Hi, how much did we make?": the hello is returned before the answer.
+  const askHello = q =>{ const s = askWords(q).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
   function askRead(q, was){
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
-    const r = { words, when: askWhen(words), how: askHow(words) };
+    const r = { words, when: askWhen(words), how: askHow(words), part: askPart(words) };
     if(r.when && / since /.test(q.toLowerCase()) && +r.when.from < Date.now()) r.when = { from: r.when.from, to: askWhen(['today']).to, label: 'since ' + r.when.label.replace(/^(in|on) /, ''), day: r.when.day === dayKey(new Date()) ? r.when.day : null };
     const said = ' ' + words.join(' ') + ' ', danger = LIFE.slice(0, 2).find(l => l[0].test(said));
     if(danger) return Object.assign(r, { about: 'life', life: danger, how: null, customers: [], staff: [] });
+    const taught = askTaught(words, true);
+    if(taught) return Object.assign(r, { about: 'taught', taught, how: null, customers: [], staff: [] });
     const tale = askTale(q, words, last, r.when);
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
-    const life = !/ customers? /.test(said) && LIFE.find(l => l[0].test(said));
+    const sum = askMath(q, askKnown());
+    if(sum) return Object.assign(r, { about: 'math', sum: Object.assign(sum, { q }), how: null, customers: [], staff: [] });
+    const steps = askSteps(q, words);
+    if(steps) return Object.assign(r, { about: 'steps', steps, when: askWhen((steps.second && !(steps.second === 'today' || steps.second === 'yesterday') ? steps.second : steps.first).split(' ')), how: null, customers: [], staff: [] });
+    // "Evening" after a question about a report is that report, not a hello.
+    const chat = last.about && words.length === 1 && ['morning', 'afternoon', 'evening'].includes(words[0]) ? null : askChat(words);
+    if(chat) return Object.assign(r, { about: 'chat', chat: CHAT.indexOf(chat), how: null, customers: [], staff: [] });
+    const life = !/ customers? /.test(said) && !(askAmount(q) >= 100 && / (withdrawals?|withdraws?|transfers?) /.test(said)) && LIFE.find(l => l[0].test(said));
     if(life) return Object.assign(r, { about: 'life', life, how: null, customers: [], staff: [] });
+    const fact = askKnow(words), look = !fact && !askTips(words).length && askLookFor(q, words, true);
+    if(fact || look) return Object.assign(r, fact ? { about: 'know', known: fact } : { about: 'look', look }, { how: null, customers: [], staff: [] });
     // "What is the pending balance?", "OPay balance", "closing balance": what there is, not whether a report balanced.
     if((any(/ (balances?|bal) /) || any(/ (how much|whats?|what is) (.* )?(in|inside|on) (the |my |our |each )*(terminals?|pos|drawer|till|cash ?box(es)?|cash) /) || (any(/ how much (.* )?(in|on) /) && PROVIDERS.some(p => said.includes(` in ${p.toLowerCase()} `) || said.includes(` on ${p.toLowerCase()} `)))) && !any(/ (own|short|made|make|did|earn|transactions?|stamp|why|over|not|didnt|doesnt|did|profit|charges?|fees?) /) && !(r.how && any(/ (how|cant|wont|failed) /))){
       if(any(/ (pending|owe|owes|owed|owing|debts?|debtors?|customers?|outstanding|unpaid) /)) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [], recent: true });
@@ -7882,6 +7990,12 @@
     if(known) return Object.assign(r, known, { how: null, customers: [], staff: [] });
     const now = !(r.how && role !== 'owner') && askNow(words, last, r.when);
     if(now) return Object.assign(r, now, { how: null, customers: [], by: 'day' });
+    // "How much will I make from a 5,000 withdrawal?" is a sum, not the future.
+    const amount = askAmount(q), aim = PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase()));
+    if(any(/ (withdrawals?|withdraws?|withdrew|transfers?|customer|cash out|naira) | (from|on) (a |an |every |each |one )*\d/) && any(/ (make|earn|gain|get|profit|left|remain|remains) /) && !any(/ (did|made|today|yesterday|week|month|was|were|have i|have we|transactions|customers|most|best|more|terminal is) /) && !r.when && (amount >= 100 || any(/ (a|one|each|every|per) (withdrawal|transfer|customer) /)))
+      return Object.assign(r, { about: 'earn', amount: amount >= 100 ? amount : 0, type: any(/ (transfers?|send) /) ? 'Transfer' : 'Withdrawal', terminal: aim, how: null, customers: [], staff: [] });
+    // "What about the 8,120?": every record with that amount in it.
+    if(amount >= 50 && last.about !== 'charge' && !any(/ (charges?|fees?|collect|price|make|made|earn|profit on|limit|stamp|should|can|how do|how to|if|sent|send|withdraw|withdrew|wants?|gave me|will|times) /) && !dayInWords(words) && any(/ (what|whats|where|wheres|which|who|why|explain|about|find|search|check|show|trace|look|see) |^ (the )?[\d ]+k? (naira )?$/)) return Object.assign(r, { about: 'amount', amount, how: null, customers: [], staff: [] });
     const quick = askQuick(q, words, last, r.when);
     if(quick) return Object.assign(r, quick, { how: null, customers: [], staff: [] });
     const review = askReview(words, last);
@@ -7921,13 +8035,19 @@
     else r.about = (does.find(d => d[1]) || [])[0];
     // "And yesterday?", "What about OPay?": the last question again, with that changed.
     const names = r.customers.length ? 'customers' : r.staff.length ? 'staff' : null;
-    if(last.about && !['charge', 'tips', 'safe'].includes(last.about) && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names)){
+    if(last.about && !['charge', 'tips', 'safe'].includes(last.about) && (!r.about || (any(/^ (and|what about|how about|ok|then) /) && ['owe', 'count', 'report'].includes(r.about) && words.length < 7)) && (r.when || r.terminal || r.type || names || (askPart(words) && ['profit', 'count', 'fees', 'part'].includes(last.about)))){
       if(!(r.about === 'owe' && r.customers.length)) r.about = last.about;
       for(const k of ['when', 'terminal', 'type', 'mood']) if(!r[k]) r[k] = last[k];
       if(!r.staff.length && last.staff) r.staff = last.staff;
     }
-    const part = ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(['morning', 'afternoon', 'evening', 'night'][i]));
-    r.part = part || null; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
+    r.part = askPart(words);
+    // "Tell me about the evening report" is the whole report, not only whether it was short.
+    if(r.about === 'report' && r.part && !any(/ reports? /) && any(/ (transactions?|withdrawals?|transfers?|bills?|customers|logged|log) /)) r.about = 'count';
+    if(['report', 'why'].includes(r.about) && r.part && any(/ (profit|made|make|earned|gain) /) && !any(/ (reports?|short|shortage|over|missing|balance|balanced|why|who) /)) r.about = 'profit';
+    // "How much is 20,000?", "a customer wants to withdraw 50,000": what to charge.
+    if(!r.about && amount >= 100 && any(/ how much (is|for) | (wants?|want|came|come|is here|asked) to (withdraw|send|transfer) /)) Object.assign(r, { about: 'charge', amount, combo: false });
+    if(role === 'owner' && r.about === 'report' && r.part && any(/ report /) && !r.staff.length && !any(/ (who|staff|short|over|balance|balanced|missing|done|saved|entered|ready|reports) /)) r.about = 'part';
+    if(role === 'owner' && !r.part && r.about === 'report' && !r.staff.length && any(/ (tell me|show|see|explain|about|whats in|what is in|details?) /) && any(/ report /) && !any(/ (who|staff|short|over|balance|balanced|missing) /)) r.about = 'part'; r.worst = any(/ (worst|lowest|least|slowest|smallest) /);
     // "Must the gate be locked at night?" is about a tip that says so, not the Night report.
     if(['report', 'story', 'count', 'help'].includes(r.about) && !r.when && !r.staff.length && askTips(words, 3).length) r.about = 'tip';
     // "Am I making profit?" wants a yes or a no first. Without a day, it's about this month.
@@ -7938,9 +8058,674 @@
     r.by = any(/ (hour|hours|time) /) ? 'hour' : any(/ (terminal|terminals|provider|bank|company) /) ? 'terminal' : any(/ (who|staff|worker|which person) /) ? 'staff' : 'day';
     return r;
   }
+  // ---------- Mathematics ----------
+  // Sums are read as they're typed or said ("15% of 20,000", "seven times eight", "2x + 5 = 15") and worked out here,
+  // with no internet. The reader below knows numbers and signs only: nothing typed is ever run as code.
+  // null: it isn't a sum, so the question goes on to the rest of the mind.
+  let mathLast = null;
+  const MATH_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const MATH_BIG = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+  // [what it's called, how many of the base unit]. Temperature is worked out on its own.
+  const MATH_UNITS = {
+    length: { mm: .001, millimetre: .001, millimeter: .001, cm: .01, centimetre: .01, centimeter: .01, m: 1, metre: 1, meter: 1, km: 1000, kilometre: 1000, kilometer: 1000, inch: .0254, inches: .0254, ft: .3048, foot: .3048, feet: .3048, yard: .9144, mile: 1609.344 },
+    weight: { mg: 1e-6, milligram: 1e-6, g: .001, gram: .001, kg: 1, kilo: 1, kilogram: 1, tonne: 1000, ton: 1000, lb: .45359237, lbs: .45359237, pound: .45359237, oz: .028349523125, ounce: .028349523125 },
+    volume: { ml: .001, millilitre: .001, milliliter: .001, cl: .01, l: 1, litre: 1, liter: 1, gallon: 3.785411784 },
+    time: { second: 1, sec: 1, minute: 60, min: 60, hour: 3600, hr: 3600, day: 86400, week: 604800, year: 31536000 },
+    data: { kb: 1, mb: 1024, gb: 1048576, tb: 1073741824 }
+  };
+  function mathShow(v){
+    const x = +v.toPrecision(13), a = Math.abs(x);
+    if(a && (a >= 1e15 || a < 1e-6)){ const [m, e] = x.toExponential(5).split('e'); return `${+m} × 10^${+e}`.replace('-', '−'); }
+    return x.toLocaleString('en-US', { maximumFractionDigits: a < 1 ? 6 : 4 }).replace('-', '−');
+  }
+  // 0.8333… is also 5/6, when the bottom is small.
+  function mathFraction(v){
+    if(Number.isInteger(+v.toFixed(9)) || Math.abs(v) > 1000) return '';
+    for(let d = 2; d <= 60; d++){ const n = Math.round(v * d); if(Math.abs(v - n / d) < 1e-10) return [2, 4, 5, 10, 20, 25, 50].includes(d) && !/\d{3,}$/.test(String(+v.toFixed(6)).split('.')[1] || '') ? '' : `${n}/${d}`.replace('-', '−'); }
+    return '';
+  }
+  // Reads a sum made of numbers, + − * / ^ % ! ( ) and a root. x is given a value when an equation is being solved.
+  function mathRead(s, x){
+    const t = s.match(/\d+(?:\.\d+)?|\.\d+|sqrt|cbrt|pi|x|[-+*/^()%!]/g) || []; let i = 0;
+    if(!t.length || t.join('') !== s.replace(/\s+/g, '')) throw new Error('not a sum');
+    const bad = why =>{ const e = new Error(why); e.said = why; throw e; };
+    const first = () =>{
+      const k = t[i++];
+      if(k === '('){ const v = sum(); if(t[i++] !== ')') throw new Error('open'); return v; }
+      if(k === 'sqrt' || k === 'cbrt'){ const v = power(); if(k === 'sqrt' && v < 0) bad("A negative number has no ordinary square root."); return k === 'sqrt' ? Math.sqrt(v) : Math.cbrt(v); }
+      if(k === 'pi') return Math.PI;
+      if(k === 'x' && x !== undefined) return x;
+      if(k === undefined || !/^[\d.]/.test(k)) throw new Error('number wanted');
+      return +k;
+    };
+    let pct = false;
+    const after = () =>{ let v = first(); pct = false;
+      for(;;){ if(t[i] === '%'){ i++; v /= 100; pct = true; } else if(t[i] === '!'){ i++; if(v < 0 || v > 170 || !Number.isInteger(v)) bad('I can only do that for whole numbers up to 170.'); let f = 1; for(let k = 2; k <= v; k++) f *= k; v = f; } else return v; } };
+    const power = () =>{ const v = after(); if(t[i] !== '^') return v; i++; const e = sign(); pct = false; return Math.pow(v, e); };
+    const sign = () => t[i] === '-' ? (i++, -sign()) : t[i] === '+' ? (i++, sign()) : power();
+    const times = () =>{ let v = sign(), only = pct;
+      for(;;){
+        if(t[i] === '*'){ i++; v *= sign(); only = false; }
+        else if(t[i] === '/'){ i++; const d = sign(); if(d === 0) bad("Nothing can be divided by zero."); v /= d; only = false; }
+        else if(['(', 'x', 'pi', 'sqrt', 'cbrt'].includes(t[i])){ v *= power(); only = false; }
+        else { pct = only; return v; }
+      } };
+    // 5,000 + 10% is 10% of the 5,000 added on, as on a calculator.
+    const sum = () =>{ let v = times(); while(t[i] === '+' || t[i] === '-'){ const s2 = t[i++] === '+' ? 1 : -1, w = times(); v += s2 * (pct ? v * w : w); } pct = false; return v; };
+    const v = sum();
+    if(i !== t.length) throw new Error('left over');
+    if(!isFinite(v)) bad('That number is too big for me.');
+    return v;
+  }
+  // "two hundred and fifty thousand" as 250000, "half of" as 0.5 *, "5k" as 5000.
+  function mathPlain(q){
+    let s = ' ' + q.toLowerCase().replace(/[’']/g, '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/₦|\bngn\b|\bnaira\b|#(?=\d)|\bn(?=\d)/g, ' ').replace(/[×✕✖]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-').replace(/²/g, '^2').replace(/³/g, '^3').replace(/√/g, ' sqrt ').replace(/π/g, ' pi ').replace(/\bper ?cent(age)?\b/g, (m, a) => a ? 'percentage' : '%') + ' ';
+    if(!/ (to|in|into) (km|cm|mm|m|miles?|feet|foot|ft|inch|inches|yards?|met(re|er)s?|kilomet(re|er)s?) /.test(s)) s = s.replace(/(\d)m\b/g, '$1 million');
+    s = s.replace(/(\d) ?(k|thousand)\b/g, (m, d) => d + 'e3').replace(/(\d) ?(million|mil)\b/g, '$1e6').replace(/(\d) ?billion\b/g, '$1e9').replace(/\d+(?:\.\d+)?e\d/g, m => String(+m));
+    const w = s.split(/(\s+|[-+*/^()%=?!,])/), out = []; let cur = null, all = 0;
+    const end = () =>{ if(cur !== null){ out.push(String(all + cur)); cur = null; all = 0; } };
+    for(let i = 0; i < w.length; i++){
+      const k = w[i];
+      if(k in MATH_WORDS){ cur = (cur || 0) + MATH_WORDS[k]; continue; }
+      if(k in MATH_BIG && cur !== null){ if(k === 'hundred') cur *= 100; else { all += cur * MATH_BIG[k]; cur = 0; } continue; }
+      if(cur !== null){
+        const next = w.slice(i + 1).find(y => y.trim() && y !== '-');
+        if((/^\s*$/.test(k) || (k === '-' && MATH_WORDS[w[i + 1]] < 10 && w[i - 1] !== '')) && (next in MATH_WORDS || next in MATH_BIG || next === 'and')) { if(!/^\s*$/.test(k) || k) { if(next === 'and' || next in MATH_BIG || (cur % 100 >= 20 && cur % 10 === 0 && MATH_WORDS[next] < 10) || cur === 0 || cur % 100 === 0) continue; } else continue; }
+        if(k === 'and' && (cur % 100 === 0) && (cur || all) && next in MATH_WORDS) continue;
+      }
+      if(cur !== null && /^\s+$/.test(k)){ end(); out.push(k); continue; }
+      end(); out.push(k);
+    }
+    end();
+    return out.join('').replace(/\s+/g, ' ');
+  }
+  // A day in words: "25 december", "march 3 2027", "christmas". ahead: the next one, when no year is said.
+  function mathDay(s, ahead){
+    const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), fixed = { christmas: '25 december', 'new year': '1 january', 'independence day': '1 october', valentine: '14 february' };
+    for(const k in fixed) s = s.replace(new RegExp(`\\b${k}s?( day)?\\b`), fixed[k]);
+    if(/\btoday|now\b/.test(s)) return d0; if(/\btomorrow\b/.test(s)) return new Date(+d0.getFullYear(), d0.getMonth(), d0.getDate() + 1); if(/\byesterday\b/.test(s)) return new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 1);
+    const m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]{3,9})(?:,? (\d{4}))?\b/), n = s.match(/\b([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?\b/);
+    for(const [d, w, y] of [m && [m[1], m[2], m[3]], n && [n[2], n[1], n[3]]].filter(Boolean)){
+      const k = ASK_MONTHS.findIndex(x => x === w || x.slice(0, 3) === w || (w === 'sept' && x === 'september')); if(k < 0) continue;
+      const at = new Date(y ? +y : now.getFullYear(), k, +d); if(at.getMonth() !== k) return null;
+      if(!y && ahead && at < d0) at.setFullYear(at.getFullYear() + 1);
+      return at;
+    }
+    return null;
+  }
+  // known: figures from the shop that a sum may use by name, such as "today's profit".
+  function askMath(q, known){
+    if(q.length > 200) return null;
+    let s = mathPlain(q), used = [], money = /₦|naira|\bngn\b/i.test(q);
+    if(/^\s*(\+?234|0)\d{9,10}\s*$/.test(s) || /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(s)) return null;
+    Object.keys(known || {}).forEach(k =>{ const re = new RegExp(`\\b(?:my |our |the )?${k}\\b`); if(re.test(s) && /[+*/%^]| - |\d|\b(times|divided|share|split|half|double|twice|minus|plus)\b/.test(s.replace(re, ''))){ const got = known[k](), v = typeof got === 'object' ? got.v : got; s = s.replace(re, ` ${v < 0 ? `(${v})` : v} `); used.push(`${k.replace('todays', "today's").replace('yesterdays', "yesterday's").replace(/^./, c => c.toUpperCase())} is ${typeof got === 'object' && !got.money ? mathShow(v) : fmt(Math.abs(v)) + (v < 0 ? ' lost' : '')}.`); money = money || typeof got !== 'object' || got.money; } });
+    s = s.replace(/\s+/g, ' ').trim();
+    const show = v => money ? (v < 0 ? '−' : '') + fmt(Math.abs(v)) : mathShow(v), any = re => re.test(s), N = '(-?\\d+(?:\\.\\d+)?)', nums = () => (s.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+    const give = (text, lines, value) => ({ text, lines: used.concat(lines || []).filter(Boolean), last: value !== undefined && isFinite(value) ? { v: value, money } : null });
+    const whole = s;
+    // "If I remove 15,000 from this total, what's left?"
+    s = s.replace(/\b(this|that|the|my|our) (last |previous |earlier )?(total|answer|result|amount|sum|figure)\b|\bwhat (we|i) (just )?(calculated|got|had)( earlier| before)?\b|\bthe (last|previous) (one|total|answer)\b/g, 'that').replace(/,? ?\b(whats? (is )?left|how much is left|how much (will )?remains?|what remains|what will i have|what do i get)\b/g, '').replace(/^if (i|we|you) /, '').replace(/\b(deduct|take away|take off|take out)\b/g, 'subtract').replace(/\bremove\b(?= \d)/, 'subtract').replace(/^(so|and|then|now|also|please|ok|okay) /, '').trim();
+    let m;
+    if((m = s.match(new RegExp(`difference between ${N} and ${N}`)))){ const v = Math.abs(m[1] - m[2]), b = Math.min(+m[1], +m[2]), a = Math.max(+m[1], +m[2]); if(b >= 100) money = true; return give(show(v), [`${show(a)} - ${show(b)} = ${show(v)}`.replace(' - ', ' − '), b > 0 ? `The bigger one is ${mathShow(+(v / b * 100).toFixed(2))}% more.` : ''], v); }
+    if((m = s.match(new RegExp(`${N} ?% (?:commission|charge|fee|discount|profit|vat|tax) (?:on|of|for|from) ${N}`))) || ((m = s.match(new RegExp(`(?:commission|charge|fee|discount|profit|vat|tax) (?:on|of|for|from) ${N} (?:at|is|of|by) ${N} ?%`))) && (m = [m[0], m[2], m[1]])) || (m = s.match(new RegExp(`(?:commission|charge|fee|vat|tax) of ${N} ?% (?:on|of|for|from) ${N}`)))){ const v = m[1] * m[2] / 100; if(+m[2] >= 100) money = true; return give(show(v), [`${mathShow(+m[1])}% of ${show(+m[2])}`, `Left after it: ${show(m[2] - v)}`], v); }
+    // ---- percentages ----
+    if((m = s.match(new RegExp(`${N} (?:is )?(?:what|which) (?:%|percentage) of ${N}`))) || ((m = s.match(new RegExp(`(?:what|which) (?:%|percentage) (?:is|of) ${N} (?:of|out of|is|are) ${N}`))) && (/(?:%|percentage) of/.test(m[0]) ? (m = [m[0], m[2], m[1]]) : m)) || (m = s.match(new RegExp(`${N} (?:out of|of|over) ${N} (?:as a |in |to )(?:%|percentage)`)))){
+      const [a, b] = [+m[1], +m[2]]; if(!b) return give('Nothing can be a percentage of zero.');
+      money = false; return give(`${mathShow(a / b * 100)}%`, [`${mathShow(a)} ÷ ${mathShow(b)} × 100`], a / b * 100);
+    }
+    if((any(/%|percentage/) || any(/\b(increase|decrease|change|rise|drop|growth)\b/)) && (m = s.match(new RegExp(`from ${N} to ${N}`)))){
+      const [a, b] = [+m[1], +m[2]]; if(!a) return give('A change from zero has no percentage.');
+      const p = (b - a) / Math.abs(a) * 100; return give(`${mathShow(Math.abs(p))}% ${p < 0 ? 'less' : 'more'}`, [`The difference is ${show(Math.abs(b - a))}. Divided by ${show(a)}, times 100.`], p);
+    }
+    if((m = s.match(new RegExp(`(?:increase|raise|add|decrease|reduce|remove|drop|cut|lower|subtract) ${N} by ${N} ?%`))) || (m = s.match(new RegExp(`${N} (?:increased|raised|decreased|reduced|cut|lowered) by ${N} ?%`)))){
+      const up = any(/\b(increase|increased|raise|raised|add)\b/), part = m[1] * m[2] / 100, v = up ? +m[1] + part : m[1] - part; return give(show(v), [`${mathShow(+m[2])}% of ${show(+m[1])} is ${show(part)}, ${up ? 'added on' : 'taken off'}.`], v);
+    }
+    if((m = s.match(new RegExp(`(?:add|remove|subtract|take) ${N} ?% (?:to|from|off) ${N}`)))){ const up = any(/\badd\b/), part = m[2] * m[1] / 100, v = up ? +m[2] + part : m[2] - part; return give(show(v), [`${mathShow(+m[1])}% of ${show(+m[2])} is ${show(part)}, ${up ? 'added on' : 'taken off'}.`], v); }
+    if((m = s.match(new RegExp(`${N} ?% (?:off|discount (?:on|of|from)|less than) ${N}`))) || ((m = s.match(new RegExp(`${N} (?:with |less |minus |at )?(?:a )?${N} ?% (?:off|discount)`))) && (m = [m[0], m[2], m[1]]))){
+      const part = m[2] * m[1] / 100, v = m[2] - part; return give(show(v), [`${mathShow(+m[1])}% of ${show(+m[2])} is ${show(part)}, taken off.`], v);
+    }
+    // ---- interest, buying and selling, sharing ----
+    if(any(/\binterest\b/) && (m = s.match(/(\d+(?:\.\d+)?) ?%/))){
+      const rate = +m[1], t = s.match(/(\d+(?:\.\d+)?) ?(year|yr|month|week|day)s?/), rest = s.replace(m[0], ' ').replace(t ? t[0] : '', ' ').match(/\d+(?:\.\d+)?/g);
+      if(rest && t){
+        const p = Math.max(...rest.map(Number)), monthly = any(/% ?(a|per|every|each|\/)? ?month|monthly/), T = +t[2 - 1] * ({ year: 1, yr: 1, month: 1 / 12, week: 7 / 365, day: 1 / 365 })[t[2]] * (monthly ? 12 : 1), compound = any(/\bcompound/), v = compound ? p * Math.pow(1 + rate / 100, T) - p : p * rate / 100 * T; money = true;
+        return give(`${show(v)} interest, ${show(p + v)} in all.`, [compound ? `Compound interest: ${show(p)} × (1 + ${mathShow(rate)}%)^${mathShow(T)}, less the ${show(p)}.` : `Simple interest: ${show(p)} × ${mathShow(rate)}% × ${mathShow(T)} ${monthly ? 'months' : 'years'}.`, compound ? '' : 'With compound interest it would be more.'], v);
+      }
+    }
+    if((m = s.match(new RegExp(`\\b(?:bought|buy|buys|cost|costs)\\b[^\\d]*${N}[^\\d]*\\b(?:sold|sell|sells|sale)\\b[^\\d]*${N}`))) && +m[1]){
+      const [a, b] = [+m[1], +m[2]], d = b - a; money = true; return give(d < 0 ? `A loss of ${show(-d)}.` : `${show(d)} gain.`, [`That is ${mathShow(Math.abs(d) / a * 100)}% ${d < 0 ? 'lost' : 'on'} the ${show(a)} it cost.`], d);
+    }
+    if((m = s.match(new RegExp(`\\b(?:share|split|divide)\\b[^\\d]*${N}[^\\d]*\\b(?:between|among|amongst|by|into|for|with|to)\\b[^\\d]*${N}`))) && +m[2] > 0 && +m[1]){
+      const [a, b] = [+m[1], +m[2]], v = a / b, whole = Math.floor(v), left = +(a - whole * b).toFixed(6); return give(`${show(v)} each.`, [`${show(a)} ÷ ${mathShow(b)}`, left && Number.isInteger(a) && Number.isInteger(b) ? `In whole numbers: ${show(whole)} each, with ${show(left)} left over.` : ''], v);
+    }
+    if(!any(/\b(withdraw|transfer|transaction|staff|customer)/) && ((m = s.match(new RegExp(`${N} [a-z ]*?(?:at|for|@|of|costs?|cost me) ${N} (?:each|per|apiece)`))) || (m = s.match(new RegExp(`${N} [a-z ]*each [a-z ]*?${N}`))))){ const v = m[1] * m[2]; return give(show(v), [`${mathShow(+m[1])} × ${show(+m[2])}`], v); }
+    if((m = s.match(new RegExp(`\\bchange\\b.*?(?:from|for|out of) ${N}.*?${N}`)))){ const v = m[1] - m[2]; money = true; return give(v < 0 ? `It is not enough. ${show(-v)} more is needed.` : `${show(v)} change.`, [`${show(+m[1])} − ${show(+m[2])}`], v); }
+    // ---- lists ----
+    if(any(/\b(average|mean|median|sum|total|add up|add|biggest|largest|smallest|maximum|minimum|highest|lowest)\b/) && nums().length > 1 && !any(/[*/^%=]/) && !s.replace(/\b(what|whats|is|the|of|find|calculate|average|mean|median|sum|total|add|up|together|biggest|largest|smallest|maximum|minimum|highest|lowest|number|numbers|between|in|and|these|me|give|please|to|for)\b/g, '').replace(/-?\d+(?:\.\d+)?|[\s,?.:;+&]/g, '')){
+      const l = s.replace(/(\d) ?- ?(?=\d)/g, '$1 ').match(/-?\d+(?:\.\d+)?/g).map(Number), all = l.reduce((a, b)=> a + b, 0), o = l.slice().sort((a, b)=> a - b), k = l.length;
+      const [name, v, how] = any(/\b(average|mean)\b/) ? ['', all / k, `They add up to ${show(all)}. Divided by ${k}.`] : any(/\bmedian\b/) ? ['', k % 2 ? o[(k - 1) / 2] : (o[k / 2 - 1] + o[k / 2]) / 2, `In order: ${o.map(show).join(', ')}. The middle one is taken.`] : any(/\b(biggest|largest|maximum|highest)\b/) ? ['', o[k - 1], ''] : any(/\b(smallest|minimum|lowest)\b/) ? ['', o[0], ''] : ['', all, l.map(show).join(' + ')];
+      return give(name + show(v), [how], v);
+    }
+    // ---- whole numbers ----
+    const gcd = (a, b)=> b ? gcd(b, a % b) : a, ints = nums().filter(x => Number.isInteger(x) && x > 0 && x <= 1e9);
+    if(any(/\b(hcf|gcf|gcd|highest common factor|greatest common (factor|divisor))\b/) && ints.length > 1){ const v = ints.reduce(gcd); return give(mathShow(v), [`The biggest number that divides ${ints.map(mathShow).join(' and ')} exactly.`], v); }
+    if(any(/\b(lcm|lowest common multiple|least common multiple)\b/) && ints.length > 1){ const v = ints.reduce((a, b)=> a / gcd(a, b) * b); return give(mathShow(v), [`The smallest number that ${ints.map(mathShow).join(' and ')} all divide exactly.`], v); }
+    const least = x =>{ for(let i = 2; i * i <= x; i++) if(x % i === 0) return i; return x; };
+    if(any(/\bprime\b/) && any(/\bis\b/) && ints.length === 1){ const x = ints[0], f = least(x); return x > 1 && f === x ? give(`Yes, ${mathShow(x)} is a prime number.`, ['Only 1 and itself divide it exactly.']) : give(`No, ${mathShow(x)} is not a prime number.`, [x > 1 ? `${mathShow(f)} × ${mathShow(x / f)} makes it.` : 'The first prime number is 2.']); }
+    if(any(/\bfactors? of\b/) && ints.length === 1){ const x = ints[0], l = []; for(let i = 1; i * i <= x; i++) if(x % i === 0){ l.push(i); if(i * i !== x) l.push(x / i); } let p = [], y = x; while(y > 1){ const f = least(y); p.push(f); y /= f; } return give(l.sort((a, b)=> a - b).map(mathShow).join(', '), [p.length > 1 ? `As prime numbers: ${p.join(' × ')}` : '']); }
+    if((m = s.match(/\bis (\d+) (?:an )?(even|odd)\b/))){ const even = !(m[1].slice(-1) % 2); return give(`${even === (m[2] === 'even') ? 'Yes' : 'No'}, ${mathShow(+m[1])} is ${even ? 'even' : 'odd'}.`); }
+    if((m = s.match(/\b(\d{1,4}) times ?tables?\b/)) || (m = s.match(/\b(?:multiplication|times) tables? (?:of|for) (\d{1,4})\b/))) return give(`The ${m[1]} times table:`, Array.from({ length: 12 }, (_, i) => `${m[1]} × ${i + 1} = ${mathShow(m[1] * (i + 1))}`));
+    // ---- days and ages ----
+    const DAY = 86400000, gap = (a, b)=> Math.round((b - a) / DAY), d0 = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()), long = d => `${ASK_DAYS[(d.getDay() + 6) % 7].replace(/^./, c => c.toUpperCase())}, ${dayText(dayKey(d))}`;
+    if((m = s.match(/\b(?:how many )?(days?|weeks?) (?:are )?(?:left )?(?:there )?(?:to|until|till|before) (.+)/)) && any(/how many|days? (to|until|till)/)){ const d = mathDay(m[2], true); if(d && d > d0){ const k = gap(d0, d); return give(`${mathShow(k)} day${k === 1 ? '' : 's'}`, [`${long(d)}${k > 13 ? `: ${Math.floor(k / 7)} weeks${k % 7 ? ` and ${k % 7} day${k % 7 === 1 ? '' : 's'}` : ''}` : ''}.`], k); } }
+    if((m = s.match(/\bdays?\b.*\b(?:between|from) (.+?) (?:and|to) (.+)/))){ const a = mathDay(m[1]), b = mathDay(m[2]); if(a && b){ if(b < a && !/\d{4}/.test(m[2])) b.setFullYear(b.getFullYear() + 1); const k = Math.abs(gap(a, b)); return give(`${mathShow(k)} days`, [`${long(a)} to ${long(b)}.`], k); } }
+    if((m = s.match(/\bwhat (?:day|date) (?:is|was|will (?:it )?be|falls?) (?:it )?(?:in )?(\d+) (day|week)s?(?: (?:from (?:now|today)|time|ago))?/))){ const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + (/ago/.test(s) ? -1 : 1) * m[1] * (m[2] === 'week' ? 7 : 1)); if(isFinite(d)) return give(long(d) + '.'); }
+    if((m = s.match(/\b(?:what|which) day(?: of the week)? (?:is|was|will|does|did) (.+)/)) && !/\b(best|worst|highest|lowest|most|least)\b/.test(m[1])){ const d = mathDay(m[1]); if(d && /\d|christmas|new year|independence|valentine/.test(m[1])) return give(long(d) + '.'); }
+    if((m = s.match(/\bborn (?:in|on) (.*?)(\d{4})\b/)) && any(/how old|age|born/) && +m[2] > 1900 && +m[2] <= d0.getFullYear()){ const y = d0.getFullYear() - m[2], d = mathDay(`${m[1]}${m[2]}`); if(d){ const had = new Date(d0.getFullYear(), d.getMonth(), d.getDate()) <= d0; return give(`${had ? y : y - 1} years old.`, [], had ? y : y - 1); } return give(`${y} years old, or ${y - 1} if the birthday hasn't come this year.`, [`${d0.getFullYear()} − ${m[2]}`], y); }
+    // ---- measures ----
+    if((m = s.match(/(-?\d+(?:\.\d+)?) ?(?:degrees? |°)?(c|f|celsius|fahrenheit) (?:to|in|into|as) (?:degrees? )?(c|f|celsius|fahrenheit)\b/)) && m[2][0] !== m[3][0]){ const v = m[2][0] === 'c' ? m[1] * 9 / 5 + 32 : (m[1] - 32) * 5 / 9; money = false; return give(`${mathShow(v)}°${m[3][0].toUpperCase()}`, [m[2][0] === 'c' ? 'Times 9, divided by 5, plus 32.' : 'Less 32, times 5, divided by 9.'], v); }
+    if((m = s.match(/(\d+(?:\.\d+)?) ?([a-z]+) (?:to|in|into|as|is how many) ([a-z]+)\b/)) || ((m = s.match(/how many ([a-z]+) (?:are |is )?(?:there )?(?:in|make|makes) (?:an? )?(\d+(?:\.\d+)?)? ?([a-z]+)\b/)) && (m = [m[0], m[2] || '1', m[3], m[1]]))){
+      const unit = (g, w) => g[w] !== undefined ? w : g[w.replace(/s$/, '')] !== undefined ? w.replace(/s$/, '') : null;
+      for(const k in MATH_UNITS){ const g = MATH_UNITS[k], a = unit(g, m[2]), b = unit(g, m[3]); if(a && b){ const v = m[1] * g[a] / g[b]; money = false; return give(`${mathShow(v)} ${m[3]}`, [`1 ${a} is ${mathShow(g[a] / g[b])} ${m[3]}.`], v); } }
+    }
+    // ---- shapes ----
+    if(any(/\b(area|perimeter|circumference|volume)\b/) && nums().length){
+      const n = nums(), sq = any(/\bsquare\b/) && n.length === 1, r = any(/diameter/) ? n[0] / 2 : n[0];
+      if(any(/\b(circle|circumference)\b/)){ const c = any(/circumference|perimeter/), v = c ? 2 * Math.PI * r : Math.PI * r * r; return give(mathShow(v), [c ? `2 × π × ${mathShow(r)}` : `π × ${mathShow(r)}²`], v); }
+      if(any(/\barea\b/) && any(/triangle/) && n.length > 1){ const v = n[0] * n[1] / 2; return give(mathShow(v), [`${mathShow(n[0])} × ${mathShow(n[1])} ÷ 2`], v); }
+      if(any(/\bvolume\b/) && n.length > 2){ const v = n[0] * n[1] * n[2]; return give(mathShow(v), [n.slice(0, 3).map(mathShow).join(' × ')], v); }
+      if(any(/\barea\b/) && (n.length === 2 || sq)){ const v = n[0] * (sq ? n[0] : n[1]); return give(mathShow(v), [`${mathShow(n[0])} × ${mathShow(sq ? n[0] : n[1])}`], v); }
+      if(any(/\bperimeter\b/) && (n.length === 2 || sq)){ const v = 2 * (n[0] + (sq ? n[0] : n[1])); return give(mathShow(v), [sq ? `4 × ${mathShow(n[0])}` : `2 × (${mathShow(n[0])} + ${mathShow(n[1])})`], v); }
+      if(any(/\bperimeter\b/) && n.length === 3){ const v = n[0] + n[1] + n[2]; return give(mathShow(v), [n.map(mathShow).join(' + ')], v); }
+    }
+    // ---- "I had 5,000 and spent 1,200. How much is left?" ----
+    if(/\b(how much|how many|whats? left|what remains)\b/.test(whole) && /\b(left|remain|remains|remaining|have now|now have|in all|altogether)\b/.test(whole) && (m = whole.match(/\b(?:have|had|has|got|with|start with) (\d+(?:\.\d+)?)\b/)) && !any(/%/)){
+      let v = +m[1]; const steps = [show(v)], re = /\b(spend|spent|give|gave|lose|lost|pay|paid|remove|removed|use|used|sell|sold|eat|ate|take out|took out|buy|bought|get|got|add|added|receive|received|earn|earned|find|found|collect|collected)\b[^\d]{0,30}?(\d+(?:\.\d+)?)/g, rest = whole.slice(m.index + m[0].length); let k, seen = 0;
+      while((k = re.exec(rest))){ const up = /^(get|got|add|receive|earn|find|found|collect)/.test(k[1]); v += (up ? 1 : -1) * k[2]; steps.push(`${up ? '+' : '−'} ${show(+k[2])}`); seen++; }
+      if(seen) return give(show(v), [`${steps.join(' ')} = ${show(v)}`], v);
+    }
+    // ---- a plain sum, or an equation ----
+    let e = ' ' + s + ' ';
+    const asked = /\b(calculate|solve|what is|whats|how much is|work out|compute|evaluate|simplify)\b/.test(e);
+    e = e.replace(/\b(please|pls|abeg|ledger|hey|hi|ok|okay|so|then|now|can you|could you|help me|tell me|do you know|whats|what is|what does|what|how much is|how much|calculate|compute|work out|work this out|find|solve( for [a-z])?|evaluate|simplify|the answer (to|of)|the value of|answer|equals?( to)?|make|makes|give|gives|the sum|the)\b/g, m2 => /^(equals?( to)?|makes?|gives?)$/.test(m2) ? ' = ' : ' ').replace(/[?]/g, ' ').replace(/(\s*=\s*)+$/, ' ').replace(/^(\s*=\s*)+/, ' ').replace(/[.,]\s*$/, ' ');
+    e = e.replace(/\braised to( power( of)?)?\b|\bto\s+power( of)?\b/g, '^').replace(/\bsquared\b/g, '^2').replace(/\bcubed\b/g, '^3').replace(/\b(square root|root|sq rt)( of)?\b/g, ' sqrt ').replace(/\bcube sqrt|\bcube root( of)?\b/g, ' cbrt ')
+      .replace(/\b(multiplied by|multiply by|times|multiply)\b/g, '*').replace(/\b(divided by|divide by|divide|over)\b/g, '/').replace(/\b(plus|added to|add)\b/g, '+').replace(/\b(minus|less|take away|subtract)\b/g, '-').replace(/\bfactorial( of)? (\d+)/g, '$2!').replace(/(\d) factorial\b/g, '$1!')
+      .replace(/\b(a )?half of\b/g, '0.5*').replace(/\b(a |one )?quarter of\b/g, '0.25*').replace(/\bthree quarters of\b/g, '0.75*').replace(/\b(a |one )?third of\b/g, '(1/3)*').replace(/\b(double|twice)\b/g, '2*').replace(/\b(triple)\b/g, '3*').replace(/% of\b/g, '%*').replace(/([\d)]) ?x ?(?=[\d(])/g, '$1*').replace(/([\d)]) ?x ?(?=[\d(])/g, '$1*').trim();
+    // "Divide that by 2", "+ 500": on from the last answer.
+    e = e.replace(/^x ?(?=\d)/, '* ');
+    if(mathLast && (/\b(that|it|this|the answer|the result|ans)\b/.test(e) || /^[-+*/^] ?\d[\d. ]*%?$/.test(e) && (e[0] !== '-' || / /.test(e)))&& /\d/.test(e)){
+      let on = e.replace(/^\/ (that|it|this) by /, 'ans / ').replace(/^\* (that|it|this) by /, 'ans * ').replace(/^\+ (\d[\d.]*) to (that|it|this)$/, 'ans + $1').replace(/^- (\d[\d.]*) from (that|it|this)$/, 'ans - $1').replace(/^(that|it|this) (\+|-|\*|\/) /, 'ans $2 ').replace(/\b(that|it|this|result|ans)\b/g, ' ans ');
+      if(/^[-+*/^]/.test(on)) on = 'ans ' + on;
+      if(!/[a-z]/.test(on.replace(/\b(ans|sqrt|cbrt|pi)\b/g, ''))){ const before = mathLast; e = on.replace(/\bans\b/g, `(${mathLast.v})`); money = money || before.money; }
+    }
+    const letters = [...new Set(e.replace(/sqrt|cbrt|pi/g, ' ').match(/[a-z]/g) || [])];
+    try{
+      if(e.includes('=')){
+        const sides = e.split('='); if(sides.length !== 2) return null;
+        if(!letters.length){ const a = mathRead(sides[0]), b = mathRead(sides[1]); return Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a)) ? give('Yes, that is right.', [], a) : give(`No. It is ${show(a)}.`, [], a); }
+        if(letters.length > 1 || /[a-z]{2}/.test(e.replace(/sqrt|cbrt|pi/g, ' '))) return null;
+        const v = letters[0], f = x => mathRead(sides[0].replace(/sqrt|cbrt|pi|[a-z]/g, k => k === v ? 'x' : k), x) - mathRead(sides[1].replace(/sqrt|cbrt|pi|[a-z]/g, k => k === v ? 'x' : k), x);
+        const c = f(0), p = f(1), n = f(-1), a = (p + n) / 2 - c, b = (p - n) / 2, near = (x, y) => Math.abs(x - y) < 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+        if(![2, 3, -4].every(x => near(f(x), a * x * x + b * x + c))) return give("I can solve that kind only when the letter is plain or squared.");
+        if(Math.abs(a) < 1e-9){ if(Math.abs(b) < 1e-9) return give(Math.abs(c) < 1e-9 ? `Any number works for ${v}.` : `No number works for ${v}.`); const x = -c / b, fr = mathFraction(x); return give(`${v} = ${mathShow(x)}`, [fr ? `As a fraction: ${fr}` : '', `Check: put ${mathShow(x)} in place of ${v}, and both sides are ${mathShow(mathRead(sides[1].replace(/sqrt|cbrt|pi|[a-z]/g, k => k === v ? 'x' : k), x))}.`], x); }
+        const d = b * b - 4 * a * c; if(d < -1e-9) return give(`No ordinary number works for ${v}.`, ['The part under the square root is negative.']);
+        const r = Math.sqrt(Math.max(0, d)), xs = [(-b + r) / (2 * a), (-b - r) / (2 * a)].map(x => x || 0); return give(near(xs[0], xs[1]) ? `${v} = ${mathShow(xs[0])}` : `${v} = ${mathShow(Math.max(...xs))} or ${v} = ${mathShow(Math.min(...xs))}`, ['Both work when put back in.'].slice(near(xs[0], xs[1]) ? 1 : 0), xs[0]);
+      }
+      if(letters.length || !/\d|pi/.test(e) || !/[+*/^%!-]|sqrt|cbrt/.test(e.replace(/^\s*-/, ''))) return null;
+      if(/^24 ?\/ ?7$/.test(e) && !asked) return null;
+      if(/^[\d.]+ ?%$/.test(e) || /^\d+(-\d+)+$/.test(e.replace(/ /g, '')) && !/ - |minus|less/.test(s) && !asked) return null;
+      e = e.replace(/\((\d+(?:\.\d+)?)\)/g, '$1'); if(/^\d[\d.]*( ?[-+] ?\d[\d.]*)+$/.test(e) && e.match(/\d[\d.]*/g).every(n => +n >= 100)) money = true; // amounts, not counts
+      const v = mathRead(e), fr = money ? '' : mathFraction(v), tidy = e.replace(/\s+/g, '').replace(/\d+(?:\.\d+)?/g, k => mathShow(+k)).replace(/sqrt/g, '√').replace(/cbrt/g, '∛').replace(/pi/g, 'π').replace(/%\*/g, '% of ').replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\+/g, ' + ').replace(/([\d)%!])-/g, '$1 − ').replace(/\s+/g, ' ');
+      return give(show(v), [`${tidy} = ${show(v)}`, fr ? `As a fraction: ${fr}` : ''], v);
+    }catch(err){ return err.said ? give(err.said) : null; }
+  }
+  // The shop's own figures a sum may use by name. Staff get their own.
+  const madeOn = (from, to) => money2(transactions.filter(t => !t.deleted && Date.parse(t.date) >= +from && Date.parse(t.date) < +to && (role === 'owner' || t.loggedBy === currentUser.uid)).reduce((a, t)=> a + t.netProfit, 0));
+  const askSums = Object.fromEntries([['todays profit', ['today']], ['profit today', ['today']], ['yesterdays profit', ['yesterday']], ['profit this week', ['this', 'week']], ['this weeks profit', ['this', 'week']], ['profit this month', ['this', 'month']], ['this months profit', ['this', 'month']]].map(([k, w]) => [k, () =>{ const at = askWhen(w); return madeOn(at.from, at.to); }]));
+  // ---------- What it knows beyond the shop ----------
+  // Kept in the app, so it works without internet: capitals, money, words in our languages, everyday facts, food,
+  // short messages to send, riddles, proverbs. What isn't here is looked up (askLook).
+  const pairs = t => Object.fromEntries(t.split('|').map(x => x.split(':')));
+  const STATE_CAPITALS = pairs('abia:Umuahia|adamawa:Yola|akwa ibom:Uyo|anambra:Awka|bauchi:Bauchi|bayelsa:Yenagoa|benue:Makurdi|borno:Maiduguri|cross river:Calabar|delta:Asaba|ebonyi:Abakaliki|edo:Benin City|ekiti:Ado Ekiti|enugu:Enugu|gombe:Gombe|imo:Owerri|jigawa:Dutse|kaduna:Kaduna|kano:Kano|katsina:Katsina|kebbi:Birnin Kebbi|kogi:Lokoja|kwara:Ilorin|lagos:Ikeja|nasarawa:Lafia|niger:Minna|ogun:Abeokuta|ondo:Akure|osun:Osogbo|oyo:Ibadan|plateau:Jos|rivers:Port Harcourt|sokoto:Sokoto|taraba:Jalingo|yobe:Damaturu|zamfara:Gusau');
+  const COUNTRY_CAPITALS = pairs('nigeria:Abuja|ghana:Accra|benin republic:Porto-Novo|togo:Lomé|cameroon:Yaoundé|chad:N\'Djamena|niger republic:Niamey|ivory coast:Yamoussoukro|senegal:Dakar|mali:Bamako|liberia:Monrovia|sierra leone:Freetown|gambia:Banjul|egypt:Cairo|morocco:Rabat|algeria:Algiers|tunisia:Tunis|libya:Tripoli|sudan:Khartoum|ethiopia:Addis Ababa|kenya:Nairobi|uganda:Kampala|tanzania:Dodoma|rwanda:Kigali|angola:Luanda|zambia:Lusaka|zimbabwe:Harare|botswana:Gaborone|namibia:Windhoek|mozambique:Maputo|france:Paris|germany:Berlin|italy:Rome|spain:Madrid|portugal:Lisbon|netherlands:Amsterdam|belgium:Brussels|switzerland:Bern|austria:Vienna|poland:Warsaw|ukraine:Kyiv|russia:Moscow|turkey:Ankara|greece:Athens|sweden:Stockholm|norway:Oslo|denmark:Copenhagen|finland:Helsinki|ireland:Dublin|england:London|uk:London|united kingdom:London|scotland:Edinburgh|usa:Washington, D.C.|america:Washington, D.C.|united states:Washington, D.C.|canada:Ottawa|mexico:Mexico City|brazil:Brasília|argentina:Buenos Aires|chile:Santiago|colombia:Bogotá|peru:Lima|jamaica:Kingston|china:Beijing|japan:Tokyo|india:New Delhi|pakistan:Islamabad|south korea:Seoul|north korea:Pyongyang|indonesia:Jakarta|malaysia:Kuala Lumpur|thailand:Bangkok|vietnam:Hanoi|philippines:Manila|singapore:Singapore|saudi arabia:Riyadh|dubai:Abu Dhabi, for the United Arab Emirates|uae:Abu Dhabi|united arab emirates:Abu Dhabi|qatar:Doha|iran:Tehran|iraq:Baghdad|lebanon:Beirut|israel:Jerusalem. Some countries keep their embassies in Tel Aviv|australia:Canberra|new zealand:Wellington');
+  const COUNTRY_MONEY = pairs('nigeria:the naira (₦)|ghana:the cedi|benin republic:the CFA franc|togo:the CFA franc|cameroon:the CFA franc|niger republic:the CFA franc|chad:the CFA franc|senegal:the CFA franc|ivory coast:the CFA franc|kenya:the Kenyan shilling|uganda:the Ugandan shilling|tanzania:the Tanzanian shilling|south africa:the rand|egypt:the Egyptian pound|morocco:the dirham|ethiopia:the birr|rwanda:the Rwandan franc|usa:the US dollar|america:the US dollar|united states:the US dollar|canada:the Canadian dollar|uk:the pound sterling|england:the pound sterling|united kingdom:the pound sterling|france:the euro|germany:the euro|italy:the euro|spain:the euro|portugal:the euro|netherlands:the euro|ireland:the euro|belgium:the euro|greece:the euro|china:the yuan|japan:the yen|india:the rupee|pakistan:the Pakistani rupee|russia:the rouble|turkey:the lira|switzerland:the Swiss franc|saudi arabia:the riyal|qatar:the Qatari riyal|dubai:the dirham|uae:the dirham|brazil:the real|mexico:the peso|south korea:the won|australia:the Australian dollar|sweden:the krona');
+  const SAY_IT = { // Yoruba, Hausa, Igbo
+    'thank you': ['E se', 'Na gode', 'Daalu'], 'good morning': ['E kaaro', 'Ina kwana', 'Ututu oma'], 'good afternoon': ['E kaasan', 'Barka da rana', 'Ehihie oma'], 'good evening': ['E kaale', 'Barka da yamma', 'Mgbede oma'], 'good night': ['O daaro', 'Sai da safe', 'Ka chi fo'],
+    welcome: ['E kaabo', 'Barka da zuwa', 'Nnoo'], 'how are you': ['Bawo ni', 'Yaya dai', 'Kedu'], sorry: ['E pele', 'Yi hakuri', 'Ndo'], please: ['E jowo', 'Don Allah', 'Biko'], money: ['Owo', 'Kudi', 'Ego'], water: ['Omi', 'Ruwa', 'Mmiri'], food: ['Ounje', 'Abinci', 'Nri'], yes: ['Beeni', 'Eh', 'Ee'], no: ["Rara", "A'a", 'Mba'], goodbye: ['O dabo', 'Sai an jima', 'Ka o di'], hello: ['Bawo', 'Sannu', 'Ndewo']
+  };
+  SAY_IT.thanks = SAY_IT['thank you']; SAY_IT.bye = SAY_IT.goodbye;
+  const PROVERBS = ['However long the night, the dawn will break.', 'A patient person will eat ripe fruit.', 'It takes a village to raise a child.', 'Little by little, the bird builds its nest.', 'If you want to go fast, go alone. If you want to go far, go together.', 'Smooth seas do not make skilful sailors.', 'What an elder sees sitting down, a child may not see standing up.', 'The best time to plant a tree was twenty years ago. The second best time is now.'];
+  const RIDDLES = [['What has hands but cannot clap?', 'A clock.'], ['What gets wetter the more it dries?', 'A towel.'], ['What has a neck but no head?', 'A bottle.'], ['What goes up but never comes down?', 'Your age.'], ['The more you take, the more you leave behind. What are they?', 'Footsteps.'], ['What has to be broken before you can use it?', 'An egg.'], ['What has many keys but opens no door?', 'A piano.'], ['What can fill a room but takes up no space?', 'Light.'], ['What belongs to you, but other people use it more than you do?', 'Your name.'], ['What is full of holes but still holds water?', 'A sponge.']];
+  const FUN_FACTS = ['Honey can stay good for thousands of years when it is kept sealed and dry.', 'An octopus has three hearts.', 'Bananas are berries, but strawberries are not.', 'A day on Venus is longer than its year.', 'Your heart beats about 100,000 times a day.', 'Lightning is hotter than the surface of the sun.', 'Nigeria has more than 500 languages.', 'Bees can recognise human faces.', 'The naira replaced the Nigerian pound on 1 January 1973.', 'Sound travels about four times faster in water than in air.'];
+  let riddleNow = null;
+  // [how it's asked, the answer, more lines, what to ask next]. A function works it out from the question.
+  const KNOW = [
+    [/ capital (city )?(of|for) | (state|country)s? capital /, s =>{
+      const at = (s.match(/ capital (?:city )?(?:of|for) (?:the )?(.+?) $/) || [])[1]; if(!at) return null;
+      const k = at.replace(/ (state|country|please|now)$/g, '').trim(), state = / state/.test(at), name = k.replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/^(Uk|Usa|Uae)$/, c => c.toUpperCase());
+      if(k === 'niger' && !state) return ['Niger State: Minna. Niger Republic: Niamey.'];
+      if(k === 'south africa') return ['South Africa has three: Pretoria, Cape Town and Bloemfontein.', ['Pretoria is where the government sits.']];
+      const c = (state && STATE_CAPITALS[k]) || COUNTRY_CAPITALS[k] || STATE_CAPITALS[k] || (k === 'fct' && 'Abuja'); return c ? [`The capital of ${name}${STATE_CAPITALS[k] && !COUNTRY_CAPITALS[k] ? ' State' : ''} is ${c}.`] : null;
+    }],
+    [/ (currency|money) (of|in|for|do they use in|does) | (which|what) (currency|money) /, s =>{ const k = Object.keys(COUNTRY_MONEY).filter(x => s.includes(` ${x} `)).sort((a, b)=> b.length - a.length)[0]; return k && !/ (made|make|much) /.test(s) ? [`${k.replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/^(Uk|Usa|Uae)$/, c => c.toUpperCase())} uses ${COUNTRY_MONEY[k]}.`, ["For today's rate, check your bank's app."]] : null; }],
+    [/ (how many|list|name|mention|what are) (the )?(all )?(the )?(\d+ )?states? .*(nigeria|there|we have)?/, s => / nigeria | federation /.test(s) ? ['Nigeria has 36 states, and the Federal Capital Territory, Abuja.', [Object.keys(STATE_CAPITALS).map(x => x.replace(/\b[a-z]/g, c => c.toUpperCase())).join(', ') + '.']] : null],
+    [/ (yoruba|hausa|igbo|our languages) /, s =>{ const k = Object.keys(SAY_IT).filter(x => s.includes(` ${x} `)).sort((a, b)=> b.length - a.length)[0]; if(!k) return / (say|speak|translate|teach|learn|mean|word) /.test(s) ? ['I know a few greetings and common words. Ask me one.', [], ['Thank you in Yoruba', 'Good morning in Hausa', 'Welcome in Igbo']] : null;
+      const w = SAY_IT[k], one = ['yoruba', 'hausa', 'igbo'].findIndex(x => s.includes(` ${x} `)), names = ['Yoruba', 'Hausa', 'Igbo']; return [one < 0 ? `"${k[0].toUpperCase() + k.slice(1)}" in our languages:` : `"${w[one]}" is ${k} in ${names[one]}.`, names.map((x, i) => i === one ? '' : `${x}: ${w[i]}`).filter(Boolean)]; }],
+    [/ (riddles?|puzzle|brain teaser|quiz me|test my brain) /, () =>{ const pick = chatOne('riddle', RIDDLES.map(y => y[0])); riddleNow = RIDDLES.find(x => x[0] === pick) || RIDDLES[0]; return [riddleNow[0], ['Think about it, then ask for the answer.'], ['What is the answer?', 'Another riddle']]; }],
+    [/^ (whats?|what is|tell me|show me|give me|i give up|i dont know)?( ?(the|please))* ?(answer|i give up)( to (the|that) riddle)? $/, () => riddleNow ? [riddleNow[1], ['Did you get it?'], ['Another riddle', 'Tell me a fun fact']] : null],
+    [/ (proverbs?|quotes?|wise saying|words? of wisdom|something wise) /, () => [chatOne('proverb', PROVERBS), [], ['Another proverb', 'Tell me a story']]],
+    [/ (fun|interesting|random|amazing|cool|another|one) facts? | something interesting | teach me something new | did you know /, () => [chatOne('facts', FUN_FACTS), [], ['Another fun fact', 'Give me a riddle']]],
+    // ---- messages to send ----
+    [/ (write|draft|compose|help me (write|with)|give me) .*(apolog(y|ise|ize)|sorry) .*(message|text|note|letter|customer)?/, () => ['Here is one you can change:', ['Good day. We are sorry for what happened at our shop today. It should not have been that way. Thank you for your patience. We have put it right and hope to serve you better next time.']]],
+    [/ (write|draft|compose|give me) .*(thank|appreciat)/, () => ['Here is one you can change:', ['Thank you for doing business with us. Your trust keeps this shop going, and we look forward to seeing you again.']]],
+    [/ (write|draft|compose|give me) .*birthday /, () => ['Here is one you can change:', ['Happy birthday! May this new year of your life bring good health, peace and plenty of reasons to smile. Have a wonderful day.']]],
+    [/ (write|draft|compose|give me) .*(leave|day off|permission|absence|excuse) /, () => ['Here is one you can change:', ["Good day. Please may I have a day off on [date]? The reason is [reason]. I will close my report and hand over before then. Thank you."]]],
+    [/ (write|draft|compose|give me) .*(new year|christmas|festive|holiday|season) /, () => ['Here is one you can change:', ['Compliments of the season from all of us. Thank you for your support this year. We wish you joy, peace and good business in the year ahead.']]],
+    [/ (write|draft|compose|give me) .*(advert|promo|promotion|flyer|status|post|announcement) /, () => ['Here is one you can change:', ['Need cash fast? Come to [shop name] at [place]. Withdrawals, transfers, airtime, data and bills, done quickly and politely. We open from [time] to [time].']]],
+    [/ (write|compose|tell me|give me|say) .*(poem|poetry|rhyme) /, () => ['The Morning Shop', ['The shutter lifts, the day is new,', 'The first to come smiles back at you.', 'Count it well and write it down,', 'The most trusted shop in town.']]],
+    // ---- food ----
+    [/ (cook|make|prepare|recipe) .*jollof|jollof .*recipe /, () => ['Jollof rice, simply:', ['Blend tomatoes, red pepper and onion. Fry the blend in hot oil until it is thick and no longer sour.', 'Add stock, curry, thyme, bay leaf, seasoning and salt.', 'Add washed parboiled rice. The liquid should be about level with the rice.', 'Cover tightly on low heat until soft, about 30 minutes. Stir once, near the end.']]],
+    [/ (cook|make|prepare|recipe) .*(egusi|melon soup)|egusi .*recipe /, () => ['Egusi soup, simply:', ['Fry onion and blended pepper in palm oil.', 'Mix ground egusi with a little water, drop it in, and let it set before you stir.', 'Add stock, cooked meat or fish, crayfish and seasoning. Cook for 15 minutes.', 'Add washed ugu or bitter leaf, and cook for 3 to 5 minutes more.']]],
+    [/ (cook|make|prepare|recipe) .*(beans|ewa)|beans recipe /, () => ['Beans, simply:', ['Pick and wash the beans. Boil until nearly soft.', 'Add onion, pepper, palm oil, crayfish and salt.', 'Cook on low heat until soft and thick. Add ripe plantain near the end if you like.']]],
+    [/ (cook|make|prepare|recipe) .*(noodles|indomie|spaghetti|pasta)/, () => ['Quick and good:', ['Fry onion, pepper and tomato in a little oil.', 'Add water and the seasoning, and let it boil.', 'Add the noodles or pasta and cook until soft. Finish with an egg or vegetables.']]],
+    [/ (cook|make|prepare|recipe) .*(fried rice)/, () => ['Fried rice, simply:', ['Cook rice in stock with curry and thyme until just soft. Let it cool.', 'Fry onion, carrot, green beans, peas and liver or prawns for a few minutes.', 'Add the rice a little at a time on high heat, and season it.']]],
+    [/ (cook|make|prepare|recipe) .*(pancakes?|puff ?puff)/, () => ['Puff-puff, simply:', ['Mix 3 cups of flour, half a cup of sugar, 2 teaspoons of yeast and a pinch of salt.', 'Add warm water until it is thick and stretchy. Cover for 45 minutes to rise.', 'Drop small balls into deep hot oil, and turn until golden.']]],
+    [/ what (should|can|do) (i|we) (eat|cook|chop) /, () => [chatOne('food', ['Rice and beans with fried plantain. Cheap, and it fills you.', 'Yam and egg sauce. Ready in 20 minutes.', 'Jollof rice, if you have the time.', 'Garri and soup, with plenty of vegetables.', 'Noodles with an egg, on a busy day.']), [], ['How do I cook jollof rice?', 'How do I cook egusi soup?']]],
+    // ---- money and business words ----
+    [/ (what is|whats|meaning of|explain|define|what does) (the |a |an )?inflation( mean)? /, () => ['Inflation is when prices rise over time, so the same money buys less.', ['At 20% a year, what cost ₦1,000 last year costs about ₦1,200 now.']]],
+    [/ (what is|whats|meaning of|explain|define|what does) (the |a |an )?(gdp|gross domestic product)( mean)? /, () => ['GDP is the value of everything a country makes and sells in a year.']],
+    [/ (what is|whats|meaning of|explain|define|what does) (the |a |an )?vat( mean)? /, () => ['VAT is Value Added Tax, paid on goods and services.', ['In Nigeria it is 7.5%, as far as I know.', 'On POS, it is charged on the fee, not on the whole amount.']]],
+    [/ (what is|whats|meaning of|explain|define|what does) (a |an )?(asset|liability|assets|liabilities)( and (asset|liability|assets|liabilities))?( mean)? /, () => ['An asset puts money in your pocket or can be sold. A liability takes money out.', ['A POS terminal that earns is an asset. A loan is a liability.']]],
+    [/ (difference between) .*(profit|revenue|capital|turnover) .*(profit|revenue|capital|turnover) /, () => ['Three different things:', ['Capital is the money the shop works with.', 'Revenue, or turnover, is all the money that comes in from selling.', 'Profit is what is left after the costs are paid.']]],
+    [/ (what is|whats|meaning of|explain|define|what does) (a |an |the )?(cash flow|cashflow)( mean)? /, () => ['Cash flow is money coming in and going out.', ['A shop can make a profit and still run out of cash, when too many customers owe it.']]],
+    [/ (what is|whats|meaning of|explain|define|what does) (a |an |the )?compound interest( mean)? /, () => ['It is interest that also earns interest.', ['₦10,000 at 10% a year becomes ₦11,000, then ₦12,100, then ₦13,310.'], ['Compound interest on 50,000 at 10% for 3 years']]],
+    [/ (what is|whats|meaning of|full meaning of|what does) (the )?(pos|atm|cbn|ussd|otp|nin|cvv|sms|gps|usb|cpu|ram|pdf|who|un|ecowas|nafdac|efcc|inec|nnpc|waec|jamb|nysc|led|wifi|html|asap|faq|ai|cctv|url|vpn|sim|imei|apn)( (stand for|mean|full meaning))? $/, s =>{
+      const full = pairs('pos:Point of Sale|atm:Automated Teller Machine|cbn:Central Bank of Nigeria|ussd:Unstructured Supplementary Service Data, the codes you dial such as *123#|otp:One-Time Password. Never share it|nin:National Identification Number|cvv:Card Verification Value, the 3 numbers behind a card. Never share it|sms:Short Message Service|gps:Global Positioning System|usb:Universal Serial Bus|cpu:Central Processing Unit|ram:Random Access Memory|pdf:Portable Document Format|who:World Health Organization|un:United Nations|ecowas:Economic Community of West African States|nafdac:National Agency for Food and Drug Administration and Control|efcc:Economic and Financial Crimes Commission|inec:Independent National Electoral Commission|nnpc:Nigerian National Petroleum Company|waec:West African Examinations Council|jamb:Joint Admissions and Matriculation Board|nysc:National Youth Service Corps|led:Light-Emitting Diode|wifi:a name for wireless internet, not short for anything|html:HyperText Markup Language, what web pages are written in|asap:As Soon As Possible|faq:Frequently Asked Questions|ai:Artificial Intelligence, computers doing things that seem to need thinking|cctv:Closed-Circuit Television|url:Uniform Resource Locator, a web address|vpn:Virtual Private Network|sim:Subscriber Identity Module|imei:International Mobile Equipment Identity, your phone\'s own number. Dial *#06# to see it|apn:Access Point Name');
+      const k = s.trim().split(' ').find(w => w in full && !(w === 'who' && !/ who /.test(s))); return k ? [`${k === 'wifi' ? 'Wi-Fi' : k.toUpperCase()}: ${full[k]}.`] : null; }],
+    // ---- the world ----
+    [/ (how many|name|list|what are) (the )?(planets?|solar system) /, () => ['There are eight planets.', ['From the sun: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune.']]],
+    [/ (how many|name|list|what are) (the )?(\d |seven )?continents? /, () => ['There are seven continents.', ['Africa, Antarctica, Asia, Australia, Europe, North America and South America.']]],
+    [/ (how many|name|list|what are) (the )?(\d |seven )?colou?rs? .*rainbow /, () => ['A rainbow has seven colours.', ['Red, orange, yellow, green, blue, indigo and violet.']]],
+    [/ how many days .*(in|has|have) (a |one )?(leap )?year | how many (weeks|months|hours) .*(in|has) (a |one )?(year|day) /, s => [/ leap /.test(s) ? 'A leap year has 366 days.' : / weeks /.test(s) ? 'A year has 52 weeks and 1 day.' : / months /.test(s) ? 'A year has 12 months.' : / hours /.test(s) && / day /.test(s) ? 'A day has 24 hours.' : / hours /.test(s) ? 'A year has 8,760 hours.' : 'A year has 365 days, and a leap year has 366.']],
+    [/ why (is|does|do) (the )?sky (look |looks |appear )?(is )?blue /, () => ['Sunlight has every colour in it. Air scatters blue light the most, so blue reaches your eyes from every side.']],
+    [/ (what|how) (causes?|makes?|does|do|is) (the )?(rain|rainfall)( form| fall| made| formed)? /, () => ['The sun turns water into vapour, which rises, cools and becomes clouds.', ['When the drops in a cloud get heavy enough, they fall as rain.']]],
+    [/ (what|how) (causes?|makes?|does|do) (the )?(thunder|lightning)( form| happen)? /, () => ['Electricity builds up inside a storm cloud and jumps. That flash is lightning.', ['It heats the air so fast that the air bursts outward. That sound is thunder.', 'In a storm, stay indoors and unplug what you can.']]],
+    [/ (what is|whats|explain|define) (the )?gravity /, () => ['Gravity is the pull between things that have mass. The Earth pulls you down, and the sun holds the planets.']],
+    [/ (what is|whats|explain|define) (the )?photosynthesis /, () => ['It is how plants make their food, from sunlight, water and carbon dioxide.', ['They give out oxygen as they do it.']]],
+    [/ (speed of light|how fast is light) /, () => ['Light travels about 300,000 kilometres in one second.']],
+    [/ (speed of sound|how fast is sound) /, () => ['Sound travels about 343 metres in one second, in air.']],
+    [/ (how far|distance) .*(moon) /, () => ['The moon is about 384,400 km away.']], [/ (how far|distance) .*(sun) /, () => ['The sun is about 150 million km away.', ['Its light takes about 8 minutes to reach us.']]],
+    [/ how many (human )?bones /, () => ['An adult has 206 bones.', ['A baby is born with about 300, and some join together.']]],
+    [/ how many teeth /, () => ['An adult has 32 teeth, counting the wisdom teeth.']], [/ (boiling point|water boils?) /, () => ['Water boils at 100°C at sea level, and freezes at 0°C.']],
+    [/ (biggest|largest) (animal|creature) /, () => ['The blue whale, the largest animal known to have lived.']], [/ (fastest) (land )?animal /, () => ['The cheetah, on land: about 100 km an hour over a short distance.', ['In a dive, the peregrine falcon is faster than any.']]], [/ tallest animal /, () => ['The giraffe.']],
+    [/ (highest|tallest) mountain /, () => ['Mount Everest, 8,849 metres above the sea.', ['The highest in Africa is Kilimanjaro. In Nigeria it is Chappal Waddi, in Taraba.']]], [/ longest river /, () => ['The Nile, by most measurements. Some say the Amazon.', ['The longest in Nigeria is the Niger.']]],
+    [/ how old is (the )?(earth|world) /, () => ['The Earth is about 4.5 billion years old.']], [/ (is|are) (the )?(earth|world) (really )?(round|flat) /, () => ['The Earth is round, a little wider at the middle.', ['Ships, planes and satellites go all the way round it every day.']]],
+    [/ (how|what makes|why) (do |does |can )?(a |an |the )?(aero|air)?(planes?|aircrafts?|birds?) (stay |to )?(fly|up) /, () => ['The wing pushes air down, and the air pushes the wing up. That push is called lift.', ['A plane needs its engines for speed. A bird gets it by flapping.']]],
+    [/ who (invented|made|created|discovered) (the )?(tele)?phone /, () => ['Alexander Graham Bell got the first patent for the telephone, in 1876.', ['Others, such as Elisha Gray and Antonio Meucci, worked on one too.']]], [/ who (invented|made|created) (the )?(light ?bulb|bulb|electric light) /, () => ['Thomas Edison made the first light bulb that was practical to sell, in 1879.', ['Joseph Swan made one in England at about the same time.']]],
+    [/ (when|what year) (did|was) .*(world war|ww) ?(1|one|i|first) |.*first world war .*(start|end|begin)/, () => ['The First World War was from 1914 to 1918.']], [/ (when|what year) (did|was) .*((world war|ww) ?(2|two|ii)|second world war) /, () => ['The Second World War was from 1939 to 1945.']],
+    [/ (largest|biggest) (country|nation) /, s => / africa /.test(s) ? ['Algeria is the largest country in Africa by land. Nigeria has the most people.'] : ['Russia is the largest country by land. India has the most people.']], [/ (largest|biggest|deepest) ocean /, () => ['The Pacific Ocean. It is also the deepest.']],
+    [/ (when|what year) (did|was|is) .*nigeria.* (independence|independent) | nigerian? independence (day|year|date) /, () => ['Nigeria became independent on 1 October 1960.', ['It became a republic on 1 October 1963.']]],
+    [/ (who) (wrote|composed) .*(things fall apart) /, () => ['Chinua Achebe wrote Things Fall Apart, published in 1958.']],
+    [/ how (much|many) (water|glasses of water|cups of water) .*(drink|day) /, () => ['About 6 to 8 glasses a day is a good guide for most adults.', ['Drink more when it is hot. If a doctor has given you a limit, follow that.']]],
+    [/ how (many|much) (hours|sleep) .*(sleep|need|night) /, () => ['Most adults need 7 to 9 hours of sleep a night.']],
+    // ---- phone and data ----
+    [/ (phone|battery) .*(drain|drains|draining|die|dies|dying|last|run down|finish) | save (my )?battery /, () => ['Make the battery last:', ['Lower the screen brightness, and turn off Bluetooth and location when you are not using them.', 'Close apps you have finished with, and use battery saver.', 'Keep it out of the sun, and use a good charger.', 'If it dies quickly even so, the battery may be old.']]],
+    [/ (phone|ledger|app|it) .*(slow|hanging|freezing|hangs|freezes) /, () => ['Try these, one at a time:', ['Close the other apps, then restart the phone.', 'Check that the phone has free space.', 'Move to where the network is better.', 'Nothing logged in Ledger is lost when you close it. It is kept and sent when there is internet.']]],
+    [/ (save|reduce|manage) .*(data|mb) | data .*(finish|finishes|finishing|drains) /, () => ['Make your data last:', ['Turn off automatic updates and videos that play by themselves.', 'Turn on data saver.', 'Check which app uses the most, in your phone settings.', 'Ledger itself uses very little.']]]
+  ];
+  function askKnow(words){
+    const s = ' ' + words.join(' ') + ' ';
+    for(const k of KNOW) if(k[0].test(s)){ const a = k[1](s); if(a) return { text: a[0], lines: a[1] || [], next: a[2] || ['Tell me a fun fact', 'Give me a riddle'] }; }
+    return null;
+  }
+  // ---------- What the owner taught it ----------
+  const TEACH_SKIP = ' a an the is are was were be do does did to of in on at for and or my our your his her their i we you me us it this that please what how when where who which can should will pls find get see tell there abeg ledger ';
+  const teachKey = q => askWords(q).join(' ');
+  // A question asked in nearly the same words as one the owner answered. exact: the very same words.
+  function askTaught(words, exact){
+    const l = settings.taught || [], s = words.join(' '), same = l.find(t => teachKey(t.q) === s);
+    if(same || exact) return same || null;
+    const real = w => w.filter(x => !TEACH_SKIP.includes(` ${x} `)).map(x => x.length > 3 ? x.replace(/s$/, '') : x), mine = real(words);
+    if(!mine.length) return null;
+    const near = l.map(t =>{ const k = real(askWords(t.q)), hit = k.filter(x => mine.some(w => askNear(w, x) || askNear(x, w))).length; return { t, score: k.length ? hit / Math.max(k.length, mine.length) : 0, hit }; }).sort((a, b)=> b.score - a.score)[0];
+    return near && near.score >= .75 && (near.hit > 1 || mine.length === 1) ? near.t : null;
+  }
+  // ---------- Looking things up ----------
+  // Only a general question is looked up, and never one that names anybody or anything of the shop's.
+  const SHOP_WORDS = ' i me my mine we us our ours he she him her they them profit staff staffs customer customers owner boss oga madam manager short shortage report reports pending terminal terminals moniepoint opay palmpay transaction transactions transfer withdrawal withdraw charge charges fee fees online offline today yesterday tonight logged log logging owe owes owing shop shops ledger capital balance balanced cash money account password pin paid pay working work deducted deduction salary morning afternoon evening night week month overdue late doing lazy hardworking lying stealing you your yours ';
+  const LOOK_ASK = /^ (?:(?:please|pls|ok|okay|so|hey|ledger|abeg|can you|could you|do you know|i want to know|tell me|look up|search|search for|google|find out) )*(who|what|whats|where|wheres|when|which|why|how|define|definition of|meaning of|full meaning of|explain|about|tell me about|describe|history of|is|are|does|do|did|was|were|can) (?=\S)/;
+  function askLookFor(q, words, strict){
+    const s = ' ' + words.join(' ') + ' ', names = [...Object.keys(teamNames).map(u => teamNames[u]), ...allPending(true).map(p => p.name), ...shopList().map(x => x.name || '')].flatMap(n => askWords(n)).filter(w => w.length > 2 && !ASK_TITLES.includes(w));
+    const asked = s.replace(/^ (?:(?:please|pls|can you|could you|do you know|i want to know|tell me|ledger|abeg) )+/, ' ').trim().split(' ');
+    if(words.length < (strict && / who (is|was|are|were) | what does /.test(s) ? 4 : 2) || asked.some(w => SHOP_WORDS.includes(` ${w} `) || names.includes(w) || /^\d{5,}$/.test(w)) || /[₦@]/.test(q)) return null;
+    const forced = / (look up|search|search for|google) /.test(s), m = s.match(LOOK_ASK);
+    if(!m && !forced) return null;
+    if(strict && !forced && !/^ (?:(?:please|pls|do you know|tell me|can you tell me) )*(who (is|was|are|were|invented|discovered|founded|wrote|won|created|built|made|painted|sang|sings|owns) |when (did|was|is|were) |where (is|was|are|were) |what is the (capital|population|meaning|currency|language|history) |(?:please )?(?:can you )?tell me about (?!fake|scam|fraud|pos |bvn|safety|alert|it |that |this )|(define|definition of|meaning of|what is the meaning of) |what does \S+ mean )/.test(s)) return null;
+    const word = (s.match(/ (?:define|definition of|meaning of(?: the word)?) (?:the word )?([a-z]+) $/) || s.match(/ what (?:does|do) (?:the word )?([a-z]+) mean $/) || [])[1];
+    const topic = s.replace(LOOK_ASK, ' ').replace(/ (look up|search for|search|google|please|pls|now|currently|the meaning of|meaning of) /g, ' ').replace(/^ (is|was|are|were|does|do|did|about|mean) /, ' ').replace(/^ (a|an|the) /, ' ').trim();
+    return topic.length > 1 ? { topic, word, who: / who /.test(s), ask: m ? m[1] : 'what' } : null;
+  }
+  const LOOK_FAIL = "I couldn't find a good answer to that one, so I won't guess.";
+  async function askLook(look){
+    const get = async url =>{ const stop = new AbortController(), t = setTimeout(()=> stop.abort(), 9000); try{ const x = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); if(!x.ok) throw new Error('not loaded'); return await x.json(); } finally{ clearTimeout(t); } };
+    const next = ['Tell me a fun fact', 'Give me a riddle'], sentences = t => (t.replace(/\s*\([^()]*\)/g, '').replace(/\s+/g, ' ').match(/.+?(?:[a-z0-9)"”%]{2}[.!?](?= [A-Z"“]|$)|$)/g) || []).map(x => x.trim()).filter(x => x.length > 15);
+    if(!reachable()) return { text: "I need internet to look that up. Ask me again when you're online.", lines: [], next };
+    try{
+      if(look.word){
+        const d = await get(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(look.word)}`).catch(()=> null), l = ((d && d.en) || []).flatMap(p => p.definitions.map(x => [p.partOfSpeech, new DOMParser().parseFromString(x.definition, 'text/html').body.textContent.replace(/\s+/g, ' ').trim()])).filter(x => x[1] && x[1].length < 260 && !/^\((obsolete|archaic|slang)/i.test(x[1])).slice(0, 3);
+        if(l.length) return { text: `${look.word[0].toUpperCase() + look.word.slice(1)}:`, lines: l.map(([p, t]) => `${p}. ${t}`), say: 'From Wiktionary.', next };
+      }
+      // The page with that very name first; then a search.
+      const wiki = more => get(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&${more}&prop=extracts%7Cpageprops&ppprop=disambiguation&exintro=1&explaintext=1`).then(d => Object.values((d.query || {}).pages || {}).filter(p => p.extract && !(p.pageprops && 'disambiguation' in p.pageprops)).sort((a, b)=> (a.index || 0) - (b.index || 0)));
+      const keys = askWords(look.topic).filter(w => !TEACH_SKIP.includes(` ${w} `)), alike = (w, k) => askNear(w, k) || askNear(k, w) || (w.length > 4 && k.length > 4 && w.slice(0, 5) === k.slice(0, 5)), has = (words, k) => words.some(w => alike(w, k));
+      if(!keys.length) return { text: LOOK_FAIL, lines: [], next, unknown: true };
+      let pages = keys.length < 4 ? await wiki(`redirects=1&titles=${encodeURIComponent(look.topic[0].toUpperCase() + look.topic.slice(1))}`) : [];
+      const named = pages.length > 0;
+      if(!named){
+        const made = /\bis (?:a|an|the) [^.]{0,60}\b(film|album|song|novel|television|single|episode|band|video game|book|play|series|drama|musical)\b/i;
+        pages = (await wiki(`generator=search&gsrlimit=5&exlimit=5&gsrsearch=${encodeURIComponent(look.topic)}`)).map(p =>{ const t = askWords(p.title).filter(w => !TEACH_SKIP.includes(` ${w} `)), body = askWords(p.extract), hit = t.filter(w => keys.some(k => alike(w, k))).length; return { p, fit: t.length ? hit / t.length : 0, all: keys.filter(k => has(t, k) || has(body, k)).length / keys.length }; })
+          .filter(x => x.fit >= .6 && x.all >= .6 && (/ (film|movie|album|song|novel|book|series|band) /.test(` ${look.topic} `) || !made.test(x.p.extract.slice(0, 260)))).sort((a, b)=> b.all + b.fit - a.all - a.fit).map(x => x.p);
+      }
+      if(!pages.length) return { text: LOOK_FAIL, lines: [], next, unknown: true };
+      // The sentence that answers best: with most of the question's words in it, and a name or a year where one is wanted.
+      const best = pages[0], l = sentences(best.extract), title = askWords(best.title), rest = keys.filter(k => !has(title, k));
+      const office = /^(list of )?(president|vice president|governor|king|queen|pope|prime minister|chief justice|speaker|minister|senate president|secretary|emir|oba)/i.test(best.title), now = look.who && office && pages.map(p => sentences(p.extract).find(x => /\b(incumbent|current)\b/i.test(x) && /[A-Z][a-z]+ [A-Z]/.test(x.slice(4)))).find(Boolean);
+      const WON = /\b(champions|won (?:the|their|its) (?:\w+ ){0,2}(?:title|tournament|championship|world cup|election)|defeat(?:ed|ing)|beating)\b/i;
+      const score = x => rest.filter(k => k === 'won' ? WON.test(x) : has(askWords(x), k)).length * 2 + (look.ask === 'when' && /\b[12]\d{3}\b/.test(x) ? 1 : 0) + (look.who && /[a-z,] [A-Z][a-z]+ [A-Z]/.test(x) ? .5 : 0), top = l.slice().sort((a, b)=> score(b) - score(a))[0];
+      const first = now || (rest.length || look.ask === 'when' ? top : l[0]);
+      if(!first || (rest.length && !now && score(first) < 2) || (look.ask === 'when' && !/\b[12]\d{3}\b/.test(first)) || (look.who && office && !now)) return { text: LOOK_FAIL, lines: [], next, unknown: true };
+      return { text: first, lines: l.filter(x => x !== first && x.length < 320).slice(0, 2), say: `From Wikipedia, "${best.title}". It can be out of date.`, next };
+    }catch(e){ return { text: "I couldn't look that up just now. Check your internet connection and ask again.", lines: [], next }; }
+  }
+  // ---------- The desk: sums kept, and a report worked out before it is saved ----------
+  // Each person's own, on this phone: nobody else sees it, the owner included, and nothing here is a record of the
+  // shop. A draft only fills in the Daily Reports form. Saving it is still done there, by the person who counted.
+  const PAD_SUMS = 60, PAD_DAYS = 30;
+  let padCopy = null, padFor = '';
+  const padKey = () => `ledger_pad_${bizId}_${currentUser.uid}`;
+  function pad(){
+    if(padFor !== padKey()){
+      padFor = padKey(); padCopy = null; mathLast = null;
+      try{ padCopy = JSON.parse(localStorage.getItem(padFor)); }catch(e){}
+      padCopy = Object.assign({ sums: [], names: {}, figures: [], draft: null, on: 0 }, padCopy);
+      padCopy.sums = padCopy.sums.filter(x => x.atMs > Date.now() - PAD_DAYS * 86400e3);
+      const l = padCopy.sums[padCopy.sums.length - 1]; if(l && l.v !== undefined) mathLast = { v: l.v, money: l.money };
+    }
+    return padCopy;
+  }
+  function padSave(){ try{ localStorage.setItem(padFor, JSON.stringify(padCopy)); }catch(e){} }
+  // Every sum answered is kept, with when it was done.
+  function padKeep(sum){
+    const p = pad(); if(sum.last) mathLast = sum.last;
+    if(p.on) p.on = Date.now();
+    p.sums.push({ q: sum.q, text: sum.text, how: sum.lines.find(l => / = /.test(l)) || sum.lines[0] || '', atMs: Date.now(), ...(sum.last || {}) });
+    p.sums = p.sums.slice(-PAD_SUMS); padSave();
+  }
+  const padMoney = (v, money) => money ? (v < 0 ? '−' : '') + fmt(Math.abs(v)) : mathShow(v);
+  const padRow = x => [x.how && x.how.length < 60 ? x.how.replace(/ = .*$/, '') : x.q, x.text.length < 40 ? x.text : padMoney(x.v, x.money)];
+  const PAD_NEXT = ['Show my calculations', 'Work out my report'];
+  // ---- the report draft ----
+  const draftName = d => PART_NAMES[d.part];
+  // Gone once that report is saved, or its day has passed.
+  function padDraft(){
+    const p = pad(), d = p.draft; if(!d) return null;
+    if((counts[d.day] || {})[d.part] || (d.day !== dayKey(new Date()) && d.part !== 'closing')){ p.draft = null; padSave(); return null; }
+    return d;
+  }
+  const draftItems = d => countTerminals().map(t => ({ id: 't:' + (t.id || t.name), name: t.name })).concat({ id: 'cash', name: 'Cash at hand' }).map(x => ({ ...x, v: d.got[x.id] }));
+  const draftSum = v => money2([].concat(v).reduce((a, n)=> a + n, 0));
+  function draftCheck(d){
+    const terminals = countTerminals().map(t => ({ id: t.id || t.name, name: t.name, amount: d.got['t:' + (t.id || t.name)] })), c = counts[d.day], data = { cash: draftSum(d.got.cash), cashParts: [].concat(d.got.cash), terminals, by: currentUser.uid, atMs: Date.now() };
+    fillReport(data, d.day, d.part, c || {}, partBefore(c || {}, d.part));
+    const doubt = countDoubts(d.day, d.part, data), out = { doubt, pending: data.pending || 0 };
+    counts[d.day] = Object.assign({}, c, { [d.part]: data });
+    try{ const x = countCompare(d.day, d.part); Object.assign(out, { total: x.total, base: x.base, before: x.base ? balances(c[x.base]) + (savedPending(c[x.base]) || 0) : null, profit: x.profit, corrected: x.corrected, putIn: x.putIn || 0, took: x.took || 0, loan: x.loan, expected: x.expected, v: verdictOf(d.day, d.part), why: whyOff(d.day, d.part) }); }
+    finally{ if(c) counts[d.day] = c; else delete counts[d.day]; }
+    return out;
+  }
+  function draftSay(d, first){
+    const items = draftItems(d), left = items.filter(x => x.v === undefined), have = items.filter(x => x.v !== undefined), rows = have.map(x => [x.name, fmt(draftSum(x.v))]), name = draftName(d), day = d.day === dayKey(new Date()) ? '' : ` for ${dayText(d.day)}`;
+    d.ask = left.length ? left[0].id : null; padSave();
+    if(left.length){
+      if(have.length) rows.push(['So far', fmt(money2(have.reduce((a, x)=> a + draftSum(x.v), 0))), 1]);
+      return { text: `${first || ''}${left[0].id === 'cash' ? 'How much cash is at hand?' : `How much is in ${left[0].name}?`}`, draft: `${name} report${day}`, rows, lines: [left[0].id === 'cash' ? 'If it is in several places, send each one: 50,000 + 20,000 + 4,500.' : have.length ? '' : 'You can type a sum, or several at once, such as: OPay 90,000, cash 45,000.', left.length > 1 && have.length ? `Still needed: ${left.map(x => x.name).join(', ')}.` : ''].filter(Boolean), next: have.length ? ['Leave it for later'] : [] };
+    }
+    const x = draftCheck(d), own = role === 'owner', lines = [];
+    if(d.got.cash.length > 1) lines.push(`Cash: ${d.got.cash.map(fmt).join(' + ')}.`);
+    rows.push(['Pending', fmt(x.pending)], ['Total', fmt(x.total), 1]);
+    // Staff aren't shown what it is measured against until it's saved, here as on the form: the count must be what was really there.
+    if(x.base && own){
+      rows.push([`${PART_NAMES[x.base]} total`, fmt(money2(x.before))], ['Profit logged since', signedFmt(x.profit)], ...[['Pending corrected', x.corrected], ['Added by the owner', x.putIn], ['Taken out by the owner', -x.took], [(x.loan || {}).name || 'Deducted', -((x.loan || {}).amount || 0)]].filter(k => k[1]).map(([k, n]) => [k, signedFmt(n)]));
+      rows.push(['Should have', fmt(x.expected), 1]);
+    }
+    if(own && x.v && x.v.cls !== 'ok') (x.why || []).slice(0, 2).forEach(w => lines.push(w.text));
+    if(x.doubt && !lines.includes(x.doubt)) lines.push(x.doubt + ' Check it before you save.');
+    if(!own && !x.doubt) lines.push('Nothing looks wrong with the figures. Ledger will tell you if it balances once it is saved.');
+    return { text: own && x.v ? `${first || ''}${name}: ${x.v.text.replace(' ✓', '')}.` : `${first || ''}Your ${name} report comes to ${fmt(x.total)}.`, draft: `${name} report${day}`, rows, lines, say: `This is a draft. It is not in Daily Reports yet.`, next: ['Put it in Daily Reports', 'What should I check?', 'Change cash at hand', 'Start the report again'] };
+  }
+  // Wanting to work out a report, however it's said: "calculate the morning acc before I open", "let me see what I have
+  // before we start", "we are about to close". Asking about a saved one ("check the morning report") is not that.
+  function draftWanted(said){
+    const any = re => re.test(said);
+    if(any(/ (who|when|why|did|didnt|not|was|were|download|pdf|send|password|email|yesterday|last (week|month)) | (customers?|bank|his|her|their|new|an?|staff) (bank )?(account|acc) | (account|acc) (number|name|details?|statement|officer|balance of) | (close|open) (the |this |my )?(calculator|settings|app|ledger|chat|account with) /)) return false;
+    const acc = any(/ (reports?|accounts?|accs?|accts?|accounting|books|shift|figures?|balancing) /), part = any(/ (morning|afternoon|evening|night|opening|closing) /), doing = any(/ (calculat\w*|calc|work(ing)? ?out|prepar\w*|creat\w*|make|mak|do|doing|start\w*|draft|build|balance|balancing|begin|count\w*|enter\w*|write|writing|fill|sum|add|tally|settle|reconcile|arrange|carry( it)? out|run|finish|rush) /);
+    const have = any(/ (what|how much|everything|all|the money|the cash|money|cash|balances?|terminals?) (all )?(is |that |it |are )?(i|we|the shop|dey|with me|at hand|on ground|in the shop)( now)?( get| have| has| dey| hold)? /) || any(/ (my|our|the) (balances?|money|cash|terminals?) /), before = any(/ (before|b4|then|until) .*(open\w*|clos\w*|start\w*|resum\w*|save|submit|enter|customers?|leave|go home|hand over|work) /);
+    if(any(/ rough /) && (acc || part)) return true;
+    if(acc && doing && (part || before || any(/ (here|first|inside|with you|in this chat|on this chat|in here|in there) /) || any(/ (my|our|the|today|todays) (daily |own )?(reports?|accounts?|accs?|accts?|books|shift) /))) return true;
+    if(doing && part && any(/ (first|before|now|here|own) /) && said.trim().split(' ').length < 12 && !any(/ (profit|sales|charges?|transactions?|story|prayer|good) /)) return true;
+    if((have || acc) && (before || any(/ (on ground|at hand) (now|first|today) /)) && !any(/ (profit|sales|owes?|owing|pay|salary|charge) /)) return true;
+    if(doing && any(/ (everything|all) (that )?(i|we) (have|get)( now| here| at hand)* $/)) return true;
+    // "Morning acc", "opening account": on its own, when it isn't in yet.
+    if(/^ (the |todays |my )?(morning|afternoon|evening|night|opening|closing) (acc|acct|account|accounts|accounting|balancing)( first| now| please| here)? $/.test(said)){ const p = draftPart(said), c = counts[dayKey(new Date())] || {}; return !!p && !c[p]; }
+    return any(/ (about to|ready to|want to|wan|wanna|going to|time to|lets|let us|its time to|preparing to) (open|close|resume|start work|hand over)( up)?( the| my| our)?( shop| store| kiosk| work)?( now| today| for the day| for today| up)* $/);
+  }
+  const draftPart = said => askPart(said.trim().split(' ')) || (/ opening | (before|to|lets|let us) (i |we |you )?(open|resume|start work) | b4 (i |we )?open | wan open /.test(said) ? 'opening' : / closing | (close|closing) (the shop |shop |up )?for (the day|today) /.test(said) ? 'closing' : null);
+  // Which report comes next: the first one not saved after the latest, near this time of day.
+  function draftStart(words, said, q){
+    const p = pad(), today = dayKey(new Date()), yes = words.includes('yesterday') || words.includes('yesterdays'), day = yes ? askWhen(['yesterday']).day : today, c = counts[day] || {}, main = PARTS.filter(x => !isHandover(x)), h = new Date().getHours(), last = main.filter(x => c[x]).pop(), open = main.filter(x => !c[x] && (!last || main.indexOf(x) > main.indexOf(last)));
+    const asked = draftPart(said), part = yes ? (open.includes('closing') ? 'closing' : null) : asked ? (open.includes(asked) ? asked : null) : open.find(x => ({ opening: 10, afternoon: 15, evening: 20, closing: 24 })[x] > h) || open[open.length - 1];
+    if(!part) return { text: yes ? "Yesterday's Night report is already saved." : asked ? `The ${PART_NAMES[asked]} report ${c[asked] ? 'is already saved' : "can't be added now, because a later one is saved"}.` : "Today's reports are all saved.", lines: ['A saved report can only be corrected in Daily Reports, while it is still open to edit.'], next: [...(!yes && open.length ? [`Work out the ${PART_NAMES[open[0]]} report`] : []), 'Tell me about the ' + PART_NAMES[(asked && c[asked] ? asked : last) || 'closing'].toLowerCase() + ' report', 'Let me calculate here first'] };
+    const was = padDraft();
+    if(was && was.part === part && was.day === day && Object.keys(was.got).length && !/ (again|new|afresh|over) /.test(said)) return draftSay(was, "Let's go on from where you stopped. ");
+    p.draft = { day, part, got: {}, ask: null, atMs: Date.now() }; p.on = 0; padSave();
+    // Figures sent along with it: "calculate morning acc, Moniepoint 250,000, cash 40,000".
+    const along = /\d{3}/.test(q || '') && padNamed(q.split(/,(?!\d{3})|[;\n]|\.\s|:\s/).filter(x => /\d/.test(x)).join(', '), p.draft);
+    if(along && along.got) Object.assign(p.draft.got, along.got);
+    return draftSay(p.draft, `Let's work out the ${PART_NAMES[part]} report. `);
+  }
+  // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
+  function draftFix(d){
+    const items = draftItems(d), left = items.filter(x => x.v === undefined), own = role === 'owner', lines = [], c = counts[d.day] || {};
+    if(!items.some(x => x.v !== undefined)) return draftSay(d, 'Nothing is entered yet. ');
+    if(left.length) lines.push(`Still needed: ${left.map(x => x.name).join(', ')}.`);
+    const x = left.length ? null : draftCheck(d);
+    if(x && x.doubt) lines.push(x.doubt);
+    if(x && own) (x.why || []).slice(0, 3).forEach(w =>{ if(!lines.includes(w.text)) lines.push(w.text); });
+    items.filter(i => i.id !== 'cash' && i.v === 0).forEach(i => lines.push(`${i.name} is ₦0. If there is money in it, enter its balance.`));
+    const was = x && x.base && c[x.base], n = was ? (was.cashParts || []).filter(Boolean).length : 0, mine = d.got.cash ? [].concat(d.got.cash).filter(Boolean).length : 0;
+    if(d.got.cash && n > mine) lines.push(`Last time cash was counted in ${n} places. You entered ${mine}.`);
+    items.forEach((a, i) => items.slice(i + 1).forEach(b =>{ if(a.id !== 'cash' && b.id !== 'cash' && a.v && a.v === b.v) lines.push(`${a.name} and ${b.name} have the same amount. Check that one was not entered twice.`); }));
+    if(x && x.pending) lines.push(`Pending is ${fmt(x.pending)}. If a customer has paid, record it in Pending first.`);
+    const end = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === dayKey(new Date())).reduce((a, t)=> Math.max(a, +new Date(t.date)), 0);
+    lines.push(end ? `The last transaction logged was at ${logTimeFormat.format(new Date(end))}. Log any done after it.` : 'No transaction is logged today. Log any that was done.');
+    return { text: x && own && x.v ? `${draftName(d)}: ${x.v.text.replace(' ✓', '')}. Here is what to check:` : 'Check these before you save:', draft: `${draftName(d)} report`, lines, say: 'To correct one, type it: cash 45,000, or add 5,000 to cash.' + (own ? '' : ' Enter only what is really there. I can tell you if it balances once it is saved.'), next: left.length ? ['Continue my report'] : ['Put it in Daily Reports', 'Change cash at hand', 'Start the report again'] };
+  }
+  // An amount: "45,000", "none", "200,000 + 35,500", or several, for cash kept in several places.
+  function padAmount(q, many){
+    let s = mathPlain(q).trim().replace(/^(?:(?:it|its|is|i|we|have|has|about|there|are|to|=|:|now|got|just|only|the|total|and|with|in|at|hand|balance|amount|of|be|should|was) )+/, '').replace(/[.\s]+$/, '').trim();
+    if(/^(0|none|nothing|no|nil|zero|empty|no money|no cash)$/.test(s)) return [0];
+    if(/^\d+(\.\d+)?(\s*(,|\+|&|and|\n|\s)\s*\d+(\.\d+)?)*$/.test(s)){ const l = s.match(/\d+(\.\d+)?/g).map(Number); return many || l.length === 1 ? l : /[+&]|and/.test(s) ? [draftSum(l)] : null; }
+    const m = askMath(q, askKnown()); return m && m.last && isFinite(m.last.v) ? [money2(m.last.v)] : null;
+  }
+  const PAD_FILL = / (is|has|have|had|and|in|to|change|the|make|set|it|with|now|balance|at|hand|correct|total|was|i|we|got|for|put|add|my|our|a|should|be|not|of|money|then|also|so|ok|okay|please|on|there|report|update) /g;
+  // "Moniepoint 1 250,000, OPay 90,000 and cash 45,000": each amount with the name before it.
+  function padNamed(q, d){
+    const plain = mathPlain(q).replace(/\s+/g, ' ').trim(), items = draftItems(d), keys = [];
+    items.forEach(x =>{ const n = x.name.toLowerCase(), stem = n.replace(/ \d+$/, ''); keys.push([n, x.id]); if(x.id === 'cash') keys.push(['cash', 'cash']); else if(items.filter(y => y.name.toLowerCase().replace(/ \d+$/, '') === stem).length === 1) keys.push([stem, x.id]); else keys.push([stem, null, stem]); });
+    const at = []; keys.sort((a, b)=> b[0].length - a[0].length).forEach(([k, id, stem]) =>{ const re = new RegExp(`(?<![a-z])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'g'); let m; while((m = re.exec(plain))) if(!at.some(a => m.index < a.to && m.index + k.length > a.from)) at.push({ from: m.index, to: m.index + k.length, id, stem }); });
+    if(!at.length) return null;
+    if(at.length === 1 && at[0].id && at[0].from === 0 && at[0].to >= plain.trim().length) return { ask: at[0].id };
+    at.sort((a, b)=> a.from - b.from);
+    const got = {}; let rest = plain.slice(0, at[0].from);
+    for(let i = 0; i < at.length; i++){
+      const seg = plain.slice(at[i].to, at[i + 1] ? at[i + 1].from : undefined).replace(/^\s*(at hand|balance)/, '').replace(/[,;&\s]*(and)?[,;&\s]*$/, '').replace(/^[\s:=,-]+/, ''), words = seg.replace(/[\d.,+*/()&=:%-]/g, ' ').split(' ').filter(Boolean);
+      if(words.some(w => !PAD_FILL.source.includes(w) || w.length < 2 && !['i', 'a'].includes(w))) return null;
+      const v = seg ? padAmount(seg.replace(new RegExp(PAD_FILL.source.trim().replace(/^ | $/g, ''), 'g'), m => ['and'].includes(m) ? m : ''), at[i].id === 'cash') : undefined;
+      if(at[i].id === null && v) return { which: at[i].stem };
+      if(v && v.every(n => n >= 0)) got[at[i].id] = at[i].id === 'cash' ? v : v[0]; else if(v) return { minus: true }; else if(at.length === 1) return /\b(change|edit|correct|fix|redo|update)\b/.test(plain) ? { ask: at[i].id } : null;
+    }
+    if((' ' + rest.replace(/[^a-z]+/g, '  ') + ' ').replace(PAD_FILL, ' ').replace(PAD_FILL, ' ').trim()) return null;
+    return Object.keys(got).length ? { got } : null;
+  }
+  // ---- figures with names: "Cash sales 120,000, transfers 250,000, expenses 25,000" ----
+  const PAD_OUT = /\b(expens\w*|spent|spend|fuel|diesel|petrol|rent|salar\w*|wages?|charges?|costs?|bought|transport|repairs?|light|nepa|data|airtime bought|food|lost|loss|refunds?|loans?|deduct\w*|minus|less|tax|paid out|money out)\b/;
+  const PAD_LABEL = /\b(sales?|transfers?|withdrawals?|bills?|pos|cash|card|income|revenue|deposits?|commission|profit|expens\w*|fuel|diesel|rent|salar\w*|charges?|transport|airtime|data|repairs?|transactions?|spent|loans?|refunds?|electricity|betting)\b/;
+  function padFigures(q, words){
+    const p = pad(), plain = mathPlain(q).replace(/\s+/g, ' ').trim().replace(/^(?:(?:my|our|the|today|todays|we|i|have|had|add|also|and|so|then|ok|okay|please|include|here are|figures?|are|is) )+/, ''), l = [], re = /([a-z][a-z /]{1,34}?)\s*(?:is|are|was|were|of|=|:|-|to)?\s*(\d+(?:\.\d+)?)(?=\s*(?:,|;|and\b|\n|\.|$|[a-z]))/g; let m, used = 0;
+    if(/[*/^%?]|\b(how|what|who|why|when|which|if)\b/.test(plain.replace(/ \/ /g, ' '))) return null;
+    while((m = re.exec(plain))){ const label = m[1].replace(/^(?:(?:and|the|my|our|we|i|change|make|set|add|total|a|also|for|had|have|got) )+/, '').trim(); if(!label || !PAD_LABEL.test(label) || label.split(' ').length > 4) return null; l.push({ label: label.replace(/\bpos\b/, 'POS').replace(/^./, c => c.toUpperCase()), v: +m[2], out: PAD_OUT.test(label) }); used += m[0].length; }
+    if(!l.length || used < plain.replace(/\b(and|naira)\b|[,.;]/g, '').trim().length * .75 || (l.length < 2 && !p.figures.length)) return null;
+    // One amount on its own only changes a figure already here, or adds one when told to.
+    if(l.length < 2 && !p.figures.some(f => f.label.toLowerCase() === l[0].label.toLowerCase()) && !/^ ?(add|also|and|include|plus|expens|spent)/.test(words.join(' '))) return null;
+    if(p.figuresDay !== dayKey(new Date())) p.figures = [];
+    p.figuresDay = dayKey(new Date());
+    l.forEach(f =>{ const old = p.figures.find(x => x.label.toLowerCase() === f.label.toLowerCase()); if(old) old.v = f.v; else p.figures.push(f); });
+    p.figures = p.figures.slice(-20); return figuresSay("Here are your figures so far.");
+  }
+  function figuresSay(text){
+    const p = pad(), sum = l => money2(l.reduce((a, f)=> a + f.v, 0)), into = p.figures.filter(f => !f.out), out = p.figures.filter(f => f.out), total = sum(into), net = money2(total - sum(out));
+    const rows = into.map(f => [f.label, fmt(f.v)]).concat(into.length ? [['Total in', fmt(total), 1]] : [], out.map(f => [f.label, '−' + fmt(f.v)]), out.length ? [['Left after expenses', padMoney(net, true), 1]] : []);
+    mathLast = { v: out.length ? net : total, money: true }; padSave();
+    return { text, draft: 'Your figures', rows, lines: ['Add another, or correct one: expenses 30,000.'], say: 'Kept as a draft, from what you typed. Daily Reports needs what is in each terminal and the cash counted.', next: ['Work out my report', 'Clear my figures'] };
+  }
+  // ---- what was worked out before ----
+  function padRecall(words, said){
+    const p = pad(), when = askWhen(words), one = / (last|previous|earlier|before) (calculation|sum|total|answer|one|figure) | (was|is) (the|my) (total|answer|figure|sum|result) | (total|answer|figure|sum) (that )?(i|we) (calculated|got|had|did) /.test(said) && !/ (calculations|sums|all) /.test(said);
+    const l = p.sums.filter(x => !when || !when.day || (x.atMs >= +when.from && x.atMs < +when.to)), at = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? `at ${logTimeFormat.format(new Date(ms))}` : `on ${stampText(ms)}`;
+    if(!l.length) return { text: when && when.day && p.sums.length ? `You calculated nothing ${when.label}.` : "You haven't calculated anything here yet.", lines: ['Type a sum and I will keep it.'], next: ['Let me calculate here first'] };
+    if(one){ const x = l[l.length - 1]; if(x.v !== undefined) mathLast = { v: x.v, money: x.money }; return { text: `You got ${x.text.replace(/\.$/, '')} ${at(x.atMs)}.`, lines: [x.how || x.q], next: ['Show my calculations'] }; }
+    const show = l.slice(-12);
+    return { text: `${l.length === 1 ? 'Your calculation' : `Your ${l.length > 12 ? 'last 12' : l.length} calculations`}${when && when.day ? ' ' + when.label : ''}:`, tag: 'Calculations', rows: show.map(padRow), lines: [`The first here was done ${at(show[0].atMs)}, the last ${at(show[show.length - 1].atMs)}.`, ...Object.keys(p.names).slice(-6).map(k => `${k[0].toUpperCase() + k.slice(1)}: ${padMoney(p.names[k].v, p.names[k].money)}`)], say: 'Only you can see these. They are your own sums, not records of the shop.', next: [...(padDraft() ? ['Continue my report'] : ['Work out my report']), 'Clear my calculations'] };
+  }
+  // Figures a sum may use by name: the shop's, and the ones this person named.
+  const askKnown = () => Object.assign({}, askSums, Object.fromEntries(Object.entries(pad().names).map(([k, x]) => [k, () => x])));
+  // Whether a message is for the desk, and the answer. null: it's for the rest of the mind.
+  function padAsk(q){
+    const words = askWords(q), said = ' ' + words.join(' ') + ' ', p = pad(), d = padDraft(), any = re => re.test(said), how = any(/ (how (do|can|to|should|would)|what (do|should)) /);
+    if(!words.length && !/\d/.test(q)) return null;
+    const plain = mathPlain(q).trim();
+    if(/^(put it in|open|send it to|submit (it|this)?( to| in)?|fill in|put this in|take me to|save it (in|to))( the| my)? daily reports?$/.test(words.join(' ')) || (d && any(/^ (submit|save|put|send) (it|this|the report|my report)( now| please| in| there)? $/))) return !d ? null : draftItems(d).some(x => x.v === undefined) ? draftSay(d, 'Not yet, something is missing. ') : { text: `I've filled in the ${draftName(d)} report. Check it, then tap Save.`, lines: [], next: [], put: { card: 'count', day: d.day, part: d.part, fill: d.got } };
+    if(any(/^ (leave it|stop|finish later|leave it for later|later|pause)( for later| for now| now)? $/) && d && d.ask){ d.ask = null; padSave(); return { text: `Kept. Say "continue my report" when you are ready.`, lines: [], next: ['Continue my report'] }; }
+    if(any(/ (clear|delete|wipe|remove|forget|erase) (all )?(my |the |these |all )*(calculations?|sums?|workings?|maths?) /)){ p.sums = []; p.names = {}; mathLast = null; padSave(); return { text: 'Your calculations are cleared.', lines: ['Nothing in the shop\'s records was touched.'], next: PAD_NEXT.slice(1) }; }
+    if(any(/ (clear|delete|wipe|remove|forget) (all )?(my |the |these )*figures /)){ p.figures = []; padSave(); return { text: 'Your figures are cleared.', lines: [], next: PAD_NEXT }; }
+    if(!how && any(/ (show|see|list|check|open|what are|whats|remember|recall|bring back) (me )?(all )?(my |the |our |of )*(previous |last |old |earlier )*(calculations?|sums|workings?|maths|calculation history) | what (did|have|had) (i|we) (just )?(calculate|calculated|add|added|work out|worked out) | (total|answer|figure|sum|amount|result) (that )?(i|we) (just |last )?(calculated|got|worked out|had) | (last|previous) (calculation|sum|answer) | remember (what|the|my) .*calculat| (i|we) calculated (earlier|before|yesterday|today|last) |^ my calculations? $/) && !any(/ (add|remove|minus|subtract|divide|times|plus) .*\d/)) return padRecall(words, said);
+    if(any(/ (where (did )?(we|i) stop(ped)?|where (we|i) (left off|stopped)|continue (my|the|with|from|where)|lets (continue|finish)|finish (my|the|yesterdays|todays) report|go on with (my|the) report|resume|(show|see) (me )?(my |the )?(report )?draft|use the figures i) /) && !how){
+      if(any(/ yesterdays? /) && any(/ report /)) return draftStart(words, said);
+      if(d) return draftSay(d, Object.keys(d.got).length ? "Let's go on from where you stopped. " : '');
+      if(p.figures.length) return figuresSay('Here is where you stopped.');
+      if(any(/ report /)) return draftStart(words, said);
+      return p.sums.length ? padRecall(words, said) : { text: 'There is nothing unfinished here.', lines: [], next: ['Let me calculate here first', 'Work out my report'] };
+    }
+    const rough = any(/ rough (sheet|work|paper|book|note|page)s? /), wants = !how && draftWanted(said);
+    if(rough && !wants) return { text: `Yes${chatName()}. Use me as your rough sheet.`, lines: ['Work out a report before you enter it, or just do a sum.', 'Nothing here goes into the shop\'s records until you put it in Daily Reports and tap Save.'], next: ['Work out my report', 'Let me calculate here first', 'Show my calculations'] };
+    if(wants) return draftStart(words, said, q);
+    if(!how && (any(/ (calculate|work ?out|prepare|create|make|do|start|draft|build|try|balance|begin|count) (my |the |todays |our |a |this |yesterdays |daily |morning |afternoon |evening |night |closing |new )*(report|reports|account|accounts|acc|count|shift|books|transactions)( here| first| now| again| for| with| please| today| before| in| $)/) || any(/ (start the report again|help me balance|report draft|balance (up )?(my|the|todays) ) /) || any(/^ work out my report $/)) && !any(/ (did|who|when|why|was|is|not|didnt|download|pdf|how much|how many|total) /)) return draftStart(words, said, q);
+    if(!how && any(/ (calculate|calculations?|calculator|do (some |a )?(maths?|sums?)|add up|work something out) /) && !/\d/.test(q) && !any(/ (total|sales|profit|charges?|fees?|for (a|the) customer|how much|owes?|interest|percentage) /)){ p.on = Date.now(); mathLast = null; padSave(); return { text: `Go ahead${chatName()}. Type it as you would on the calculator.`, lines: ['Send one sum, or go step by step: 250,000 then + 175,000 then − 20,000.', 'I keep every one, so you can ask me for it later.'], say: 'To work out a whole report, tap the button.', next: ['Work out my report', ...(p.sums.length ? ['Show my calculations'] : [])] }; }
+    // ---- the report being worked out ----
+    if(d){
+      if(any(/ (whats|what is|anything|something|is it|suggest|where) .*(wrong|fix|fixes|correct|missing|mistake|error) | what (should|can|do) i (check|fix|correct) | (check|recheck|cross check|look at|fix|correct) (it|this|my (report|figures?|account|acc|work)|the (report|figures?|account))( for me| first| please| again)* $| (does|did|will|is) (it|this|my report|the report) (balanced?|tally|correct|right|okay|ok) | (not|isnt|doesnt|dont) (balance|balancing|tally\w*|correct) |^ suggest( a| some)? fix(es)? $/)) return draftFix(d);
+      // "Add 5,000 to cash", "remove 2,000 from OPay".
+      const move = plain.match(/^(?:please |abeg )?(add|plus|include|put|remove|subtract|take(?: out| away| off)?|minus|deduct|reduce) (\d+(?:\.\d+)?)(?: more| naira| extra)* (?:to|from|in|into|on|inside|with) (?:the |my )?([a-z][a-z0-9 ]*)$/);
+      if(move){
+        const at = padNamed(move[3].replace(/ (at hand|box|terminal|balance|again|too|please)$/, ''), d), up = /^(add|plus|include|put)$/.test(move[1]);
+        if(at && at.ask){
+          const was = d.got[at.ask], sum = was === undefined ? 0 : draftSum(was), to = money2(sum + (up ? 1 : -1) * move[2]);
+          if(to < 0) return { text: `That takes out more than is there. ${draftItems(d).find(x => x.id === at.ask).name} is ${fmt(sum)}.`, lines: [], next: [] };
+          d.got[at.ask] = at.ask === 'cash' ? (up && [].concat(was || []).length < CASH_BOXES_MAX ? [].concat(was || [], +move[2]) : [to]) : to; padSave(); return draftSay(d);
+        }
+      }
+      const named = padNamed(q, d);
+      if(named){
+        if(named.which) return { text: `Which ${named.which}?`, lines: draftItems(d).filter(x => x.name.toLowerCase().startsWith(named.which)).map(x => x.name), next: [] };
+        if(named.minus) return { text: "An amount in a report can't be below zero.", lines: [], next: [] };
+        if(named.ask){ delete d.got[named.ask]; return draftSay(d); }
+        Object.assign(d.got, named.got); padSave(); return draftSay(d);
+      }
+      if(d.ask && !/[a-z]{3}/.test(plain.replace(/\b(none|nothing|nil|zero|empty|and|its|have|has|about|there|naira|sqrt|the|plus|minus|times|cash|money)\b/g, ''))){
+        const v = padAmount(q, d.ask === 'cash');
+        if(v && v.some(n => n < 0)) return { text: "An amount in a report can't be below zero.", lines: [], next: [] };
+        if(v){ d.got[d.ask] = d.ask === 'cash' ? v.slice(0, CASH_BOXES_MAX) : v[0]; padSave(); return draftSay(d); }
+      }
+    }
+    // ---- figures and sums ----
+    let m;
+    if(p.figures.length && p.figuresDay === dayKey(new Date()) && (m = said.match(/^ (?:remove|delete|take out) (?:the )?(.+?) $/))){ const i = p.figures.findIndex(f => f.label.toLowerCase() === m[1]); if(i >= 0){ p.figures.splice(i, 1); return figuresSay('Removed. Here is what is left.'); } }
+    if(!how){ const f = padFigures(q, words); if(f) return f; }
+    if((m = q.toLowerCase().trim().match(/^(?:please )?(?:save|keep|remember|store|name|call) (?:(?:it|that|this|the total|this figure|that figure|the answer|₦?([\d,.]+k?)) )?(?:as )?(?:the |my )?([a-z][a-z ]{1,23})?[.!]?$/)) && (mathLast || m[1]) && !/^(number|sum|staff|customer|figure|this figure|me|it|that|name|owner|my name|to |us|them|you|the|water)/.test(m[2] || 'x')){
+      const v = m[1] ? (askMath('0 + ' + m[1], {}) || { last: null }).last : mathLast; if(!v) return null;
+      const val = { v: v.v, money: m[1] ? v.v >= 100 : mathLast.money };
+      if(m[2]){ p.names[m[2].trim()] = val; padSave(); return { text: `Kept: ${m[2].trim()} is ${padMoney(val.v, val.money)}.`, lines: [`You can use it in a sum: ${m[2].trim()} + 5,000.`], next: ['Show my calculations'] }; }
+    }
+    if((m = said.match(/^ (?:please )?(?:remember|keep|save|note) (?:this |that |the |my )?(?:figure|amount|number|total|it|this|that)?(?: down)? ?(?:\d.*)?$/))){
+      const n = (plain.match(/\d+(\.\d+)?/) || [])[0], v = n ? { v: +n, money: +n >= 100 } : mathLast;
+      if(v){ mathLast = v; p.sums.push({ q: 'A figure to remember', text: padMoney(v.v, v.money), how: 'A figure to remember', atMs: Date.now(), ...v }); padSave(); return { text: `I'll remember ${padMoney(v.v, v.money)}.`, lines: ['Give it a name if you like: call it drawer.'], next: ['Show my calculations'] }; }
+    }
+    if(any(/^ (undo|remove|take off|cancel) (the |my )*(last|that|previous) (amount|one|figure|number|sum|entry)? ?$|^ undo $/) && p.sums.length){
+      const x = p.sums[p.sums.length - 1], t = (x.how || '').replace(/ = .*$/, '').match(/^(.*) [+−×÷] [\d,.]+$/), again = t && askMath(t[1].replace(/−/g, '-'), {}), one = t && !again && askMath('0 + ' + t[1], {});
+      const got = again || one; if(!got || !got.last) return { text: 'There is only one amount in that sum.', lines: [x.how || x.q], next: ['Show my calculations'] };
+      const sum = { q: t[1], text: padMoney(got.last.v, x.money), lines: [`${t[1]} = ${padMoney(got.last.v, x.money)}`], last: { v: got.last.v, money: x.money } }; padKeep(sum); return { text: sum.text, lines: ['The last amount is taken out.', ...sum.lines], next: [] };
+    }
+    if(p.on > Date.now() - 30 * 60000){
+      if(any(/^ (done|finish|finished|thats all|stop|end|close( the)? calculator|thank you|thanks) $/)){ p.on = 0; padSave(); return { text: mathLast ? `Done. You ended on ${padMoney(mathLast.v, mathLast.money)}.` : 'Done.', lines: ['I have kept your calculations.'], next: PAD_NEXT }; }
+      if(mathLast && (any(/^ (total|the total|answer|equals?|whats the total|so) $/) || /^\s*=\s*$/.test(q))) return { text: padMoney(mathLast.v, mathLast.money), lines: [], next: [] };
+      if(any(/^ (clear|c|ac|reset|new|start again|start over|new sum|new calculation) $/)){ mathLast = null; return { text: 'Cleared. Start a new one.', lines: ['The ones before are still kept.'], next: [] }; }
+      // A number alone starts a new sum. Several in a row are added up.
+      const l = /^\d+(\.\d+)?([\s,&]+(and )?\d+(\.\d+)?)*$/.test(plain) && plain.match(/\d+(\.\d+)?/g).map(Number);
+      if(l && l.length === 1){ mathLast = { v: l[0], money: l[0] >= 100 }; return { text: padMoney(l[0], mathLast.money), lines: [], say: 'Now + , − , × or ÷ and the next number.', next: [] }; }
+      if(l){ const sum = askMath(l.join(' + '), {}); if(sum){ sum.q = q; padKeep(sum); return { text: sum.text, lines: sum.lines, next: [] }; } }
+    }
+    if(!mathLast && any(/^ (please )?(add|remove|subtract|minus|divide|multiply|deduct|take) .*(that|it|this|total) $/) && /\d/.test(q)) return { text: "I don't have an earlier total to work on.", lines: ['Send the whole sum, such as 45,000 + 20,000.'], next: [] };
+    return null;
+  }
+  // Put back when the chat has been cleared: today's sums and a draft that isn't finished.
+  function padRecap(){
+    const p = pad(), d = padDraft(), today = p.sums.filter(x => dayKey(new Date(x.atMs)) === dayKey(new Date()));
+    if(d && Object.keys(d.got).length){ const rows = draftItems(d).filter(x => x.v !== undefined).map(x => [x.name, fmt(draftSum(x.v))]); return [{ kept: true, text: 'You have a report that is not finished.', draft: `${draftName(d)} report`, rows, lines: [], next: ['Continue my report', 'Start the report again', ...(today.length ? ['Show my calculations'] : [])] }]; }
+    return today.length ? [{ kept: true, text: today.length === 1 ? 'Your last calculation:' : `Your last ${Math.min(5, today.length)} calculations today:`, tag: 'Calculations', rows: today.slice(-5).map(padRow), lines: [], next: [...new Set(['Show my calculations', 'Let me calculate here first', 'Work out my report', ...(role === 'owner' ? ASK_START : STAFF_START)])].slice(0, 6) }] : [];
+  }
+  // ---------- Several steps in one question ----------
+  // "Add today's withdrawals and transfers, remove the charges, then compare with yesterday": each figure is taken
+  // from the records and shown, then added or taken away in the order it was said.
+  const STEP_FIGURES = [
+    ['withdrawals', /\bwithdrawals?\b/, l => l.filter(t => /Withdraw/.test(t.type)).reduce((a, t)=> a + t.amount, 0)], ['transfers', /\btransfers?\b/, l => l.filter(t => t.type === 'Transfer').reduce((a, t)=> a + t.amount, 0)], ['bills', /\bbills?\b/, l => l.filter(t => t.type === 'Bill').reduce((a, t)=> a + t.amount, 0)],
+    ['sales', /\b((cash |total |my |all )*sales|volume|total transactions)\b/, l => l.reduce((a, t)=> a + t.amount, 0)], ['service fees', /\b(service fees?|service charges?|commissions?)\b/, l => l.reduce((a, t)=> a + (t.customerFee || 0), 0)], ['charges', /\b(charges|expenses?|terminal fees|costs?|fees)\b/, l => l.reduce((a, t)=> a + (t.customerFee || 0) - t.netProfit, 0)], ['profit', /\bprofits?\b/, l => l.reduce((a, t)=> a + t.netProfit, 0)]
+  ];
+  function askSteps(q, words){
+    let s = ' ' + words.join(' ') + ' '; if(/ (how (do|can|to)|who|which|best|highest|lowest|worst|short|owes?|hour|staff|why|explain|customers?|loan) /.test(s) || /\d{3}/.test(q)) return null;
+    const named = STEP_FIGURES.filter(f => f[1].test(s)), cmp = s.match(/ (?:compare|compared|difference|versus|vs|than|against) /), verbs = / (add|sum|plus|remove|subtract|minus|less|take away|deduct) /.test(s), sales = / (total|calculate|how much|whats?) .*sales | sales (today|yesterday|this|last)/.test(s) || / (todays|yesterdays) sales /.test(s);
+    if(!(named.length > 1 && verbs) && !(cmp && named.length && !(named.length === 1 && named[0][0] === 'profit' && !/ (yesterday|today)/.test(s))) && !(sales && named.length === 1)) return null;
+    const PER = ['today', 'yesterday', 'this week', 'last week', 'this month', 'last month'], norm = s.replace(/ todays /g, ' today ').replace(/ yesterdays /g, ' yesterday ').replace(/ this weeks /g, ' this week ').replace(/ last weeks /g, ' last week ').replace(/ this months /g, ' this month ').replace(/ last months /g, ' last month '), found = PER.map(x => [norm.indexOf(` ${x} `), x]).filter(x => x[0] >= 0).sort((a, b)=> a[0] - b[0]).map(x => x[1]);
+    if(askPart(words) || (askWhen(words) && !found.length)) return null;
+    if(cmp && found.length === 1) found.unshift(...({ yesterday: ['today'], 'last week': ['this week'], 'last month': ['this month'] }[found[0]] || []));
+    const first = found[0] || 'today', before = { today: 'yesterday', 'this week': 'last week', 'this month': 'last month' }, second = cmp ? found[1] || before[first] : null;
+    if(cmp && !second) return null;
+    // Each figure takes the sign of the last word before it.
+    const steps = named.map(f =>{ const at = norm.search(f[1]), verb = (norm.slice(0, at).match(/\b(add|sum|plus|remove|subtract|minus|less|take away|deduct)\b/g) || []).pop(); return { at, name: f[0], up: !/remove|subtract|minus|less|take|deduct/.test(verb || ''), of: f[2] }; }).sort((a, b)=> a.at - b.at);
+    return { first, second, steps, expenses: / expenses? /.test(s), cash: / (cash )?sales /.test(s) };
+  }
+  function tellSteps(x){
+    if(role !== 'owner' && x.steps.some(s => s.name === 'charges')) return { text: 'Only the owner can see the charges.', lines: [], next: STAFF_START.slice(1, 4) };
+    const total = {}, rows = [], up = k => k[0].toUpperCase() + k.slice(1);
+    [x.first, x.second].filter(Boolean).forEach(k =>{ const w = askWhen(k.split(' ')), l = transactions.filter(t => !t.deleted && Date.parse(t.date) >= +w.from && Date.parse(t.date) < +w.to && (role === 'owner' || t.loggedBy === currentUser.uid)); let sum = 0;
+      x.steps.forEach(s =>{ const v = money2(s.of(l)); sum += s.up ? v : -v; rows.push([`${up(k)}: ${s.name}`, padMoney(s.up ? v : -v, true)]); }); total[k] = money2(sum); if(x.steps.length > 1) rows.push([up(k), padMoney(total[k], true), 1]); });
+    const d = x.second ? money2(total[x.first] - total[x.second]) : 0, a = total[x.first], b = total[x.second], pc = b ? Math.abs(d / b * 100) : 0;
+    mathLast = { v: x.second ? d : a, money: true };
+    return { text: x.second ? d ? `${up(x.first)} is ${d > 0 ? 'higher' : 'lower'} than ${x.second}, by ${fmt(Math.abs(d))}${pc ? ` (${mathShow(+pc.toFixed(1))}%)` : ''}.` : `${up(x.first)} and ${x.second} are the same.` : `${padMoney(a, true)} ${x.first}.`, tag: 'From the records', rows, lines: [x.cash ? 'Sales here means the total amount of every transaction logged.' : '', x.expenses ? 'Ledger does not record expenses, so I used what the terminals charged.' : '', role === 'owner' ? '' : 'These are your own transactions.'].filter(Boolean), next: role === 'owner' ? ['How much did we make today?', 'Compare with last month'] : ['How am I doing?'] };
+  }
   // Two or three questions in one message are answered one by one: "Tell me about pending. Who paid?"
-  const ASK_FIGURES = ['profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'lost', 'deleted', 'took', 'capital', 'balance', 'report', 'lastreport', 'why', 'now', 'tx', 'fact'];
+  const ASK_FIGURES = ['part', 'profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'lost', 'deleted', 'took', 'capital', 'balance', 'report', 'lastreport', 'why', 'now', 'tx', 'fact'];
   function askParts(q, was){
+    if(askMath(q, askKnown()) || askSteps(q, askWords(q)) || askTaught(askWords(q), true)) return [q];
     const known = x => !!askRead(x, was).about, all = askWords(q);
     if((was && was.about === 'tale' && !was.done) || LIFE.slice(0, 2).some(l => l[0].test(' ' + all.join(' ') + ' '))) return [q];
     const cut = q.split(/\?+|[\n;]+|(?<=[a-z]{3})[.!]+\s+/i).map(x => x.trim()).filter(x => askWords(x).length);
@@ -7952,7 +8737,9 @@
       return named.length > 1 && !askHas(askWords(x), 'compare better best most') ? named.slice(0, 3).map(p => askWords(x).filter(w => w !== 'and' && !named.some(o => o !== p && [o.toLowerCase(), providerDisplay(o).toLowerCase()].includes(w))).join(' ')) : [x];
     });
     // "Good morning. How much did we make?": what isn't a question is left out when another part is.
-    const real = parts.filter(x => known(x) && askRead(x, was).about !== 'help'), rest = parts.filter(x => !known(x) && askWords(x).length > 2 && !askWhen(askWords(x)));
+    const real = parts.filter(x => known(x) && !['help', 'chat'].includes(askRead(x, was).about)), rest = parts.filter(x => !known(x) && askWords(x).length > 2 && !askWhen(askWords(x)));
+    // Nothing but small talk, in more than one sentence: the last of it is answered.
+    if(!real.length && parts.length > 1 && !known(q)){ const talk = parts.filter(x => askRead(x, was).about === 'chat').pop(); if(talk) return [talk]; }
     return !real.length || parts.length < 2 ? [q] : parts.filter(x => real.includes(x) || rest.includes(x)).slice(0, 3);
   }
   const askGone = p => p.deleted || p.settled;
@@ -7963,6 +8750,11 @@
   // The answer: text, any lines under it, and what could be asked next.
   function askAnswer(r){
     if(r.about === 'tale') return tellTale(r);
+    if(r.about === 'chat') return tellChat(r);
+    if(r.about === 'math'){ padKeep(r.sum); return { text: r.sum.text, lines: r.sum.lines, next: pad().sums.length > 1 ? ['Show my calculations'] : [] }; }
+    if(r.about === 'steps') return tellSteps(r.steps);
+    if(r.about === 'know') return { ...r.known };
+    if(r.about === 'taught') return { text: r.taught.a, lines: [], next: [], say: role === 'owner' ? 'You taught me this.' : 'The owner taught me this.' };
     if(r.about === 'life') return { text: r.life[1], lines: r.life[2].map(l => typeof l === 'function' ? l(role === 'owner') : l), next: r.life[3].length ? r.life[3] : LIFE_NEXT };
     if(role === 'owner') return askWork(r);
     const me = currentUser.uid, mine = ['profit', 'count', 'tx', 'lost', 'best', 'compare'].includes(r.about), no = (text, next) => ({ text, lines: [], next: next || STAFF_START.slice(1, 4) });
@@ -7981,24 +8773,98 @@
     if(r.about === 'team' && !(r.staff || []).length) return no("Only the owner can ask about someone else's work. You can ask about your own.", ['How am I doing?', ...STAFF_START.slice(1, 3)]);
     if((r.staff || []).some(u => u !== me) || (['why', 'report', 'best'].includes(r.about) && (r.by === 'staff' || r.words.some(w => ['who', 'staff'].includes(w))))) return no("Only the owner can ask about someone else's work. You can ask about your own.");
     const a = askWork(mine || r.about === 'count' ? { ...r, staff: [me] } : r);
-    a.next = a.next.filter(q => /^(How am I doing|Teach me|Safety tips|Common scams|How much do I charge|What are my charges|How do I know|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|Were we short)/.test(q));
+    a.next = a.next.filter(q => /^(How am I doing|Teach me|Safety tips|Common scams|How much do I charge|What are my charges|How do I know|Who owes|Who else owes|Who is overdue|Who has owed|Who paid|Which hour|Which day was best|Did any|How much did we make|How much will I make|Were we short)/.test(q));
     if(r.about === 'help') a.next = STAFF_START;
     if(a.unknown) Object.assign(a, { next: STAFF_START, text: "I didn't understand that one, so I won't guess. Say it in a few plain words, such as: transfer failed, customer is angry, or how do I save a report." });
     return a;
   }
+  // "This evening": what counts in that day's Evening report, with its hours said. What was logged after it is told
+  // too, since the evening goes on after the count. null: the question isn't about one part of a day.
+  function askSpan(r, today){
+    const w = r.when || today;
+    if(!r.part || !w.day || !['profit', 'count', 'fees', 'part', 'best', 'lost'].includes(r.about)) return null;
+    const c = counts[w.day], parts = partsIn(c).filter(p => !isHandover(p)), at = parts.indexOf(r.part), clock = ms => logTimeFormat.format(new Date(ms)), l = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === w.day), of = t => reportFor(t), name = PART_NAMES[r.part], which = w.label === 'today' ? "today's" : w.label === 'yesterday' ? "yesterday's" : 'the', on = /^(today|yesterday)$/.test(w.label) ? '' : ' ' + w.label;
+    if(at < 0){
+      const last = parts[parts.length - 1], left = l.filter(t => !of(t));
+      if(!last || PARTS.indexOf(last) > PARTS.indexOf(r.part) || w.day !== dayKey(new Date())) return { missing: name, when: w, list: [], after: [] };
+      return { when: { ...w, label: `since the ${PART_NAMES[last]} report at ${clock(profitTakenAt(c[last]))}` }, list: left, after: [], open: `The ${name} report isn't saved yet.` };
+    }
+    const from = at ? profitTakenAt(c[parts[at - 1]]) : null, to = profitTakenAt(c[r.part]), next = parts[at + 1], later = l.filter(t =>{ const x = of(t); return next ? x && x.day === w.day && x.part === next : !x; });
+    return { when: { ...w, label: `in ${which} ${name} report${on}, ${from ? `${clock(from)} to ${clock(to)}` : `up to ${clock(to)}`}` }, list: l.filter(t =>{ const x = of(t); return x && x.day === w.day && x.part === r.part; }), after: later,
+      afterLabel: next ? `After it, up to the ${PART_NAMES[next]} report at ${clock(profitTakenAt(c[next]))}` : w.day === dayKey(new Date()) ? 'After it, up to now' : 'After it, that day', all: l };
+  }
   function askWork(r){
     const say = (text, lines, next, unknown) => ({ text, lines: lines || [], next: next || [], unknown }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
-    const today = askWhen(['today']), when = r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
+    const today = askWhen(['today']), span = askSpan(r, today), when = span ? span.when : r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
     const inTime = w => { const a = w.from.toISOString(), b = w.to.toISOString(); return transactions.filter(t => t.date >= a && t.date < b); };
     const fits = t => (!r.terminal || t.provider === r.terminal) && (!r.type || t.type === r.type || (r.type === 'Withdrawal' && t.type === 'WithdrawTransfer')) && (!r.staff.length || r.staff.includes(t.loggedBy));
-    const list = inTime(when).filter(t => !t.deleted && fits(t)), clock = ms => logTimeFormat.format(new Date(ms)), dayOf = d => d === dayKey(new Date()) ? 'today' : dayText(d);
+    const list = (span ? span.list : inTime(when)).filter(t => !t.deleted && fits(t)), clock = ms => logTimeFormat.format(new Date(ms)), dayOf = d => d === dayKey(new Date()) ? 'today' : dayText(d);
     const kind = { Withdrawal: 'withdrawal', Transfer: 'transfer', Bill: 'bill' }[r.type] || 'transaction';
     const of = `${r.terminal ? ` on ${providerDisplay(r.terminal)}` : ''}${r.staff.length ? ` by ${r.staff.map(u => nameFor(u)).join(' and ')}` : ''}`, open = allPending().filter(p => !p.settled), owed = l => sumOf(l, owedLeft);
     const upTo = (l, k = 6) => l.length > k ? l.slice(0, k).concat(`…and ${l.length - k} more.`) : l;
     const none = `No ${kind}s logged${of} ${when.label}.`;
     const spread = (l, f, name) =>{ const by = {}; l.forEach(t => (by[f(t)] = by[f(t)] || []).push(t)); return Object.keys(by).map(k => ({ k, name: name(k), n: by[k].length, net: net(by[k]) })).sort((a, b)=> b.net - a.net); };
     const reportLine = o => `${dayText(o.day)}, ${PART_NAMES[o.part]}, by ${nameFor(loggerOf(o.x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`;
+    if(span && span.missing) return say(`No ${span.missing} report was saved ${when.label}, so I can't tell what was made then.`, [], [`How much did we make ${when.label}?`]);
+    const spanLines = () =>{ if(!span) return []; const mine = l => l.filter(fits), a = mine(span.after), all = mine(span.all || []); return [span.open, a.length ? `${span.afterLabel}: ${signedFmt(net(a))} from ${n(a.length, kind)}` : '', all.length > list.length ? `Whole day: ${signedFmt(net(all))} from ${n(all.length, kind)}` : ''].filter(Boolean); };
     switch(r.about){
+      // One report, all of it.
+      case 'part': {
+        const d = r.when ? r.when.day : r.part && !(counts[dayKey(new Date())] || {})[r.part] ? dayKey(new Date()) : null, o = r.when && !d ? null : askReports(d ? { from: new Date(d + 'T00:00:00'), to: new Date(+new Date(d + 'T00:00:00') + 86400000) } : null).filter(x => !r.part || x.part === r.part)[0];
+        if(!o) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report is saved ${when === today ? 'today' : r.when ? r.when.label : 'today'}.`, [], ['Tell me about the last report', 'What happened today?']);
+        const x = o.x, c = countCompare(o.day, o.part), b = c.base, lines = [];
+        lines.push(`Cash: ${fmt(x.cash || 0)}`, ...(x.terminals || []).map(t => `${t.name}: ${fmt(t.amount || 0)}`), `Owed by customers: ${fmt(c.pending)}`, `Total counted: ${fmt(c.total)}`);
+        if(b) lines.push(`Profit logged since ${PART_NAMES[b]}: ${signedFmt(c.profit)}`);
+        if(b && c.loan.amount) lines.push(`${c.loan.name || 'Deduction'} taken off: ${fmt(c.loan.amount)}`);
+        if(b) lines.push(`Should have been: ${fmt(c.expected)}`);
+        if(o.v && o.v.cls !== 'ok') lines.push(...whyOff(o.day, o.part).slice(0, 2).map(f => f.text), o.diff > 0 ? 'Over means more was counted than was written down. For instance, a transaction not logged, or money a customer paid back that nobody recorded.' : 'Short means less was counted than was written down. For instance, cash given out and not logged, or a customer who owes and was not added to Pending.');
+        return say(`${PART_NAMES[o.part]} report, ${dayOf(o.day)} at ${clock(firstAt(x))}, by ${nameFor(loggerOf(x))}: ${o.v ? o.v.text.replace(' ✓', '') : 'saved'}.`, lines, [`How much was made ${/^closing/.test(o.part) ? 'at night' : 'in the ' + PART_NAMES[reportOf(o.part)].toLowerCase()}${o.day === dayKey(new Date()) ? '' : ' on ' + dayText(o.day)}?`, 'What happened today?', 'Were we short this week?']);
+      }
+      // What one withdrawal or transfer leaves, from the shop's own charges.
+      case 'earn': {
+        const type = r.type, what = type.toLowerCase(), used = r.terminal ? [r.terminal] : settings.providers.slice(), left = (p, a, fee) => money2(fee - computeBreakdown(p, type, a).total), word = x => x < 0 ? `a loss of ${fmt(-x)}` : fmt(x);
+        const parts = (p, a) =>{ const b = computeBreakdown(p, type, a); return [`${providerDisplay(p)} takes ${fmt(b.base)}`, b.vat ? `VAT ${fmt(b.vat)}` : '', b.stamp ? `stamp duty ${fmt(b.stamp)}` : '', b.autosave ? `auto save ${fmt(b.autosave)}` : ''].filter(Boolean).join(', '); };
+        if(!r.amount) return say(`What you make on a ${what} with ${providerDisplay(used[0])}, for instance:`, feeTiers.map(a => `${fmt(a)}: charge ${fmt(feeFor(a)[0])}, left with ${word(left(used[0], a, feeFor(a)[0]))}`), [`How much will I make from a ₦5,000 ${what}?`, 'What are my charges?']);
+        const a = r.amount, fees = feeFor(a), p = used[0], got = fees.map(f => left(p, a, f)), one = got[0], span2 = `between ${word(Math.min(...got))} and ${word(Math.max(...got))}`;
+        const lines = [`You charge ${fees.length > 1 ? `between ${fmt(Math.min(...fees))} and ${fmt(Math.max(...fees))}: your table has no charge for exactly ${fmt(a)}` : fmt(fees[0])}. ${parts(p, a)}.`];
+        used.slice(1).forEach(q2 => lines.push(`On ${providerDisplay(q2)}: ${fees.map(f => word(left(q2, a, f))).join(' or ')}. ${parts(q2, a)}.`));
+        if(fees.length === 1 && one > 0) lines.push(`For instance, 10 of them a day leave ${fmt(money2(one * 10))}, and ${fmt(money2(one * 260))} in 26 days.`);
+        if(fees.length === 1 && one <= 0) lines.push(`Your charge doesn't cover the fees on this one. Look at your charges in Settings.`);
+        const other = [2000, 10000, 20000].filter(x => x !== a).slice(0, 2).map(x => `${fmt(x)} leaves ${word(left(p, x, feeFor(x)[0]))}`); lines.push(`Other amounts on ${providerDisplay(p)}: ${other.join(', and ')}.`);
+        return say(fees.length > 1 ? `You make ${span2} from a ${fmt(a)} ${what} on ${providerDisplay(p)}.` : one < 0 ? `You lose ${fmt(-one)} on a ${fmt(a)} ${what} with ${providerDisplay(p)}.` : `You make ${fmt(one)} from a ${fmt(a)} ${what} on ${providerDisplay(p)}.`, lines, [type === 'Withdrawal' ? `How much will I make from a ${fmt(a)} transfer?` : `How much will I make from a ${fmt(a)} withdrawal?`, `How much do I charge for ${fmt(a)}?`]);
+      }
+      // Wherever an amount is written down.
+      case 'amount': {
+        const a = r.amount, same = x => Math.abs((x || 0) - a) < .5, found = [], own = role !== 'owner', put = (text, lines2) => found.push({ text, lines: lines2 || [] }), next = ['How much did we make today?', 'What happened today?'];
+        if(!own){
+          (settings.loanRepayments || []).filter(l => l.amount && same(l.amount)).slice(-1).forEach(l =>{
+            const d = dayKey(new Date()), on = l.from <= d && !(l.to && d > l.to), t = inTime(today).filter(x => !x.deleted), made = net(t);
+            put(`${fmt(a)} is ${l.name || 'your deduction'}, taken off every day at the ${PART_NAMES[l.part || 'closing']} report.`, [`From ${dayText(l.from)}${l.to ? ` to ${dayText(l.to)}` : ', with no end date'}.`, 'It left the account on purpose, so a report is not called short because of it.'].concat(on && made ? [`It is not taken off today's profit figure. ${signedFmt(made)} less ${fmt(a)} is ${signedFmt(money2(made - a))}.`] : []));
+          });
+          if(settings.capital && same(settings.capital)) put(`${fmt(a)} is your working capital, set in Settings.`);
+          (settings.takeOuts || []).filter(x => same(x.amount)).slice(-3).reverse().forEach(x => put(`${fmt(a)} was taken out on ${stampText(x.atMs)}${x.note ? `: ${x.note}` : ''}.`));
+          (settings.addIns || []).filter(x => same(x.amount)).slice(-3).reverse().forEach(x => put(`${fmt(a)} was added to the capital on ${stampText(x.atMs)}.`));
+          askReports(null).forEach(o =>{
+            const at = `the ${PART_NAMES[o.part]} report of ${dayOf(o.day)}`, c = countCompare(o.day, o.part);
+            if(o.diff !== null && same(Math.abs(o.diff)) ) put(`${fmt(a)} is how much ${at} was ${o.diff > 0 ? 'over' : 'short'} by.`, whyOff(o.day, o.part).slice(0, 1).map(f => f.text));
+            if(same(c.total)) put(`${fmt(a)} is the total counted in ${at}.`);
+            if(same(o.x.cash)) put(`${fmt(a)} is the cash counted in ${at}.`);
+            (o.x.terminals || []).filter(t => same(t.amount)).forEach(t => put(`${fmt(a)} is the ${t.name} balance in ${at}.`));
+            if(c.base && c.profit && same(c.profit)) put(`${fmt(a)} is the profit logged for ${at}.`);
+          });
+          const t = inTime(today).filter(x => !x.deleted); if(t.length && same(net(t))) put(`${fmt(a)} is today's profit, from ${n(t.length, 'transaction')}.`);
+        }
+        if(open.length && same(owed(open))) put(`${fmt(a)} is everything customers owe you, from ${n(open.length, 'customer')}.`);
+        allPending(true).filter(p => !p.deleted).forEach(p =>{
+          if(same(p.amount)) put(`${fmt(a)} was given to ${p.name} on ${dayText(p.givenDay)}. ${p.settled ? 'It is all paid back.' : `${fmt(owedLeft(p))} is left.`}`);
+          else if(!p.settled && same(owedLeft(p))) put(`${fmt(a)} is what ${p.name} still owes.`);
+          (p.payments || []).filter(y => same(y.amount) && !same(p.amount)).forEach(y => put(`${fmt(a)} was paid back by ${p.name} on ${stampText(y.atMs)}.`));
+        });
+        const all = transactions.filter(t => !t.deleted && same(t.amount) && (!own || t.loggedBy === currentUser.uid)).sort((x, y)=> Date.parse(y.date) - Date.parse(x.date));
+        if(all.length) put(`${n(all.length, 'transaction')} of ${fmt(a)}${own ? ' by you' : ''} in the records I have open, with ${signedFmt(net(all))} profit.`, all.slice(0, 3).map(t => `For instance, ${typeLabel(t)} on ${providerDisplay(t.provider)}, ${dayOf(dayKey(new Date(t.date)))} at ${clock(Date.parse(t.date))}, by ${nameFor(t.loggedBy)}: ${signedFmt(t.netProfit)} profit`));
+        if(!found.length) return say(`I can't find ${fmt(a)} in the records I have open.`, [`I looked at transactions, Pending${own ? '' : ', reports, deductions and money taken out or added'}.`, 'It may be older, or a sum of several things. Tell me what it was for and I can look again.'], own ? ['How much did we make today?', 'Who owes?'] : next);
+        return say(found[0].text, upTo(found[0].lines.concat(found.slice(1).flatMap(f => [f.text])), 8), next);
+      }
       case 'how': return say(r.how[1], r.how[2].filter(Boolean));
       case 'tips': {
         const tips = (settings.safetyTips || []).map(t => (t || '').trim()).filter(Boolean);
@@ -8037,8 +8903,13 @@
         return say(check.length ? `Not everything is settled. ${n(check.length, 'thing')} to check:` : 'Yes, as far as your records show.', check.concat(where, fine, blind), check.length ? ['Were we short this week?', 'What was deleted this week?', 'Who owes me?'] : ['Who owes me?', 'How are my staff doing?']);
       }
       case 'change': return say("I can only answer questions. I never change your records, so nothing here can be broken. Make that change on its own page.", [], ['What happened today?']);
-      case 'future': return say("I can't see the future or decide for you. I can tell you what your records show so far.", [], ['How much did we make this month?', 'Which day is best?']);
-      case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', [], ASK_START);
+      case 'future': {
+        // What the last days were like, as something to go by.
+        const by = {}; inTime({ from: new Date(+today.from - 7 * 86400000), to: today.from }).filter(t => !t.deleted && (role === 'owner' || t.loggedBy === currentUser.uid)).forEach(t =>{ const d = dayKey(new Date(t.date)); by[d] = (by[d] || 0) + t.netProfit; });
+        const d = Object.values(by), avg = d.length ? money2(d.reduce((a, x)=> a + x, 0) / d.length) : 0;
+        return say("I can't see the future or decide for you. I can tell you what your records show so far.", d.length && r.words.some(w => ['make', 'profit', 'earn', 'gain', 'get'].includes(w)) ? [`For instance, on ${n(d.length, 'day')} with transactions in the last 7, ${role === 'owner' ? 'the shop' : 'you'} made ${signedFmt(avg)} a day on average.`] : [], ['How much did we make this month?', 'Which day is best?']);
+      }
+      case 'help': return say('Ask me about your shop. I answer from what is recorded in Ledger, and never change anything.', ['For instance: How much was made this evening? What about the ₦5,000? How much will I make from a ₦10,000 withdrawal?', 'I can also tell you a story, give advice, or just chat.'], ASK_START);
       case 'profit': {
         // More than one shop: all of them together, then each. ask() has worked them out.
         if(r.shops){
@@ -8051,9 +8922,9 @@
           return say(`${r.yes ? (sum > 0) === (r.yes === 'profit') ? 'Yes. ' : 'No. ' : ''}${money(sum)[0].toUpperCase() + money(sum).slice(1)} ${when.label}, from ${n(k, 'transaction')} in ${r.shopId ? r.shops[0].name : n(got.length, 'shop')}.`, r.shopId && !missing ? [`Today: ${signedFmt(got[0].today)}`] : lines, next);
         }
         if(r.topShop) return say(`You have one shop in Ledger, with ${signedFmt(net(list))} profit ${when.label}.`, [], ['Which terminal made the most?']);
-        if(!list.length) return say(none, [], ['How much did we make yesterday?']);
+        if(!list.length) return say(none, spanLines(), ['How much did we make yesterday?']);
         if(!r.staff.length && r.words.some(w => ['each', 'every', 'per'].includes(w)) && r.words.some(w => /^(staffs?|workers?)$/.test(w))){ const by = spread(list, t => t.loggedBy, u => nameFor(u)); return say(`${signedFmt(net(list))} profit ${when.label}, by staff:`, by.map(x => `${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`), ['How are my staff doing?']); }
-        const lines = [], day = when.day, plain = !r.terminal && !r.type && !r.staff.length;
+        const lines = spanLines(), day = when.day, plain = !span && !r.terminal && !r.type && !r.staff.length;
         if(role === 'owner' && plain && day && counts[day]){
           const extra = money2(askReports(when).filter(o => comparedWith(counts[o.day], o.part)).reduce((a, o)=> a + (o.diff || 0), 0));
           if(Math.abs(extra) >= 1) lines.push(extra > 0 ? `Your reports counted ${fmt(extra)} more than that. Nobody has recorded where it came from, so I don't call it profit yet.` : `Your reports are also short by ${fmt(-extra)}, which isn't taken off this figure.`);
@@ -8070,9 +8941,9 @@
         return say(`${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.`, lines, [day ? 'Which hour was best?' : 'Which day was best?', 'How much did we pay in fees?', 'Were we short?']);
       }
       case 'count': {
-        if(!list.length) return say(none);
+        if(!list.length) return say(none, spanLines());
         const team = r.staff.length ? [] : spread(list, t => t.loggedBy, u => nameFor(u)).sort((a, b)=> b.n - a.n);
-        return say(`${n(list.length, kind)}${of} ${when.label}, worth ${fmt(sumOf(list, t => t.amount))}, with ${signedFmt(net(list))} profit.`, team.length > 1 ? team.map(x => `${x.name} logged ${x.n}, with ${signedFmt(x.net)} profit`) : [], ['Which hour was best?', 'Did any transaction lose money?']);
+        return say(`${n(list.length, kind)}${of} ${when.label}, worth ${fmt(sumOf(list, t => t.amount))}, with ${signedFmt(net(list))} profit.`, spanLines().concat(team.length > 1 ? team.map(x => `${x.name} logged ${x.n}, with ${signedFmt(x.net)} profit`) : []), ['Which hour was best?', 'Did any transaction lose money?']);
       }
       case 'fees': {
         if(!list.length) return say(none);
@@ -8089,7 +8960,7 @@
         return gone.length ? say(`${n(gone.length, 'deleted transaction')}${of} ${when.label}, worth ${fmt(sumOf(gone, t => t.amount))}.`, upTo(gone.map(t => `${providerDisplay(t.provider)} ${fmt(t.amount)}, logged ${when.day ? '' : dayText(dayKey(new Date(t.date))) + ' '}at ${clock(Date.parse(t.date))}${t.deletedBy ? `, deleted by ${nameFor(t.deletedBy)}` : ''}`))) : say(`No deleted transactions${of} ${when.label}.`);
       }
       case 'best': {
-        const w = r.when || (r.by === 'day' ? askWhen(['this', 'month']) : today), l = inTime(w).filter(t => !t.deleted && fits(t)), top = r.worst ? 'lowest' : 'highest';
+        const w = span ? { ...when, day: (r.when || today).day } : r.when || (r.by === 'day' ? askWhen(['this', 'month']) : today), l = span ? list : inTime(w).filter(t => !t.deleted && fits(t)), top = r.worst ? 'lowest' : 'highest';
         if(!l.length) return say(`No transactions logged${of} ${w.label}.`);
         const hour = h => logTimeFormat.format(new Date(2026, 0, 1, +h)).replace(':00', '');
         const by = r.by === 'day' && w.day ? 'hour' : r.by, s = by === 'hour' ? spread(l, t => new Date(t.date).getHours(), h => `${hour(h)} to ${hour(+h + 1)}`) : by === 'terminal' ? spread(l, t => t.provider, providerDisplay) : by === 'staff' ? spread(l, t => t.loggedBy, u => nameFor(u)) : spread(l, t => dayKey(new Date(t.date)), dayText);
@@ -8156,14 +9027,14 @@
         if(r.when && !day) return say('Ask for one day at a time, such as: OPay balance yesterday.');
         const d = day || last.day, at = r.part ? partsIn(counts[d]).find(p => reportOf(p) === r.part || p === r.part) : partsIn(counts[d]).pop();
         if(!at) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report was saved ${d === dayKey(new Date()) ? 'today' : 'on ' + dayText(d)}, so I don't know that balance.`, [], ['How much do I have?']);
-        const x = counts[d][at], whenAt = `${PART_NAMES[at]}, ${dayOf(d)} at ${clock(firstAt(x))}`, l = x.terminals || [], note = 'Entered in that report. I can\'t see the balance on the terminal itself.', next = ['How much do I have?', 'What is the pending balance?'];
+        const x = counts[d][at], whenAt = `${PART_NAMES[at]} report, ${dayOf(d)} at ${clock(firstAt(x))}`, l = x.terminals || [], note = 'Entered in that report. I can\'t see the balance on the terminal itself.', next = ['How much do I have?', 'What is the pending balance?'];
         if(r.terminal || r.all){
           const fit = l.filter(t => !r.terminal || terminalStem(t.name).toLowerCase() === terminalStem(providerDisplay(r.terminal)).toLowerCase());
-          if(!fit.length) return say(`${r.terminal ? providerDisplay(r.terminal) + ' has' : 'No terminal has'} ${r.terminal ? 'no ' : 'a '}balance in the ${whenAt} report.`, [], next);
-          return say(`${r.terminal ? providerDisplay(r.terminal) : 'All terminals'}: ${fmt(sumOf(fit, t => t.amount || 0))} at the ${whenAt} count.`, (fit.length > 1 ? fit.map(t => `${t.name}: ${fmt(t.amount || 0)}`) : []).concat(note), next);
+          if(!fit.length) return say(`${r.terminal ? providerDisplay(r.terminal) + ' has' : 'No terminal has'} ${r.terminal ? 'no ' : 'a '}balance in the ${whenAt}.`, [], next);
+          return say(`${r.terminal ? providerDisplay(r.terminal) : 'All terminals'}: ${fmt(sumOf(fit, t => t.amount || 0))} in the ${whenAt}.`, (fit.length > 1 ? fit.map(t => `${t.name}: ${fmt(t.amount || 0)}`) : []).concat(note), next);
         }
-        if(r.cash) return say(`Cash: ${fmt(x.cash || 0)} at the ${whenAt} count.`, ['Entered in that report.'], next);
-        if(r.part || r.when){ const c = countCompare(d, at); return say(`${fmt(c.total)} at the ${whenAt} count.`, [`In cash and terminals: ${fmt(money2(c.total - c.pending))}`, `Owed by customers: ${fmt(c.pending)}`], next); }
+        if(r.cash) return say(`Cash: ${fmt(x.cash || 0)} in the ${whenAt}.`, ['Entered in that report.'], next);
+        if(r.part || r.when){ const c = countCompare(d, at); return say(`${fmt(c.total)} in the ${whenAt}.`, [`In cash and terminals: ${fmt(money2(c.total - c.pending))}`, `Owed by customers: ${fmt(c.pending)}`], next); }
         return askWork({ ...r, about: 'capital' });
       }
       case 'expected': case 'capital': {
@@ -8308,31 +9179,35 @@
         return all.length ? say(`Here is ${dayOf(day) === 'today' ? 'today' : dayText(day)} so far:`.replace(dayOf(day) === 'today' ? '' : ' so far', ''), upTo(all, 12), ['Were we short?', 'Who owes me?']) : say(`Nothing was recorded ${when.label}.`);
       }
     }
+    const near = askTaught(r.words);
+    if(near) return askAnswer({ ...r, about: 'taught', taught: near });
     const tips = askTips(r.words);
     if(tips.length) return say(tips.length > 1 ? 'Your safety tips say:' : 'Your safety tip says:', tips, ['Safety tips']);
     return say("I didn't understand that one, so I won't guess. Try asking about profit, your staff, shortages, fees, or who owes you.", [], ASK_START, true);
   }
-  const ASK_START = ['How much did we make today?', 'Were we short?', 'Who owes me?', 'Is my money safe?', 'What is my staff doing now?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
+  const ASK_START = ['How much did we make today?', 'Let me calculate here first', 'Work out my report', 'Were we short?', 'Who owes me?', 'Is my money safe?', 'What is my staff doing now?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   // The conversation is cleared 7 minutes after the last question, so the next person to pick up the phone doesn't read it.
+  // This person's own sums and unfinished report are kept (pad), and shown again.
   const ASK_KEEP_MS = 7 * 60000, plainHtml = t => escapeHtml(t);
-  let askLog = [], askLast = null, askShop = null, askBusy = false, askAt = 0, askTimer = null;
+  let askLog = [], askLast = null, askShop = null, askOffer = null, askBusy = false, askAt = 0, askTimer = null, askMissed = null;
   function clearOldAsk(){
     if(!askLog.length || askBusy || Date.now() - askAt < ASK_KEEP_MS) return;
-    askLog = []; askLast = null;
+    if(askLog.every(m => m.kept)) return;
+    askLog = padRecap(); askLast = null; askOffer = null; askMissed = null;
     if(sheet === 'ask' && $('#askLog')) $('#askLog').innerHTML = askHtml();
   }
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div><p>${escapeHtml(m.text)}</p>${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}</div></div>`;
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
-    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from what is recorded in Ledger. I never change anything.' : "I can teach you the work, advise you, and tell you what to do when something goes wrong. For anything the owner must decide, wait for them."}</small></div>`)
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. I never change a record myself.' : "I do sums, help you work out your report, teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
     if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
-      askLog = []; askLast = null; askBusy = false; }
+      askLog = padRecap(); askLast = null; askOffer = null; askMissed = null; askBusy = false; }
     clearOldAsk();
     const body = $('#sheetBody');
     if(!$('#askForm')){
@@ -8346,7 +9221,7 @@
   // and go back RECENT_DAYS. null: there's only one shop, or the question is about part of this one.
   async function askShops(r, still){
     const list = shopList().filter(s => !shopOff(s) && (!r.shopId || s.id === r.shopId)), from = r.when ? r.when.from : new Date(new Date().setHours(0, 0, 0, 0)), to = r.when ? r.when.to : new Date(8.64e15);
-    if(role !== 'owner' || r.about !== 'profit' || (list.length < 2 && !r.shopId) || r.here || r.terminal || r.type || r.staff.length || r.customers.length) return null;
+    if(role !== 'owner' || r.about !== 'profit' || (list.length < 2 && !r.shopId) || r.here || r.part || r.terminal || r.type || r.staff.length || r.customers.length) return null;
     if(from.toISOString() < recentSinceISO()){ if(r.shopId) Object.assign(r, { about: 'fact', fact: 'elsewhere' }); else r.olderShops = true; return null; }
     watchOthers();
     list.forEach(s =>{ const o = others[s.id]; if(o && !o.txStop){ o.txReady = false; watchShopTx(o); } });
@@ -8365,8 +9240,18 @@
     const who = currentUser.uid, shop = bizId, still = () => bizId === shop && currentUser && currentUser.uid === who, draw = ()=>{ if(sheet === 'ask' && still()){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
     clearOldAsk();
     askLog.push({ me: true, text: q }); askBusy = true; askAt = Date.now(); draw();
-    const answers = [];
-    for(const part of askParts(q, askLast)){
+    const teaching = askLog.length > 1 && askLog[askLog.length - 2].teach;
+    if(teaching && role === 'owner' && !/^(cancel|no|never ?mind|stop|leave it)$/i.test(q)){ askBusy = false; askOffer = askMissed = null; const ok = teachSave(teaching, q); askLog.push({ text: ok ? 'Thank you. I know that one now, and so do your staff.' : 'I need a few words for the answer.', lines: ok ? [`${teaching}: ${q}`] : [], next: ok ? ['Teach Ledger more', ...ASK_START.slice(0, 2)] : [], ...(ok ? {} : { teach: teaching }) }); return draw(); }
+    if(askOffer && askYes(q)) q = askOffer;
+    askOffer = null;
+    const answers = [], missed = askMissed; askMissed = null;
+    const special = missed && await askAboutMissed(q, missed, still);
+    if(!still()) return;
+    // The desk needs today's records for a report, but never for a sum.
+    let mine = special || null;
+    if(!mine) try{ if(!askTale(q, askWords(q), askLast || {}, null)) mine = padAsk(q); if(mine && mine.draft && mine.draft !== 'Your figures' && !(txReady && countsReady && pendingReady)) mine = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] }; }catch(e){ mine = null; }
+    if(mine) answers.push(mine);
+    else for(const part of askParts(q, askLast)){
       const one = await askOne(part, still, askWhen(askWords(q)));
       if(!one) return;
       if(!answers.some(x => x.text === one.text && x.lines.join() === one.lines.join())) answers.push(one);
@@ -8374,10 +9259,135 @@
     askBusy = false;
     askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     const last = answers[answers.length - 1];
+    if(last.unknown) askMissed = last.unknownAs || q;
+    if(!answers[0].chat && !answers[0].tale && !mine) answers[0].text = askHello(q) + answers[0].text;
+    answers.slice(0, -1).forEach(x =>{ x.say = null; });
+    askOffer = last.offer || null;
     if(answers.length > 1 && !last.pick) last.next = [...new Set(answers.flatMap(x => x.pick ? [] : x.next || []))].slice(0, 4);
     askLog.push(...answers); if(askLog.length > 60) askLog = askLog.slice(-60);
     draw();
+    if(last.put){ openNotice({ shop: bizId, go: last.put }); }
   }
+  // ---------- What it couldn't answer ----------
+  // The owner's own are kept in Questions to answer. A staff member's go there only when they say so.
+  function askUnknown(q, r, a){
+    const own = role === 'owner', text = q.slice(0, 200);
+    a.unknownAs = text;
+    if(own) logActivity('asked', text);
+    const look = askWords(q).length > 1 && askLookFor('look up ' + q, askWords('look up ' + q)) ? ['Look it up online'] : [];
+    a.next = [own ? 'Teach me the answer' : 'Ask the owner', ...look, ...(a.next || []).slice(0, 3)];
+    a.say = own ? 'I have kept this in Questions to answer.' : 'I can send this question to the owner, so I know it next time.';
+  }
+  async function askAboutMissed(q, missed, still){
+    const s = askWords(q).join(' ');
+    if(/^look it up( online)?( please)?$/.test(s)){ const look = askLookFor('look up ' + missed, askWords('look up ' + missed)); return look ? askLook(look) : null; }
+    if(role === 'owner' && /^(teach (me|you)( the answer)?|i (will|want to) teach you)$/.test(s)) return { text: 'Good. Type the answer the way you want me to give it.', lines: [], next: [], teach: missed };
+    if(role !== 'owner' && /^(ask|tell|send (it )?to) (the )?(owner|boss|oga|madam)( for me| please)?$|^send( it)?( please)?$/.test(s)){
+      const sent = await Promise.race([sendAsked(missed), new Promise(f => setTimeout(f, 6000, 'later'))]);
+      return sent === true ? { text: 'Sent to the owner.', lines: ['When they answer it, I will know it too.'], next: STAFF_START.slice(0, 4) } : sent === 'later' ? { text: "It will go to the owner when you're online.", lines: [], next: STAFF_START.slice(0, 4) } : { text: "I couldn't send it. Tell the owner yourself for now.", lines: [], next: STAFF_START.slice(0, 4) };
+    }
+    return null;
+  }
+  async function sendAsked(text){
+    if(!fb || !bizId || !currentUser) return false;
+    const id = Date.now().toString(36) + '-' + currentUser.uid.slice(0, 6) + '-' + Math.random().toString(36).slice(2, 8);
+    try{ await fb.setDoc(bdoc('activity', id), { type: 'asked', uid: currentUser.uid, at: fb.serverTimestamp(), detail: text.slice(0, 200) }); return true; }catch(e){ return false; }
+  }
+  // Asked in the last 7 days, not answered or put aside, the newest first. The same question from two people is one.
+  function questionsLeft(){
+    const out = [], seen = new Set(settings.skipped || []);
+    activityEvents.filter(e => e.type === 'asked' && e.detail).forEach(e =>{
+      const k = teachKey(e.detail); if(!k || seen.has(k) || askTaught(askWords(e.detail))) return;
+      const same = out.find(x => x.k === k); if(same){ if(!same.by.includes(e.uid)) same.by.push(e.uid); } else out.push({ k, q: e.detail, by: [e.uid], atMs: e.atMs });
+    });
+    return out;
+  }
+  let teachOpen = null, teachNote = '', teachGoing = null;
+  function teachHtml(){
+    const left = questionsLeft(), known = (settings.taught || []).slice().reverse(), row = (x, i) => `<button type="button" class="sheet-row" data-teach="${i}">${ASK_ICON}<span><b>${escapeHtml(x.q)}</b><small>${escapeHtml(x.by.map(u => u === currentUser.uid ? 'You' : nameFor(u)).join(' and '))} · ${agoText(x.atMs)}</small></span>${GO_ICON}</button>`;
+    if(teachOpen !== null) return `<form id="teachForm" class="teach" novalidate><div class="field"><label for="teachQ">Question</label><input type="text" id="teachQ" maxlength="200" autocomplete="off" value="${escapeHtml(teachOpen)}" /></div>
+      <div class="field"><label for="teachA">Answer</label><textarea id="teachA" maxlength="500" rows="5" placeholder="Type it the way you want your staff to hear it"></textarea></div>
+      <p class="sheet-note">Your staff will see this answer too, so leave out passwords, PINs and anything private.</p><div class="status" id="teachStatus" role="status"></div>
+      <button type="submit" class="addbtn">Save answer</button>${teachOpen ? '<button type="button" class="addbtn ghost" data-teach="skip">Not needed</button>' : ''}<button type="button" class="linkish teach-back" data-teach="back">Back to the list</button></form>`;
+    return `${teachNote ? `<p class="sheet-note good" role="status">${escapeHtml(teachNote)}</p>` : ''}
+      <div class="sheet-cap">Questions to answer</div>${left.length ? `<div class="settings-rows">${left.map(row).join('')}</div>` : '<p class="sheet-note">None. What I can\'t answer shows here for 7 days.</p>'}
+      <button type="button" class="addbtn sheet-add" data-teach="new">+ Teach something new</button>
+      ${known.length ? `<div class="sheet-cap">What you taught</div><div class="settings-rows">${known.map(t => `<div class="taught"><span><b>${escapeHtml(t.q)}</b><small>${escapeHtml(t.a)}</small></span><button type="button" class="linkish" data-untaught="${escapeHtml(t.id)}">${teachGoing === t.id ? 'Tap again' : 'Remove'}</button></div>`).join('')}</div>` : ''}`;
+  }
+  function teachClick(b){
+    const k = b.dataset.teach;
+    teachNote = '';
+    if(b.dataset.untaught){
+      if(teachGoing !== b.dataset.untaught){ teachGoing = b.dataset.untaught; renderSheet(); const again = document.querySelector(`[data-untaught="${CSS.escape(teachGoing)}"]`); if(again) again.focus(); return; }
+      settings.taught = (settings.taught || []).filter(t => t.id !== teachGoing); teachGoing = null; teachNote = 'Removed.'; saveSettings(); return renderSheet();
+    }
+    teachGoing = null;
+    if(k === 'skip'){ settings.skipped = (settings.skipped || []).concat(teachKey(teachOpen)).slice(-150); saveSettings(); teachOpen = null; bellSoon(); }
+    else if(k === 'back') teachOpen = null;
+    else teachOpen = k === 'new' ? '' : (questionsLeft()[+k] || { q: '' }).q;
+    $('#sheetBody')._html = null; renderSheet();
+    const box = $(teachOpen ? '#teachA' : '#teachQ'); if(box) box.focus({ preventScroll: true });
+  }
+  // Saved with the shop's settings, which the team already reads. false: something is missing.
+  function teachSave(q, a){
+    q = q.trim(); a = a.trim(); if(!teachKey(q) || !a) return false;
+    const k = teachKey(q);
+    settings.taught = (settings.taught || []).filter(t => teachKey(t.q) !== k).concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: q.slice(0, 200), a: a.slice(0, 500), atMs: Date.now() }).slice(-150);
+    saveSettings(); bellSoon(); return true;
+  }
+  $('#sheetBody').addEventListener('submit', e =>{
+    if(e.target.id !== 'teachForm') return;
+    e.preventDefault();
+    if(!teachSave($('#teachQ').value, $('#teachA').value)){ $('#teachStatus').className = 'status error'; $('#teachStatus').textContent = 'Enter the question and the answer.'; return; }
+    teachOpen = null; teachNote = 'Saved. I know that one now, and so do your staff.'; $('#sheetBody')._html = null; renderSheet();
+  });
+  // ---------- It speaks first ----------
+  // One message at a time, in the corner: the most pressing thing not yet seen, or a hello once a day. ✕ puts it away
+  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Control Center and every full page cover it.
+  let mindOn = null, mindTimer = null;
+  const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
+  function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
+  function mindDone(){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
+  function mindWords(x){
+    const [a, b] = String(x.sub || '').split(' · '), low = t => t[0].toLowerCase() + t.slice(1), key = x.key.split('|')[1] || '';
+    const where = x.shop !== bizId ? `${shopNameOf(x.shop)}: ` : '';
+    if(key.startsWith('missed:')) return `${where}The ${x.title.replace(' report not entered', '')} report has not been entered${x.at < midnightOf(dayKey(new Date())) ? ' for yesterday' : ''}.`;
+    if(key.startsWith('none:')) return `${where}No reports were entered ${low(x.sub)}.`;
+    if(key.startsWith('report:')) return b ? `${where}The ${a} report is ${low(x.title).replace('+', '')}. ${b} saved it.` : `${where}The ${x.title.replace(/ (report saved|balanced)$/, '')} report ${/balanced$/.test(x.title) ? 'balanced' : 'is in'}. ${x.sub} saved it.`;
+    if(key.startsWith('deleted:')) return `${where}${a} deleted ${x.title.startsWith('Transactions') ? 'transactions' : 'a transaction'}: ${String(x.sub).slice(a.length + 3)}.`;
+    if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
+    return `${where}${x.who ? x.who + ' ' : ''}${x.title}${x.sub ? `. ${x.sub}` : ''}.`;
+  }
+  function mindNext(x){
+    const key = x.key.split('|')[1] || '', part = (key.match(/^report:[\d-]+:(\w+)/) || [])[1];
+    return ['Show me', ...(part && x.shop === bizId ? [`Tell me about the ${PART_NAMES[reportOf(part)].toLowerCase()} report`, 'Were we short?'] : /^(missed|none)/.test(key) ? ['Work out my report'] : /due|paid/.test(key) ? ['Who owes me?'] : []), 'Let me calculate here first'];
+  }
+  function drawMind(){
+    const box = $('#mind'); if(!box) return;
+    box.hidden = !role;
+    if(!role){ mindOn = null; $('#mindCard').hidden = true; return; }
+    if(!sheet && !mindOn && countsReady && pendingReady && !cashError){
+      const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
+      const hello = `hello:${dayKey(new Date())}`;
+      if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
+      else if(!said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
+    }
+    const card = $('#mindCard'), show = !!mindOn && !sheet;
+    if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
+    if(show){ $('#mindMore').textContent = mindOn.more ? `and ${mindOn.more} more` : ''; $('#mindMore').hidden = !mindOn.more; }
+    card.hidden = !show;
+  }
+  function openMind(){
+    const m = mindOn; mindDone(); drawMind();
+    openSheet('ask');
+    if(!m) return;
+    const more = m.more ? [`There ${m.more === 1 ? 'is 1 more' : `are ${m.more} more`} in Notifications, at the bell.`] : [];
+    askLog.push({ text: m.text, lines: more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
+    drawAsk();
+  }
+  $('#mindBtn').addEventListener('click', openMind);
+  $('#mindOpen').addEventListener('click', openMind);
+  $('#mindX').addEventListener('click', ()=>{ mindDone(); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
   // One question's answer, or null if the person or the shop changed while it was being worked out.
   async function askOne(q, still, day){
     let a;
@@ -8385,13 +9395,20 @@
       const r = askRead(q, askLast);
       if(!r.when && ASK_FIGURES.includes(r.about) && !['owe', 'due', 'now', 'fact'].includes(r.about)) r.when = day; // "yesterday" is for every question in the message
       const needs = r.about === 'profit' && r.yes ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : r.about === 'team' && !r.when ? askWhen(['last', '30', 'days']).from : r.about === 'compare' || (r.about === 'review' && !r.when) ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : ['best', 'review'].includes(r.about) && !r.when ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : r.when && r.when.from;
-      const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare', 'team', 'review', 'now'].includes(r.about) && needs.toISOString() < recentSinceISO();
+      const older = needs && ['profit', 'count', 'fees', 'lost', 'deleted', 'best', 'compare', 'team', 'review', 'now', 'steps'].includes(r.about) && needs.toISOString() < recentSinceISO();
       if(older && olderState === 'idle') await loadOlderTransactions();
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
       if(!still() || !role) return null;
-      if(!['tale', 'life'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
+      r.quiet = !txReady || !countsReady || !pendingReady;
+      if(!['tale', 'life', 'chat', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = askAnswer(r); if(r.about && !['help', 'change', 'future'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
+      // Not the shop's business, or not understood: a general question can be looked up.
+      const look = a.unknown && r.about !== 'look' && askLookFor(q, r.words);
+      if(look) a = await askLook(look);
+      if(!still() || !role) return null;
+      if(a.unknown) askUnknown(q, r, a);
+      if(r.about === 'chat') a.chat = true; else askAside(r, a);
     }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: [] }; }
     return still() ? a : null;
   }
@@ -8401,7 +9418,7 @@
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Type a question about your shop</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Advice, what to do, and who owes</small></span>${GO_ICON}</button></div>`;
+    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Questions, sums, and your report</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="teach">${ICON('<path d="M3 8.500L12 4l9 4.500-9 4.500z"/><path d="M7 10.800V16c3 2.300 7 2.300 10 0v-5.200M21 8.500V14"/>')}<span><b>Teach Ledger</b><small>${questionsLeft().length ? `${questionsLeft().length} question${questionsLeft().length === 1 ? '' : 's'} to answer` : 'Give it answers for your staff'}</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Sums, your report, and what to do</small></span>${GO_ICON}</button></div>`;
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
@@ -8413,10 +9430,11 @@
     sheetFocus = null;
     if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return goTo(x.go); }
     window.addEventListener('popstate', ()=> setTimeout(goTo, 60, x.go), { once: true });
-    history.back();
+    history.go(-(history.state.sheets || 1)); // out of all of them
   }
   function goTo(go){
     if(!go || !role) return;
+    if(go.sheet){ teachOpen = null; return openSheet(go.sheet); }
     if(go.page === 'activity'){ if(role === 'owner'){ openSide(); $('#activityToggle').click(); } return; }
     if($(`#${go.card}Content`).style.display !== 'block') $(`#${go.card}Toggle`).click();
     const card = $(`#${go.card}Toggle`).closest('.card');
@@ -8425,8 +9443,19 @@
       const saved = (counts[go.day] || {})[go.part];
       countPart = saved ? reportOf(go.part) : go.part; countEditing = false;
       cashStatus('#countStatus', ''); renderCount();
+      if(go.fill && !saved) fillCount(go.fill);
     }
     card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  // A draft worked out with the mind, put in the form's boxes. Nothing is saved until Save is tapped there.
+  function fillCount(got){
+    while(cashInputs().length < got.cash.length && cashBoxes < CASH_BOXES_MAX) $('#addCashBoxBtn').click();
+    const put = (key, v) =>{ const el = countInput(key); if(el) el.value = v === undefined ? '' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+    Object.keys(got).filter(k => k !== 'cash').forEach(k => put(k, got[k]));
+    cashInputs().forEach((el, i) => put(el.dataset.key, got.cash[i]));
+    showDoubt(''); renderCountTotals();
+    cashStatus('#countStatus', 'Filled in from your draft. Check it, then tap Save.', 'deepgreen');
+    clearTimeout($('#countStatus')._t); // it stays until Save is tapped
   }
   function goAfterSwitch(){
     let go = null;

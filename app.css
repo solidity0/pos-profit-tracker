@@ -1368,6 +1368,7 @@
   .ask-me{ width: fit-content; max-width: 85%; margin: 18px 0 10px auto; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--text); color: var(--surface); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; scroll-margin-top: 12px; }
   .ask-it{ display: flex; gap: 10px; padding: 14px; border: 1.5px solid var(--line-soft); border-radius: 4px 16px 16px 16px; background: var(--surface); color: var(--text); } .ask-it > svg{ flex: none; width: 19px; height: 19px; margin-top: 1px; } .ask-it > div{ flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ask-it + .ask-it{ margin-top: 8px; } .ask-it p{ margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.45; } .ask-it.wait{ width: fit-content; font-size: 13px; color: var(--muted-strong); }
+  .ask-say{ display: block; margin-top: 10px; color: var(--muted-strong); font-size: 13px; line-height: 1.45; }
   .ask-it ul{ margin: 10px 0 0; padding: 0; list-style: none; } .ask-it li{ padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.45; } .ask-it li:last-child{ padding-bottom: 0; }
   .ask-next{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-hello + .ask-next{ justify-content: center; }
   .ask-next button{ min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
@@ -1377,6 +1378,25 @@
   .ask-form{ position: sticky; bottom: 0; display: flex; gap: 8px; margin-top: 18px; padding: 10px 0; background: var(--bg); }
   .ask-form input{ flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }
   .ask-form button{ display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: none; border-radius: 24px; background: var(--text); color: var(--surface); cursor: pointer; } .ask-form svg{ width: 21px; height: 21px; }
+  .ask-tag{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); } .ask-tag b{ padding: 2px 8px; border: 1.5px dashed var(--muted-strong); border-radius: 7px; color: var(--text); font-size: 11px; }
+  .teach textarea{ width: 100%; padding: 12px 14px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 500 16px/1.45 'Inter', sans-serif; resize: vertical; } .teach .field + .field{ margin-top: 14px; } .teach .addbtn.ghost{ margin-top: 10px; border: 1.5px solid var(--line-soft); background: none; color: var(--text); } .teach-back{ display: block; margin: 16px auto 0; min-height: 44px; }
+  .taught{ display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px 16px; } .taught + .taught{ border-top: 1px solid var(--line-soft); } .taught span{ flex: 1; min-width: 0; overflow-wrap: anywhere; } .taught b, .taught small{ display: block; color: var(--text); font-size: 13.5px; line-height: 1.4; } .taught small{ margin-top: 3px; color: var(--muted-strong); font-size: 12.5px; } .taught button{ flex: none; min-height: 40px; font-size: 13.5px; }
+  /* The mind, in the corner: under every full page (900 and up), over the page itself. */
+  .mind{ position: fixed; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 850; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; transition: visibility 0s .8s, opacity .2s .8s; } .mind[hidden], .mind-card[hidden]{ display: none; } .mind > *{ pointer-events: auto; }
+  .mind-btn{ display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: none; border-radius: 50%; background: var(--text); color: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.28); cursor: pointer; } .mind-btn svg{ width: 26px; height: 26px; }
+  .mind-card{ position: relative; width: min(310px, calc(100vw / var(--app-zoom, 1) - 32px)); border: 1.5px solid var(--line-soft); border-radius: 18px 18px 4px 18px; background: var(--surface); color: var(--text); box-shadow: 0 10px 34px rgba(0,0,0,.24); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
+  .mind-open{ display: block; width: 100%; padding: 14px 52px 16px 14px; border: none; border-radius: inherit; background: none; color: inherit; font: 500 14.5px/1.45 'Inter', sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; } .mind-open small{ display: block; margin-top: 6px; color: var(--muted-strong); font-size: 12.5px; } .mind-open small[hidden]{ display: none; }
+  .mind-from{ display: flex; align-items: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted-strong); } .mind-from b{ color: var(--text); } .mind-face{ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--surface); } .mind-face svg{ width: 17px; height: 17px; }
+  .mind-x{ position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none; background: none; color: var(--text); cursor: pointer; } .mind-x svg{ width: 16px; height: 16px; }
+  .mind-btn:focus-visible, .mind-open:focus-visible, .mind-x:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  /* On a computer it sits beside the button, below the Calculator's keys. */
+  @media (min-width: 1024px){ .mind{ flex-direction: row; } .mind-card{ width: 400px; } .mind-open{ padding-top: 11px; padding-bottom: 12px; } .mind-from{ margin-bottom: 6px; } }
+  @keyframes mind-in{ from{ opacity: 0; transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce){ .mind-card{ animation: none; } }
+  /* Room under the last card, and out of the way of the keyboard while something is typed. It comes back a moment later, never
+     under a finger that is pressing a button. */
+  .wrap:has(#mind:not([hidden])){ padding-bottom: 84px; }
+  @media (max-width: 700px){ .wrap:has(input:not([type="checkbox"]):not([type="date"]):focus, textarea:focus) .mind{ visibility: hidden; opacity: 0; transition: none; } }
   .story-days{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
   .story-days button{ min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: none; color: var(--text); font: 700 13.5px 'Inter', sans-serif; cursor: pointer; }
   .story-days button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); }
