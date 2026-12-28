@@ -9443,9 +9443,25 @@
     if(!$('#askForm')){
       body._html = 'ask';
       body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><input type="text" id="askBox" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question" /><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
+      $('#askBox').addEventListener('input', askTyped);
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; ask(q); } });
     }
     $('#askLog').innerHTML = askHtml();
+  }
+  // "189499" becomes 189,499 as it's typed. Alone or in a sum, from 4 figures; inside a sentence from 5, so that a year
+  // stays a year. Phone and account numbers (starting with 0, or 10 figures and more), dates and "20k" are left alone.
+  function askCommas(text){
+    const raw = text.replace(/(\d),(?=\d)/g, '$1'), sum = /^[\d\s.,+\-–−*×x÷/()%=₦]+$/i.test(raw);
+    if(/\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/.test(raw)) return raw;
+    return raw.replace(/(^|[^\d.])(\d+)(?=(\.\d*)?(.?))/g, (all, before, n, dec, next) => n[0] === '0' || n.length > 9 || n.length < (sum ? 4 : 5) || (/[a-z]/i.test(next) && !(sum && /x/i.test(next))) || /[a-z]/i.test(before) ? all : before + n.replace(/\B(?=(\d{3})+$)/g, ','));
+  }
+  function askTyped(e){
+    const box = e.target; if(e.isComposing) return;
+    const now = askCommas(box.value); if(now === box.value) return;
+    // The cursor stays after the same figure or letter.
+    let left = box.value.slice(0, box.selectionStart).replace(/(\d),(?=\d|$)/g, '$1').length, at = 0;
+    for(; at < now.length && left > 0; at++) if(!(now[at] === ',' && /\d/.test(now[at - 1] || '') && /\d/.test(now[at + 1] || ''))) left--;
+    box.value = now; box.setSelectionRange(at, at);
   }
   // Each shop's profit in a period, for an owner with more than one. The others' transactions are fetched for this,
   // and go back RECENT_DAYS. null: there's only one shop, or the question is about part of this one.
