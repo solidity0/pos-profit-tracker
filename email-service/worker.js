@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Triumph Enterprise. All rights reserved. See LICENSE.
 // Ledger's email service (a Cloudflare Worker): sends the password reset, "confirm your
 // email" and change-of-email emails from Ledger's Gmail, in Ledger's own words, with links that open Ledger's own page.
-// It also emails owners their weekly backup and the summary of their day.
+// It also emails owners their weekly backup and the summary of their day, and alerts their phone when a report
+// comes out short or over.
 // Firebase still creates the one-time codes; it just no longer writes or sends the emails.
 // Deploy steps are in README.md. The two keys are Cloudflare secrets, never in this file.
 import { openMail } from './smtp.js';
@@ -263,6 +264,59 @@ async function ownerEmails(env, path, body, user, reply){
   return reply(200, { ok:true });
 }
 
+// ---------- alerts on the owner's phone (Web Push: RFC 8291 and 8292) ----------
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const joined = (...l) => { const out = new Uint8Array(l.reduce((n, x) => n + x.length, 0)); let at = 0; for(const x of l){ out.set(x, at); at += x.length; } return out; };
+const text8 = (s) => new TextEncoder().encode(s);
+async function hkdf(salt, ikm, info, length){
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name:'HKDF', hash:'SHA-256', salt, info }, key, length * 8));
+}
+// Only the phone can read it: not Apple, Google or whoever carries it there.
+async function sealed(phone, message){
+  const theirs = unb64(phone.p256dh), pair = await crypto.subtle.generateKey({ name:'ECDH', namedCurve:'P-256' }, true, ['deriveBits']);
+  const mine = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name:'ECDH', public: await crypto.subtle.importKey('raw', theirs, { name:'ECDH', namedCurve:'P-256' }, false, []) }, pair.privateKey, 256));
+  const ikm = await hkdf(unb64(phone.auth), shared, joined(text8('WebPush: info\0'), theirs, mine), 32), salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, text8('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']);
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv: await hkdf(salt, ikm, text8('Content-Encoding: nonce\0'), 12) }, key, joined(text8(message), new Uint8Array([2]))));
+  return joined(salt, new Uint8Array([0, 0, 16, 0, mine.length]), mine, body);
+}
+async function pushPass(env, origin){
+  const p = unb64(env.PUSH_KEY), key = await crypto.subtle.importKey('jwk', { kty:'EC', crv:'P-256', x: b64url(p.slice(1, 33)), y: b64url(p.slice(33)), d: env.PUSH_PRIVATE_KEY.trim() }, { name:'ECDSA', namedCurve:'P-256' }, false, ['sign']);
+  const unsigned = b64urlText(JSON.stringify({ typ:'JWT', alg:'ES256' })) + '.' + b64urlText(JSON.stringify({ aud: origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + env.SENDER_EMAIL }));
+  return unsigned + '.' + b64url(await crypto.subtle.sign({ name:'ECDSA', hash:'SHA-256' }, key, text8(unsigned)));
+}
+// The services the phones' own browsers use. Nothing is ever sent anywhere else.
+const PUSH_HOSTS = /^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
+async function pushTo(env, phone, message){
+  const url = new URL(phone.endpoint);
+  if(url.protocol !== 'https:' || !PUSH_HOSTS.test(url.hostname)) return false;
+  const res = await (env.PUSH_FETCH || fetch)(url.href, { method:'POST', body: await sealed(phone, JSON.stringify(message)), headers: { 'Content-Type':'application/octet-stream', 'Content-Encoding':'aes128gcm', TTL:'86400', Urgency:'high', Authorization: `vapid t=${await pushPass(env, url.origin)}, k=${env.PUSH_KEY}` } });
+  return res.ok;
+}
+const PARTS = { opening:'Morning', openingTo:'Morning handover', afternoon:'Afternoon', afternoonTo:'Afternoon handover', evening:'Evening', eveningTo:'Evening handover', closing:'Night', closingTo:'Night handover' };
+// Asked for by whoever saved the report. The report, who saved it and the owner's phones are read from the
+// database as that person, so it can only be about a report that is there, in their own shop.
+async function alertOwner(env, body, user, reply){
+  const id = body.business, diff = body.diff;
+  if(typeof body.day !== 'string' || !DAY_RE.test(body.day) || !Object.hasOwn(PARTS, String(body.part)) || typeof id !== 'string' || !/^[A-Za-z0-9]{1,128}(-([2-9]|10))?$/.test(id)
+    || typeof diff !== 'number' || !Number.isFinite(diff) || Math.abs(diff) >= 1e12) return reply(400, { error:'bad_request' });
+  const [biz, day, alerts] = await Promise.all([readAs(env, body.idToken, `businesses/${id}`), readAs(env, body.idToken, `businesses/${id}/counts/${body.day}`), readAs(env, body.idToken, `businesses/${id}/settings/alerts`)]);
+  if(!biz) return reply(403, { error:'forbidden' });
+  const report = day && day[body.part] && day[body.part].mapValue && day[body.part].mapValue.fields;
+  if(!report || strOf(report.by) !== user.localId) return reply(404, { error:'no_report' });
+  let phones = []; try{ phones = JSON.parse(strOf(alerts && alerts.phones)); }catch(e){}
+  phones = (Array.isArray(phones) ? phones : []).filter(p => p && ['endpoint', 'p256dh', 'auth'].every(k => typeof p[k] === 'string' && p[k].length < 1000)).slice(0, 5);
+  if(!phones.length) return reply(200, { ok:true, sent:0 });
+  if(!await allowed(env.ADDRESS_LIMIT, `alert:${id}:${body.day}:${body.part}`)) return reply(429, { error:'slow_down' });
+  const name = strOf(((await readAs(env, body.idToken, `businesses/${id}/staff/${user.localId}`)) || {}).name), corrected = !!report.firstBy;
+  const message = { title: `${corrected ? 'Corrected: ' : ''}${PARTS[body.part]} ${Math.abs(diff) < 1 ? 'balanced' : diff < 0 ? `short by ${naira(-diff)}` : `over by ${naira(diff)}`}`,
+    body: [strOf(biz.name), name && `saved by ${name}`, dayText(body.day)].filter(Boolean).join(' · '), tag: `${id}:${body.day}:${body.part}` };
+  const sent = await Promise.all(phones.map(p => pushTo(env, p, message).catch(()=> false)));
+  return reply(200, { ok:true, sent: sent.filter(Boolean).length });
+}
+
 // Limits are off only where the binding doesn't exist (they're set in wrangler.toml).
 async function allowed(limiter, key){
   if(!limiter) return true;
@@ -285,7 +339,7 @@ export default {
     if(request.method === 'OPTIONS') return new Response(null, { status:204, headers:cors });
     if(request.method !== 'POST') return reply(405, { error:'method' });
     const path = new URL(request.url).pathname;
-    if(!['/reset', '/verify', '/change-email', '/backup', '/summary'].includes(path)) return reply(404, { error:'not_found' });
+    if(!['/reset', '/verify', '/change-email', '/backup', '/summary', '/alert'].includes(path)) return reply(404, { error:'not_found' });
 
     const raw = await request.text();
     if(raw.length > (path === '/backup' ? MAX_BACKUP : MAX_BODY)) return reply(413, { error:'too_large' });
@@ -309,6 +363,10 @@ export default {
         const user = await lookupUser(env, body.idToken);
         if(!user || !user.email) return reply(401, { error:'bad_token' });
         return await ownerEmails(env, path, body, user, reply);
+      }
+      if(path === '/alert'){
+        const user = await lookupUser(env, body.idToken);
+        return user ? await alertOwner(env, body, user, reply) : reply(401, { error:'bad_token' });
       }
       // The Google token is needed next, so it's fetched at the same time. If that fails, the next use reports it.
       const [user] = await Promise.all([lookupUser(env, body.idToken), googleToken(env).catch(()=>{})]);

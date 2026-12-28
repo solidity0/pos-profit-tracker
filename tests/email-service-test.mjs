@@ -1,6 +1,6 @@
 // Tests for the email service, against the local Auth emulator. Run via ./run.sh.
 import { createVerify } from 'node:crypto';
-import { startEmailService, APP_ORIGIN } from './email-service-harness.mjs';
+import { startEmailService, testPhone, APP_ORIGIN } from './email-service-harness.mjs';
 
 let failures = 0;
 const check = (label, ok, extra='') => { if(!ok) failures++; console.log(`${ok?'PASS':'FAIL'}  ${label}${extra?'  ['+extra+']':''}`); };
@@ -204,6 +204,23 @@ check('a corrected Night report says so', latest().subject === 'Corrected: Your 
 n = sent();
 check('someone outside the business cannot send one', await ask('/summary', summary, { idToken: other.idToken }) === 403 && sent() === n);
 check('figures that are not numbers are refused', await ask('/summary', summary, { figures: { ...summary.figures, profit:'<b>1</b>' } }) === 400 && await ask('/summary', summary, { business:'../users' }) === 400 && sent() === n);
+// Alerts on the owner's phone.
+const phone = testPhone(), oldPhone = testPhone('https://fcm.googleapis.com/gone'), evil = testPhone('https://evil.example/steal'), pushes = () => two.state.pushes;
+await emu.adminWrite(`businesses/${B}/settings/alerts`, F({ phones: JSON.stringify([phone.sub, oldPhone.sub, evil.sub]) }));
+await emu.adminWrite(`businesses/${B}/counts/${day}`, F({ day, opening: { by: B, atMs: 1 }, evening: { by: worker.localId, atMs: 2 }, closing: { by: worker.localId, firstBy: worker.localId, atMs: 3 } }));
+const alert = { idToken: worker.idToken, business: B, day, part: 'evening', diff: -1500 };
+check('a short report saved by staff alerts the owner\'s phone', await ask('/alert', alert) === 200 && pushes().some(p => p.url === phone.sub.endpoint), JSON.stringify(pushes().map(p => p.url)));
+const got = pushes().find(p => p.url === phone.sub.endpoint), note = got && phone.read(got.body);
+check('...which only that phone can read', !!note && note.title === 'Evening short by ₦1,500' && /^.+ · saved by Helper · 27 Dec 2026$/.test(note.body), JSON.stringify(note));
+check('...signed by Ledger, for that service only, and sent at once', got.signed && got.claims.aud === 'https://web.push.apple.com' && got.claims.exp - Date.now() / 1000 < 86400 && got.k === two.env.PUSH_KEY && got.headers.Urgency === 'high' && got.headers['Content-Encoding'] === 'aes128gcm');
+check('...never sent anywhere but a phone\'s own service', !pushes().some(p => /evil/.test(p.url)));
+let nPushes = pushes().length;
+check('one that is over says so', await ask('/alert', alert, { diff: 200 }) === 200 && phone.read(pushes().filter(p => p.url === phone.sub.endpoint).at(-1).body).title === 'Evening over by ₦200');
+check('a corrected one too', await ask('/alert', alert, { part: 'closing', diff: 0 }) === 200 && phone.read(pushes().filter(p => p.url === phone.sub.endpoint).at(-1).body).title === 'Corrected: Night balanced');
+nPushes = pushes().length;
+check('nobody can alert about a report they did not save', await ask('/alert', alert, { part: 'opening' }) === 404 && await ask('/alert', alert, { part: 'afternoon' }) === 404 && pushes().length === nPushes);
+check('...nor from outside the business', await ask('/alert', alert, { idToken: other.idToken }) === 403 && await ask('/alert', alert, { idToken: 'x' }) === 401 && pushes().length === nPushes);
+check('...nor with a made-up report or amount', await ask('/alert', alert, { part: '__proto__' }) === 400 && await ask('/alert', alert, { diff: 'lots' }) === 400 && await ask('/alert', alert, { business: '../users' }) === 400 && pushes().length === nPushes);
 // An owner's second shop.
 const B2 = B + '-2';
 await emu.adminWrite(`businesses/${B2}`, F({ name:'Ada Second', ownerUid: B, ownerName:'Ada', ownerEmail:'shop-owner@test.com' }));

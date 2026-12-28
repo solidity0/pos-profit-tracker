@@ -4441,7 +4441,7 @@
   // Before signing out, note "away" (best effort: the next write may be refused once signed out).
   function signOutNow(){
     if(presenceTimer) writePresence(false);
-    stopPresence();
+    stopPresence(); dropAlerts();
     return fb.signOut(fb.auth);
   }
 
@@ -5935,8 +5935,9 @@
     if(said.length) data.asked = said.slice(-6);
     armTapTwice($('#countSaveBtn'), 'Save ' + name, 'Tap again to save', ()=>{
       if(part === 'closing') noteSummary(day);
+      noteAlert(day, part, data.atMs);
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
-        .then(()=>{ if(part === 'closing') sendDueSummary(); })
+        .then(()=>{ if(part === 'closing') sendDueSummary(); sendDueAlerts(); })
         .catch(err => fail('Not saved: ' + err.message));
       countEditing = false; showDoubt(''); doubts = []; doubted = '';
       cashStatus('#countStatus', name + ' saved ✓', 'deepgreen');
@@ -6470,7 +6471,8 @@
   }
   async function checkMails(){
     if(!fb || !role || !reachable()) return;
-    await sendDueSummary();
+    await sendDueSummary(); await sendDueAlerts();
+    if(role === 'owner') await keepAlerts();
     if(role !== 'owner' || !mailOn('autoBackup') || !txReady || olderState !== 'loaded') return;
     const run = mailRun;
     await readLastBackup(); // another phone may have sent it
@@ -6542,8 +6544,84 @@
     }catch(e){} // tried again shortly
     finally{ summaryBusy = false; }
   }
+  // ---------- Alerts on the owner's phone ----------
+  // The phone that saves a report short or over tells the service, once the report is online. Until then it's remembered here.
+  const PUSH_KEY = 'BKI4hA5RPbYuAu5mvrqCJeA4YIr5crDVuath9FiIl6k5M9p5HR-yGqBzhlvR4z4Le7JLluK2_84rI4Fq8LsHSE4';
+  const alertKey = () => LS_PREFIX + 'alertDue_' + bizId, alertOn = () => LS_PREFIX + 'phoneAlerts_' + currentUser.uid;
+  const alertsDue = () =>{ try{ const l = JSON.parse(localStorage.getItem(alertKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } };
+  const keepDue = l =>{ try{ if(l.length) localStorage.setItem(alertKey(), JSON.stringify(l.slice(-20))); else localStorage.removeItem(alertKey()); }catch(e){} };
+  let alertBusy = false, alertSaying = '';
+  function noteAlert(day, part, atMs){ if(role === 'staff') keepDue(alertsDue().filter(x => x.day !== day || x.part !== part).concat({ day, part, atMs, uid: currentUser.uid })); }
+  async function sendDueAlerts(){
+    if(alertBusy || !MAIL_AUTO || !fb || role !== 'staff' || !txReady || !countsReady || !pendingReady || !reachable()) return;
+    alertBusy = true;
+    const shop = bizId;
+    try{
+      for(const x of alertsDue()){
+        const drop = () => keepDue(alertsDue().filter(y => y.day !== x.day || y.part !== x.part || y.atMs !== x.atMs)), r = (counts[x.day] || {})[x.part];
+        if(x.uid !== currentUser.uid || !r || r.atMs !== x.atMs || Date.now() - x.atMs > 2 * 86400e3){ drop(); continue; } // changed since, or too old to matter
+        const diff = diffOf(x.day, x.part);
+        if(diff === null || (Math.abs(diff) < 1 && !r.firstBy)){ drop(); continue; }
+        const sent = await postEmailService('/alert', { idToken: await currentUser.getIdToken(), business: shop, day: x.day, part: x.part, diff: money2(diff) });
+        if(shop !== bizId || !role) return;
+        if(sent) drop();
+      }
+    }catch(e){} // tried again shortly
+    finally{ alertBusy = false; }
+  }
+  window.addEventListener('online', ()=> setTimeout(sendDueAlerts, 3000));
+  const alertsWork = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const wantsAlerts = () =>{ try{ return localStorage.getItem(alertOn()) === '1'; }catch(e){ return false; } };
+  const alertsHere = () => role === 'owner' && alertsWork() && Notification.permission === 'granted' && wantsAlerts();
+  // Every shop of the owner's keeps the list of phones to alert (the 5 newest).
+  async function listPhone(sub, on){
+    const me = sub.toJSON(), phone = { endpoint: me.endpoint, p256dh: me.keys.p256dh, auth: me.keys.auth };
+    for(const s of shopList()){
+      const ref = fb.doc(fb.db, 'businesses', s.id, 'settings', 'alerts'), snap = await fb.getDoc(ref); let l = [];
+      try{ l = JSON.parse(snap.data().phones); }catch(e){}
+      if(on ? l.some(p => p.endpoint === phone.endpoint) : !l.some(p => p.endpoint === phone.endpoint)) continue;
+      await fb.setDoc(ref, { phones: JSON.stringify((on ? [phone] : []).concat(l.filter(p => p.endpoint !== phone.endpoint)).slice(0, 5)) });
+    }
+  }
+  async function setPhoneAlerts(on){
+    alertSaying = '';
+    try{
+      if(on && await Notification.requestPermission() !== 'granted'){ alertSaying = "Alerts are blocked for Ledger. Allow them in this phone's settings, then switch this on again."; return renderAlerts(); }
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no)=> setTimeout(no, 10000, new Error('worker')))]);
+      let sub = await reg.pushManager.getSubscription();
+      if(on){
+        const key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        // One made with an older key can't be used any more.
+        if(sub && sub.options && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) !== String(key)){ await sub.unsubscribe(); sub = null; }
+        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        await listPhone(sub, true);
+        localStorage.setItem(alertOn(), '1');
+      }else{
+        localStorage.removeItem(alertOn());
+        if(sub){ await sub.unsubscribe(); await listPhone(sub, false); }
+      }
+    }catch(e){ alertSaying = on ? "Couldn't switch it on. Check your internet connection and try again." : ''; }
+    renderAlerts(); if(sheet === 'bell') renderSheet();
+  }
+  // On each opening: the phone's address can change, and a new shop has no list yet.
+  let alertsKept = '';
+  async function keepAlerts(){ const now = currentUser.uid + shopList().length; if(alertsKept !== now && alertsHere()){ alertsKept = now; await setPhoneAlerts(true); } }
+  // Signed out, this phone stops at once: the next person to use it isn't the owner.
+  async function dropAlerts(){
+    if(!alertsWork()) return;
+    try{ const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe(); }catch(e){}
+  }
+  function renderAlerts(){
+    if(role !== 'owner') return;
+    $('#phoneAlerts').checked = alertsHere(); $('#phoneAlerts').disabled = !alertsWork();
+    $('#phoneAlertsHint').textContent = alertSaying || (alertsWork() ? 'It comes the moment a staff member saves the report, even when Ledger is closed. It shows on the lock screen. Sign out, and it stops on this phone.'
+      : /iPhone|iPad/.test(navigator.userAgent) ? 'On an iPhone, add Ledger to your Home Screen first: in Safari tap Share, then Add to Home Screen. Open Ledger from there and come back here.' : "This browser can't show alerts. Open Ledger in Chrome.");
+  }
+  $('#phoneAlerts').addEventListener('change', async ()=>{ const box = $('#phoneAlerts'), on = box.checked; box.disabled = true; await setPhoneAlerts(on); });
+  if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e =>{ if(e.data === 'bell' && role === 'owner' && sheet !== 'bell') openSheet('bell'); });
   function renderMails(){
     if(role !== 'owner') return;
+    renderAlerts();
     $('#autoBackup').checked = mailOn('autoBackup');
     $('#dailySummary').checked = mailOn('dailySummary');
     const to = (currentUser && currentUser.email) || 'your email';
@@ -7305,6 +7383,7 @@
     const b = e.target.closest('button');
     if(!b) return;
     if(b.dataset.sheet){ if(b.dataset.sheet === 'story') storyDay = null; if(b.dataset.sheet === 'teach') teachOpen = null; return openSheet(b.dataset.sheet); }
+    if(b.dataset.alerts){ b.disabled = true; return setPhoneAlerts(true); }
     if(b.dataset.teach || b.dataset.untaught) return teachClick(b);
     if(b.dataset.ask === 'Teach Ledger more'){ teachOpen = null; return openSheet('teach'); }
     if(b.dataset.ask === 'Show me' && askLog.length && askLog[askLog.length - 1].note) return openNotice(askLog[askLog.length - 1].note);
@@ -9418,7 +9497,8 @@
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const story = role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Questions, sums, and your report</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="teach">${ICON('<path d="M3 8.500L12 4l9 4.500-9 4.500z"/><path d="M7 10.800V16c3 2.300 7 2.300 10 0v-5.200M21 8.500V14"/>')}<span><b>Teach Ledger</b><small>${questionsLeft().length ? `${questionsLeft().length} question${questionsLeft().length === 1 ? '' : 's'} to answer` : 'Give it answers for your staff'}</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Sums, your report, and what to do</small></span>${GO_ICON}</button></div>`;
+    const offer = role === 'owner' && alertsWork() && !alertsHere() ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-alerts="on">${ICON('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M12 7v5M12 14.500h.01"/>')}<span><b>Alert this phone</b><small>${escapeHtml(alertSaying || 'When a report is short or over, even with Ledger closed')}</small></span>${GO_ICON}</button></div>` : '';
+    const story = offer + (role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Questions, sums, and your report</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="teach">${ICON('<path d="M3 8.500L12 4l9 4.500-9 4.500z"/><path d="M7 10.800V16c3 2.300 7 2.300 10 0v-5.200M21 8.500V14"/>')}<span><b>Teach Ledger</b><small>${questionsLeft().length ? `${questionsLeft().length} question${questionsLeft().length === 1 ? '' : 's'} to answer` : 'Give it answers for your staff'}</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Sums, your report, and what to do</small></span>${GO_ICON}</button></div>`);
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');

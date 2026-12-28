@@ -6,13 +6,13 @@ const AUTH = `http://127.0.0.1:${AUTH_PORT}`;
 const DB = `http://127.0.0.1:${DB_PORT}`;
 const WEB = `http://127.0.0.1:${WEB_PORT}`;
 // The app only knows the usual emulator ports; point the copy a test loads at this suite's.
-// The PDF library comes from node_modules, so a slow connection can't hold up a page.
+// The PDF library comes from node_modules, and the fonts are left out, so a slow connection can't hold up a page.
 const JSPDF = require('path').join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js');
 function usePorts(context){
   const code = require('fs').readFileSync(require('path').join(__dirname, '../app.js'), 'utf8')
     .replace("'http://127.0.0.1:9099'", `'${AUTH}'`).replace("'http://127.0.0.1:9099'", `'${AUTH}'`).replace("'http://127.0.0.1:9099'", `'${AUTH}'`)
     .replace("'127.0.0.1', 8080", `'127.0.0.1', ${DB_PORT}`);
-  return Promise.all([context.route('https://cdnjs.cloudflare.com/ajax/libs/jspdf/**', r => r.fulfill({ path: JSPDF, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } })), context.route(/\/app\.js(\?|$)/, r => r.fulfill({ body: code, contentType: 'text/javascript' }))]);
+  return Promise.all([context.route('https://fonts.googleapis.com/**', r => r.abort()), context.route('https://cdnjs.cloudflare.com/ajax/libs/jspdf/**', r => r.fulfill({ path: JSPDF, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } })), context.route(/\/app\.js(\?|$)/, r => r.fulfill({ body: code, contentType: 'text/javascript' }))]);
 }
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 
