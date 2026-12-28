@@ -10649,6 +10649,9 @@
     if(/^(nextidea|whyso)$/.test(b.ask) && !talk) return b.ask === 'whyso' ? null : / ideas? /.test(said) ? { mine: meanSay({ ...b, ask: 'ideas' }, null) } : least < .66 ? { mine: { text: 'Another what?', lines: [], next: ['Give me an idea', 'Tell me a story', 'Tell me a joke', 'Give me a riddle'] } } : null;
     // One word in common is not a meaning, and a few are plainly about something else.
     if((b.keys < 2 && b.score < .9) || (MEAN_NOT[b.ask] && MEAN_NOT[b.ask].test(said))) return null;
+    // "A customer didn't pay, what do I do?" asks for the steps, not for a list.
+    if(b.ask[0] === '=' && !/^=how (do i|much cash should)/.test(b.ask) && / (what|how) (do|can|should|must|to) (i |we )?(do|handle|stop|get|make|fix|solve|add|remove|delete|record|log) /.test(said)) return null;
+    if(b.ask === 'windfall' && !/ (won|win|got|get|gave|gift|bonus|have|received|inherited|inheritance|invest|extra|came into|found|do with) /.test(said)) return null;
     if(b.found.amt && b.ask !== 'windfall') return null; // an amount named is for the records or the fee table
     if(role !== 'owner' && /^=(how was business|what needs my)/.test(b.ask)){ if(/^=what/.test(b.ask)) return { mine: meanSay({ ...b, ask: 'todo' }, talk) }; return { q: 'how am i doing' }; }
     if(b.ask[0] === '='){
