@@ -165,7 +165,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...whether the owner is online', await staffAsk('is the owner online', /(is|is not) online now/), await sp.innerText('#askLog'));
   check('...and be advised when the owner is away', await staffAsk('customer is shouting at me', /Stay calm, and let them speak first\.[\s\S]*the owner will call/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-advice.png') });
-  check('staff can ask for a story, which ends with a question', await staffAsk('tell me a story', /\?$/) && (await sp.locator('.ask-tale span').count()) === 3 && /Left from one customer\s*₦[\d,.]+/.test(await sp.innerText('.ask-tale dl')) && (await sp.locator('.ask-next.pick button').count()) === 3, await sp.innerText('#askLog'));
+  check('staff can ask for a story, which ends with a question', await staffAsk('tell me a story', /\?$/) && (await sp.locator('.ask-tale span').count()) === 3 && /₦5,000 withdrawal\s*₦150[\s\S]*Left from 8 customers\s*₦[\d,.]+/.test(await sp.innerText('.ask-tale dl')) && !/auto.?sav/i.test(await sp.innerText('.ask-tale dl')) && (await sp.locator('.ask-next.pick button').count()) === 3, await sp.innerText('#askLog'));
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story.png') });
   check('...fits the screen', await sp.evaluate(()=> [...document.querySelectorAll('.ask-tale span, .ask-tale dl div, .ask-next.pick button')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth)));
   await sp.locator('.ask-next.pick button').first().click();
