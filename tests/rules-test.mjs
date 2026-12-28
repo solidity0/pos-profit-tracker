@@ -187,6 +187,30 @@ console.log('--- activity (everyone notes their own; only the owner reads; nobod
   await expect("another owner reads A's activity", false, ()=>getDocs(collection(db.B,'businesses',A,'activity')));
 }
 
+console.log('--- notes (the team leaves them for whoever takes over; nobody rewords one)');
+{
+  const at = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'notes', id), note = (by, extra={}) => ({ text:'Change is finished', by, at:serverTimestamp(), to:null, about:null, seen:{}, done:false, ...extra });
+  await expect('staff leaves a note', true, ()=>setDoc(at('SA','n1'), note(SA)));
+  await expect('staff leaves a note as someone else', false, ()=>setDoc(at('SA','n2'), note(A)));
+  await expect('staff leaves one with a time of their own', false, ()=>setDoc(at('SA','n2'), note(SA, { at:new Date(0) })));
+  await expect('staff leaves an empty one', false, ()=>setDoc(at('SA','n2'), note(SA, { text:'' })));
+  await expect('staff leaves a very long one', false, ()=>setDoc(at('SA','n2'), note(SA, { text:'x'.repeat(601) })));
+  await expect('staff leaves one with something extra', false, ()=>setDoc(at('SA','n2'), note(SA, { x:1 })));
+  await expect('staff leaves one already marked read', false, ()=>setDoc(at('SA','n2'), note(SA, { seen:{ [A]:1 } })));
+  await expect('the owner leaves one', true, ()=>setDoc(at('A','n3'), note(A, { to:SA, about:'2026-12-27:opening' })));
+  await expect('staff reads the notes', true, ()=>getDocs(collection(db.SA,'businesses',A,'notes')));
+  await expect('staff marks one as read', true, ()=>updateDoc(at('SA','n3'), { [`seen.${SA}`]:serverTimestamp() }));
+  await expect('staff marks one read for someone else', false, ()=>updateDoc(at('SA','n1'), { [`seen.${A}`]:serverTimestamp() }));
+  await expect('staff rewords their own', false, ()=>updateDoc(at('SA','n1'), { text:'Something else' }));
+  await expect("staff takes down the owner's", false, ()=>updateDoc(at('SA','n3'), { done:true }));
+  await expect('staff takes down their own', true, ()=>updateDoc(at('SA','n1'), { done:true }));
+  await expect('...and cannot put it back', false, ()=>updateDoc(at('SA','n1'), { done:false }));
+  await expect("the owner takes down a staff member's", true, async()=>{ await setDoc(at('SA','n4'), note(SA)); await updateDoc(at('A','n4'), { done:true }); });
+  await expect('staff deletes one', false, ()=>deleteDoc(at('SA','n1')));
+  await expect("another owner reads A's notes", false, ()=>getDocs(collection(db.B,'businesses',A,'notes')));
+  await expect("a stranger leaves one in A", false, ()=>setDoc(at('X','x1'), note(X)));
+}
+
 console.log('--- pending (the team adds and records payments; corrections leave a record; only the owner removes)');
 {
   const owed = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'pending', id);

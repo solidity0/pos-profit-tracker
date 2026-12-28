@@ -21,6 +21,7 @@ let NOW = 0;
 class Clock extends Date { constructor(...a){ if(a.length) super(...a); else super(NOW); } static now(){ return NOW; } }
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const app = new Function('Date', 'dayKey', 'toDateInputValue', 'fmt', 'dayText', 'stampText', 'providerDisplay', `let pendingOpen = [], pendingRecent = [], counts = {}, transactions = [], settings = {}, currentUser = null, movedFrom = null, moved = [];
+const countTerminals = () => [], PROVIDERS = [];  // what a transfer costs is checked in ask-test.cjs
 ${code}
 return { set: o =>{ counts = o.counts; transactions = o.tx.slice(); settings = o.settings; currentUser = { uid: o.user }; pendingOpen = o.pending; }, fillReport, diffOf, countCompare, partBefore, comparedWith, oldPaid, whyOff, countDoubts };`)(Clock, dayKey, dayKey, n => '₦' + n.toLocaleString('en-US'), d => d, ms => dayKey(new Date(ms)) + ' · ' + new Date(ms).toTimeString().slice(0, 5), p => p === 'Opay' ? 'OPay' : p);
 
