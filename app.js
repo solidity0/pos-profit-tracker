@@ -8501,17 +8501,54 @@
     if(own && x.v && x.v.cls !== 'ok') (x.why || []).slice(0, 2).forEach(w => lines.push(w.text));
     if(x.doubt && !lines.includes(x.doubt)) lines.push(x.doubt + ' Check it before you save.');
     if(!own && !x.doubt) lines.push('Nothing looks wrong with the figures. Ledger will tell you if it balances once it is saved.');
-    return { text: own && x.v ? `${first || ''}${name}: ${x.v.text.replace(' ✓', '')}.` : `${first || ''}Your ${name} report comes to ${fmt(x.total)}.`, draft: `${name} report${day}`, rows, lines, say: `This is a draft. It is not in Daily Reports yet.`, next: ['Put it in Daily Reports', 'Change cash at hand', 'Start the report again'] };
+    return { text: own && x.v ? `${first || ''}${name}: ${x.v.text.replace(' ✓', '')}.` : `${first || ''}Your ${name} report comes to ${fmt(x.total)}.`, draft: `${name} report${day}`, rows, lines, say: `This is a draft. It is not in Daily Reports yet.`, next: ['Put it in Daily Reports', 'What should I check?', 'Change cash at hand', 'Start the report again'] };
   }
+  // Wanting to work out a report, however it's said: "calculate the morning acc before I open", "let me see what I have
+  // before we start", "we are about to close". Asking about a saved one ("check the morning report") is not that.
+  function draftWanted(said){
+    const any = re => re.test(said);
+    if(any(/ (who|when|why|did|didnt|not|was|were|download|pdf|send|password|email|yesterday|last (week|month)) | (customers?|bank|his|her|their|new|an?|staff) (bank )?(account|acc) | (account|acc) (number|name|details?|statement|officer|balance of) | (close|open) (the |this |my )?(calculator|settings|app|ledger|chat|account with) /)) return false;
+    const acc = any(/ (reports?|accounts?|accs?|accts?|accounting|books|shift|figures?|balancing) /), part = any(/ (morning|afternoon|evening|night|opening|closing) /), doing = any(/ (calculat\w*|calc|work(ing)? ?out|prepar\w*|creat\w*|make|mak|do|doing|start\w*|draft|build|balance|balancing|begin|count\w*|enter\w*|write|writing|fill|sum|add|tally|settle|reconcile|arrange|carry( it)? out|run|finish|rush) /);
+    const have = any(/ (what|how much|everything|all|the money|the cash|money|cash|balances?|terminals?) (all )?(is |that |it |are )?(i|we|the shop|dey|with me|at hand|on ground|in the shop)( now)?( get| have| has| dey| hold)? /) || any(/ (my|our|the) (balances?|money|cash|terminals?) /), before = any(/ (before|b4|then|until) .*(open\w*|clos\w*|start\w*|resum\w*|save|submit|enter|customers?|leave|go home|hand over|work) /);
+    if(any(/ rough /) && (acc || part)) return true;
+    if(acc && doing && (part || before || any(/ (here|first|inside|with you|in this chat|on this chat|in here|in there) /) || any(/ (my|our|the|today|todays) (daily |own )?(reports?|accounts?|accs?|accts?|books|shift) /))) return true;
+    if(doing && part && any(/ (first|before|now|here|own) /) && said.trim().split(' ').length < 12 && !any(/ (profit|sales|charges?|transactions?|story|prayer|good) /)) return true;
+    if((have || acc) && (before || any(/ (on ground|at hand) (now|first|today) /)) && !any(/ (profit|sales|owes?|owing|pay|salary|charge) /)) return true;
+    if(doing && any(/ (everything|all) (that )?(i|we) (have|get)( now| here| at hand)* $/)) return true;
+    // "Morning acc", "opening account": on its own, when it isn't in yet.
+    if(/^ (the |todays |my )?(morning|afternoon|evening|night|opening|closing) (acc|acct|account|accounts|accounting|balancing)( first| now| please| here)? $/.test(said)){ const p = draftPart(said), c = counts[dayKey(new Date())] || {}; return !!p && !c[p]; }
+    return any(/ (about to|ready to|want to|wan|wanna|going to|time to|lets|let us|its time to|preparing to) (open|close|resume|start work|hand over)( up)?( the| my| our)?( shop| store| kiosk| work)?( now| today| for the day| for today| up)* $/);
+  }
+  const draftPart = said => askPart(said.trim().split(' ')) || (/ opening | (before|to|lets|let us) (i |we |you )?(open|resume|start work) | b4 (i |we )?open | wan open /.test(said) ? 'opening' : / closing | (close|closing) (the shop |shop |up )?for (the day|today) /.test(said) ? 'closing' : null);
   // Which report comes next: the first one not saved after the latest, near this time of day.
-  function draftStart(words, said){
+  function draftStart(words, said, q){
     const p = pad(), today = dayKey(new Date()), yes = words.includes('yesterday') || words.includes('yesterdays'), day = yes ? askWhen(['yesterday']).day : today, c = counts[day] || {}, main = PARTS.filter(x => !isHandover(x)), h = new Date().getHours(), last = main.filter(x => c[x]).pop(), open = main.filter(x => !c[x] && (!last || main.indexOf(x) > main.indexOf(last)));
-    const asked = askPart(words), part = yes ? (open.includes('closing') ? 'closing' : null) : asked ? (open.includes(asked) ? asked : null) : open.find(x => ({ opening: 10, afternoon: 15, evening: 20, closing: 24 })[x] > h) || open[open.length - 1];
-    if(!part) return { text: yes ? "Yesterday's Night report is already saved." : asked ? `The ${PART_NAMES[asked]} report ${c[asked] ? 'is already saved' : "can't be added now, because a later one is saved"}.` : "Today's reports are all saved.", lines: ['A saved report can only be corrected in Daily Reports, while it is still open to edit.'], next: ['Tell me about the ' + PART_NAMES[(asked && c[asked] ? asked : last) || 'closing'].toLowerCase() + ' report'] };
+    const asked = draftPart(said), part = yes ? (open.includes('closing') ? 'closing' : null) : asked ? (open.includes(asked) ? asked : null) : open.find(x => ({ opening: 10, afternoon: 15, evening: 20, closing: 24 })[x] > h) || open[open.length - 1];
+    if(!part) return { text: yes ? "Yesterday's Night report is already saved." : asked ? `The ${PART_NAMES[asked]} report ${c[asked] ? 'is already saved' : "can't be added now, because a later one is saved"}.` : "Today's reports are all saved.", lines: ['A saved report can only be corrected in Daily Reports, while it is still open to edit.'], next: [...(!yes && open.length ? [`Work out the ${PART_NAMES[open[0]]} report`] : []), 'Tell me about the ' + PART_NAMES[(asked && c[asked] ? asked : last) || 'closing'].toLowerCase() + ' report', 'Let me calculate here first'] };
     const was = padDraft();
     if(was && was.part === part && was.day === day && Object.keys(was.got).length && !/ (again|new|afresh|over) /.test(said)) return draftSay(was, "Let's go on from where you stopped. ");
     p.draft = { day, part, got: {}, ask: null, atMs: Date.now() }; p.on = 0; padSave();
+    // Figures sent along with it: "calculate morning acc, Moniepoint 250,000, cash 40,000".
+    const along = /\d{3}/.test(q || '') && padNamed(q.split(/,(?!\d{3})|[;\n]|\.\s|:\s/).filter(x => /\d/.test(x)).join(', '), p.draft);
+    if(along && along.got) Object.assign(p.draft.got, along.got);
     return draftSay(p.draft, `Let's work out the ${PART_NAMES[part]} report. `);
+  }
+  // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
+  function draftFix(d){
+    const items = draftItems(d), left = items.filter(x => x.v === undefined), own = role === 'owner', lines = [], c = counts[d.day] || {};
+    if(!items.some(x => x.v !== undefined)) return draftSay(d, 'Nothing is entered yet. ');
+    if(left.length) lines.push(`Still needed: ${left.map(x => x.name).join(', ')}.`);
+    const x = left.length ? null : draftCheck(d);
+    if(x && x.doubt) lines.push(x.doubt);
+    if(x && own) (x.why || []).slice(0, 3).forEach(w =>{ if(!lines.includes(w.text)) lines.push(w.text); });
+    items.filter(i => i.id !== 'cash' && i.v === 0).forEach(i => lines.push(`${i.name} is ₦0. If there is money in it, enter its balance.`));
+    const was = x && x.base && c[x.base], n = was ? (was.cashParts || []).filter(Boolean).length : 0, mine = d.got.cash ? [].concat(d.got.cash).filter(Boolean).length : 0;
+    if(d.got.cash && n > mine) lines.push(`Last time cash was counted in ${n} places. You entered ${mine}.`);
+    items.forEach((a, i) => items.slice(i + 1).forEach(b =>{ if(a.id !== 'cash' && b.id !== 'cash' && a.v && a.v === b.v) lines.push(`${a.name} and ${b.name} have the same amount. Check that one was not entered twice.`); }));
+    if(x && x.pending) lines.push(`Pending is ${fmt(x.pending)}. If a customer has paid, record it in Pending first.`);
+    const end = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === dayKey(new Date())).reduce((a, t)=> Math.max(a, +new Date(t.date)), 0);
+    lines.push(end ? `The last transaction logged was at ${logTimeFormat.format(new Date(end))}. Log any done after it.` : 'No transaction is logged today. Log any that was done.');
+    return { text: x && own && x.v ? `${draftName(d)}: ${x.v.text.replace(' ✓', '')}. Here is what to check:` : 'Check these before you save:', draft: `${draftName(d)} report`, lines, say: 'To correct one, type it: cash 45,000, or add 5,000 to cash.' + (own ? '' : ' Enter only what is really there. I can tell you if it balances once it is saved.'), next: left.length ? ['Continue my report'] : ['Put it in Daily Reports', 'Change cash at hand', 'Start the report again'] };
   }
   // An amount: "45,000", "none", "200,000 + 35,500", or several, for cash kept in several places.
   function padAmount(q, many){
@@ -8589,10 +8626,24 @@
       if(any(/ report /)) return draftStart(words, said);
       return p.sums.length ? padRecall(words, said) : { text: 'There is nothing unfinished here.', lines: [], next: ['Let me calculate here first', 'Work out my report'] };
     }
-    if(!how && (any(/ (calculate|work ?out|prepare|create|make|do|start|draft|build|try|balance|begin|count) (my |the |todays |our |a |this |yesterdays |daily |morning |afternoon |evening |night |closing |new )*(report|reports|account|accounts|acc|count|shift|books|transactions)( here| first| now| again| for| with| please| today| before| in| $)/) || any(/ (start the report again|help me balance|report draft|balance (up )?(my|the|todays) ) /) || any(/^ work out my report $/)) && !any(/ (did|who|when|why|was|is|not|didnt|download|pdf|how much|how many|total) /)) return draftStart(words, said);
+    const rough = any(/ rough (sheet|work|paper|book|note|page)s? /), wants = !how && draftWanted(said);
+    if(rough && !wants) return { text: `Yes${chatName()}. Use me as your rough sheet.`, lines: ['Work out a report before you enter it, or just do a sum.', 'Nothing here goes into the shop\'s records until you put it in Daily Reports and tap Save.'], next: ['Work out my report', 'Let me calculate here first', 'Show my calculations'] };
+    if(wants) return draftStart(words, said, q);
+    if(!how && (any(/ (calculate|work ?out|prepare|create|make|do|start|draft|build|try|balance|begin|count) (my |the |todays |our |a |this |yesterdays |daily |morning |afternoon |evening |night |closing |new )*(report|reports|account|accounts|acc|count|shift|books|transactions)( here| first| now| again| for| with| please| today| before| in| $)/) || any(/ (start the report again|help me balance|report draft|balance (up )?(my|the|todays) ) /) || any(/^ work out my report $/)) && !any(/ (did|who|when|why|was|is|not|didnt|download|pdf|how much|how many|total) /)) return draftStart(words, said, q);
     if(!how && any(/ (calculate|calculations?|calculator|do (some |a )?(maths?|sums?)|add up|work something out) /) && !/\d/.test(q) && !any(/ (total|sales|profit|charges?|fees?|for (a|the) customer|how much|owes?|interest|percentage) /)){ p.on = Date.now(); mathLast = null; padSave(); return { text: `Go ahead${chatName()}. Type it as you would on the calculator.`, lines: ['Send one sum, or go step by step: 250,000 then + 175,000 then − 20,000.', 'I keep every one, so you can ask me for it later.'], say: 'To work out a whole report, tap the button.', next: ['Work out my report', ...(p.sums.length ? ['Show my calculations'] : [])] }; }
     // ---- the report being worked out ----
     if(d){
+      if(any(/ (whats|what is|anything|something|is it|suggest|where) .*(wrong|fix|fixes|correct|missing|mistake|error) | what (should|can|do) i (check|fix|correct) | (check|recheck|cross check|look at|fix|correct) (it|this|my (report|figures?|account|acc|work)|the (report|figures?|account))( for me| first| please| again)* $| (does|did|will|is) (it|this|my report|the report) (balanced?|tally|correct|right|okay|ok) | (not|isnt|doesnt|dont) (balance|balancing|tally\w*|correct) |^ suggest( a| some)? fix(es)? $/)) return draftFix(d);
+      // "Add 5,000 to cash", "remove 2,000 from OPay".
+      const move = plain.match(/^(?:please |abeg )?(add|plus|include|put|remove|subtract|take(?: out| away| off)?|minus|deduct|reduce) (\d+(?:\.\d+)?)(?: more| naira| extra)* (?:to|from|in|into|on|inside|with) (?:the |my )?([a-z][a-z0-9 ]*)$/);
+      if(move){
+        const at = padNamed(move[3].replace(/ (at hand|box|terminal|balance|again|too|please)$/, ''), d), up = /^(add|plus|include|put)$/.test(move[1]);
+        if(at && at.ask){
+          const was = d.got[at.ask], sum = was === undefined ? 0 : draftSum(was), to = money2(sum + (up ? 1 : -1) * move[2]);
+          if(to < 0) return { text: `That takes out more than is there. ${draftItems(d).find(x => x.id === at.ask).name} is ${fmt(sum)}.`, lines: [], next: [] };
+          d.got[at.ask] = at.ask === 'cash' ? (up && [].concat(was || []).length < CASH_BOXES_MAX ? [].concat(was || [], +move[2]) : [to]) : to; padSave(); return draftSay(d);
+        }
+      }
       const named = padNamed(q, d);
       if(named){
         if(named.which) return { text: `Which ${named.which}?`, lines: draftItems(d).filter(x => x.name.toLowerCase().startsWith(named.which)).map(x => x.name), next: [] };
@@ -9292,11 +9343,11 @@
   });
   // ---------- It speaks first ----------
   // One message at a time, in the corner: the most pressing thing not yet seen, or a hello once a day. ✕ puts it away
-  // for good. The Calculator, Settings, Control Center and every full page cover it.
+  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Control Center and every full page cover it.
   let mindOn = null, mindTimer = null;
   const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
   function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
-  function mindDone(){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().concat(mindOn.keys).slice(-300))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
+  function mindDone(){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
   function mindWords(x){
     const [a, b] = String(x.sub || '').split(' · '), low = t => t[0].toLowerCase() + t.slice(1), key = x.key.split('|')[1] || '';
     const where = x.shop !== bizId ? `${shopNameOf(x.shop)}: ` : '';
@@ -9316,7 +9367,7 @@
     box.hidden = !role;
     if(!role){ mindOn = null; $('#mindCard').hidden = true; return; }
     if(!sheet && !mindOn && countsReady && pendingReady && !cashError){
-      const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, l = unseenNotices().filter(x => !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
+      const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
       if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
       else if(!said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }

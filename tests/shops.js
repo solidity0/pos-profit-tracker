@@ -210,6 +210,8 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...inside the screen, clear of its edges', await op.evaluate(()=>{ const c = document.querySelector('#mindCard').getBoundingClientRect(), b = document.querySelector('#mindBtn').getBoundingClientRect(); return c.left >= 8 && c.right <= innerWidth && b.right <= innerWidth && b.bottom <= innerHeight && c.bottom <= b.top; }));
   await op.click('#mindX'); check('...✕ puts it away and leaves the button', await op.isHidden('#mindCard') && await op.isVisible('#mindBtn'));
   await op.reload({ timeout: 45000 }); await opened(op); await wait(2500); check('...and it does not come back', await op.isHidden('#mindCard'), await op.textContent('#mindText'));
+  await emu.adminWrite(`businesses/${SECOND}/activity/x2`, F({ type: 'delete', uid: SEC, at: new Date(), detail: 'Transfer ₦1,234 · PalmPay' }));
+  check('...until something new happens', await until(async()=> await op.isVisible('#mindCard') && /deleted a transaction: Transfer ₦1,234/.test(await op.textContent('#mindText'))), await op.textContent('#mindText')); await op.click('#mindX');
   await op.click('#mindBtn'); check('...the button opens the questions', await until(()=> op.isVisible('#askBox')) && await op.isHidden('#mindCard')); await op.click('#sheetClose');
 
   // ---------- A report worked out first ----------
