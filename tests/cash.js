@@ -494,7 +494,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and keeps it', await until(async()=> /Kept\. I will tell the next person\.“A customer sent ₦5,100 and has not collected their cash yet\.”/.test(await text(op, '#askLog'))), await text(op, '#askLog'));
   await op.locator('#askLog').screenshot({ path: path.join(OUT, 'note-left.png') });
   await sp.click('#countPart button[data-val="afternoon"]');
-  const toldBrief = /The amount received from Boss was ₦[\d,]+ less than the amount recorded before the Morning report\.[\s\S]*before you took over[\s\S]*Boss's note \(\d{1,2}:\d{2} [ap]m\):“A customer sent ₦5,100 and has not collected their cash yet\.”/;
+  const toldBrief = /₦[\d,]+ was missing when Boss counted for the Morning report\.Boss counted ₦[\d,]+\. It should have been ₦[\d,]+\.[\s\S]*before you took over[\s\S]*Boss's note \(\d{1,2}:\d{2} [ap]m\):“A customer sent ₦5,100 and has not collected their cash yet\.”/;
   check('the next person is told of the shortage and the note, over the report they are to count', await until(async()=> toldBrief.test(await text(sp, '#countHandover .hand-brief'))), await text(sp, '#countHandover'));
   await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-report.png') });
   check('...it speaks first about it, in the corner', await until(async()=> /Boss/.test(await text(sp, '#mindText')) && await sp.isVisible('#mindCard')), await text(sp, '#mindText'));
