@@ -236,6 +236,13 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.evaluate(()=>{ document.querySelector('#mindX').click(); }); await wait(2500); check('...nor older news in its place', await op.isHidden('#mindCard') && await op.evaluate(()=> Object.keys(localStorage).filter(k => /mindSaid/.test(k)).some(k => JSON.parse(localStorage.getItem(k)).some(x => typeof x === 'number'))), await op.textContent('#mindText'));
   await emu.adminWrite(`businesses/${SECOND}/activity/x2`, F({ type: 'delete', uid: SEC, at: new Date(), detail: 'Transfer ₦1,234 · PalmPay' }));
   check('...until something new happens', await until(async()=> await op.isVisible('#mindCard') && /deleted a transaction: Transfer ₦1,234/.test(await op.textContent('#mindText'))), await op.textContent('#mindText')); await op.click('#mindX');
+  // More than one: the rest are a tap away, and each opens what it is about.
+  for(const [id, n] of [['x3', '2,345'], ['x4', '3,456'], ['x5', '4,567']]) await emu.adminWrite(`businesses/${SECOND}/activity/${id}`, F({ type: 'delete', uid: SEC, at: new Date(), detail: `Transfer ₦${n} · PalmPay` }));
+  await until(async()=> /and 2 more/.test(await op.textContent('#mindMore'))); await op.click('#mindOpen'); await until(()=> op.isVisible('.ask-news button'));
+  check('the first message says how many more there are', /There are 2 more/.test(await op.innerText('#askLog')), await op.innerText('#askLog')); await wait(400); await op.screenshot({ path: path.join(OUT, 'news-more.png') });
+  await op.click('.ask-news button'); check('...tapping that shows them all', await until(async()=> (await op.locator('.ask-news [data-note]').count()) === 3 && /Here are all 3, newest first:[\s\S]*₦4,567[\s\S]*₦3,456[\s\S]*₦2,345/.test(await op.innerText('#askLog'))), await op.innerText('#askLog')); await wait(500); await op.screenshot({ path: path.join(OUT, 'news-all.png') });
+  const phoneSize = op.viewportSize(); await op.setViewportSize({ width: 1280, height: 860 }); await wait(400); await op.screenshot({ path: path.join(OUT, 'news-all-pc.png') }); await op.setViewportSize(phoneSize); await wait(300);
+  await op.fill('#askBox', 'show me all that happened'); await op.press('#askBox', 'Enter'); check('...and so does asking for all that happened', await until(async()=> (await op.locator('.ask-it').last().locator('.ask-news [data-note]').count()) >= 4), await op.innerText('#askLog')); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet')));
   await op.click('#mindBtn'); check('...the button opens the questions', await until(()=> op.isVisible('#askBox')) && await op.isHidden('#mindCard')); await op.click('#sheetClose');
 
   // ---------- A report worked out first ----------
