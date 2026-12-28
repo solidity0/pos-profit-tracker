@@ -5680,7 +5680,7 @@
     const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing && !over;
     // What was left for this person, over the report they are about to count.
     const brief = latest && !over && !countEditing && (offer || !c[countPart]) ? handBrief() : null, mine = latest && last && countPart === last && loggerOf(c[last]) === currentUser.uid && !countEditing;
-    const briefHtml = brief ? `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(brief.text)}</b>${brief.lines.map(l => `<small>${escapeHtml(l)}</small>`).join('')}<button type="button" id="handGotBtn">Got it</button></div></div>` : '';
+    const briefHtml = brief ? `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(brief.text)}</b>${brief.lines.map(l => `<small>${lineHtml(l)}</small>`).join('')}<button type="button" id="handGotBtn">Got it</button></div></div>` : '';
     // Right under the report being taken over; above the boxes of any other.
     if((offer || mine) && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
     else if($('#countHint').previousElementSibling !== root) $('#countHint').before(root);
@@ -8943,7 +8943,11 @@
   // leave. Each is shown until it's answered with "Got it".
   const NOTE_KEEP_MS = 48 * 3600e3;
   const noteOpen = (all) => notes.filter(n => !n.done && n.by !== currentUser.uid && (!n.to || n.to === currentUser.uid || role === 'owner') && (all || !(n.seen || {})[currentUser.uid]) && n.atMs > Date.now() - NOTE_KEEP_MS).sort((a, b)=> a.atMs - b.atMs);
-  const handShort = text => /less than handed over/.test(text) ? 'short by ' + text.replace(' less than handed over', '') : text[0].toLowerCase() + text.slice(1);
+  const handShort = (text, part) => `handed over ${(text.match(/₦[\d,.]*\d/) || ['less'])[0]} less than expected in the ${part} report`;
+  // A note keeps its writer's words; only its amounts, its ending and its full stop are put right.
+  const noteTidy = text => text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.');
+  // The first line of a note says whose it is.
+  const lineHtml = l => l.includes('\n') ? `<b class="note-by">${escapeHtml(l.split('\n')[0])}</b>${escapeHtml(l.split('\n').slice(1).join(' '))}` : escapeHtml(l);
   const handAt = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? logTimeFormat.format(new Date(ms)) : stampText(ms);
   // The last report, if someone else saved it and it came out short.
   function handFacts(all){
@@ -8957,9 +8961,9 @@
   function handBrief(all){
     if(!countsReady || !pendingReady) return null;
     const h = handFacts(all), l = noteOpen(all); if(!h && !l.length) return null;
-    const who = [...new Set(l.map(n => nameFor(n.by)))], own = n => `${nameFor(n.by)}, ${handAt(n.atMs)}${n.to && n.to !== currentUser.uid ? `, for ${nameFor(n.to)}` : ''}: “${n.text}”`;
-    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: 'Handover', text: h ? `${h.who} was ${handShort(h.v.text)} in the ${PART_NAMES[h.part]} report.` : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
-      lines: [...(h ? [`It was saved at ${handAt(h.at)}, before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Count every box and check each terminal before you start, so your own report starts from what is really there.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
+    const who = [...new Set(l.map(n => nameFor(n.by)))], own = n => `${nameFor(n.by)}'s note${n.to && n.to !== currentUser.uid ? ` for ${nameFor(n.to)}` : ''} (${handAt(n.atMs)}):\n“${n.text}”`;
+    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: h ? 'Handover alert' : 'Handover', text: h ? `${h.who} ${handShort(h.v.text, PART_NAMES[h.part])}.` : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
+      lines: [...(h ? [`This report was saved at ${handAt(h.at)}, before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Please count all the cash and check each terminal before you start your shift, so that your report begins with the correct balances.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
   }
   function handGot(){
     const h = handFacts(), l = noteOpen(), p = pad(); if(!h && !l.length) return false;
@@ -8976,7 +8980,7 @@
   const NOTE_NEXT = '(?:(?:next|incoming|other|morning|afternoon|evening|night)(?: (?:shift|staff|person|one|cashier|attendant|team|worker))*|(?:staff|person|whoever|anyone|who) (?:that |who |is )*(?:takes?|taking|comes?|coming|resum\\w*)(?: over)?(?: next| in| after me)?|everyone|everybody|staffs?|all staffs?)';
   function noteLeave(text, to){
     const p = pad(); p.noteOn = 0; p.noteTo = null; padSave();
-    text = text.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase());
+    text = noteTidy(text.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase()));
     if(/\b(pin|password|passcode|otp|cvv)\b[^\d]{0,20}\d{3,}/i.test(text)) return { text: "I won't pass on a PIN or a password.", lines: ['Never write one down for others. The owner can share access safely.'], next: ['Leave a note'] };
     saveNote(text, to, null);
     return { text: `Kept. I will tell ${to ? nameFor(to) : 'the next person'}.`, tag: 'Handover', lines: [`“${text}”`, 'They will see it when they open Ledger, with your name and the time.', ...(role === 'owner' ? [] : ['The owner can see it too.'])], next: ['Leave another note', 'Remove that note'] };
@@ -9693,7 +9697,7 @@
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. I never change a record myself.' : "I do sums, help you work out your report, teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
@@ -9866,7 +9870,7 @@
     if(key.startsWith('none:')) return `${where}No reports were entered ${low(x.sub)}.`;
     if(key.startsWith('report:')) return b ? `${where}The ${a} report is ${low(x.title).replace('+', '')}. ${b} saved it.` : `${where}The ${x.title.replace(/ (report saved|balanced)$/, '')} report ${/balanced$/.test(x.title) ? 'balanced' : 'is in'}. ${x.sub} saved it.`;
     if(key.startsWith('deleted:')) return `${where}${a} deleted ${x.title.startsWith('Transactions') ? 'transactions' : 'a transaction'}: ${String(x.sub).slice(a.length + 3)}.`;
-    if(key.startsWith('hand:')) return `${b} was ${handShort(x.title)} in the ${a} report, before you.`;
+    if(key.startsWith('hand:')) return `${b} ${handShort(x.title, a)}, before you took over.`;
     if(key.startsWith('note:')) return `${a} left a note: “${String(x.sub).slice(a.length + 3)}”`;
     if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
     return `${where}${x.who ? x.who + ' ' : ''}${x.title}${x.sub ? `. ${x.sub}` : ''}.`;

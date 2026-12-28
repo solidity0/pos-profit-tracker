@@ -491,10 +491,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#handNoteBtn');
   check('...in Ask Ledger, which asks what to say', await until(async()=> /What should I tell the next person\?/.test(await text(op, '#askLog'))), await text(op, '#askLog').catch(String));
   await op.fill('#askBox', ''); await op.type('#askBox', 'a customer sent 5100 and has not collected'); await op.click('#askForm button');
-  check('...and keeps it', await until(async()=> /Kept\. I will tell the next person\.“A customer sent 5,100 and has not collected”/.test(await text(op, '#askLog'))), await text(op, '#askLog'));
+  check('...and keeps it', await until(async()=> /Kept\. I will tell the next person\.“A customer sent ₦5,100 and has not collected their cash yet\.”/.test(await text(op, '#askLog'))), await text(op, '#askLog'));
   await op.locator('#askLog').screenshot({ path: path.join(OUT, 'note-left.png') });
   await sp.click('#countPart button[data-val="afternoon"]');
-  const toldBrief = /Boss was short by ₦[\d,]+ in the Morning report\.[\s\S]*before you took over[\s\S]*Boss, \d{1,2}:\d{2} [ap]m: “A customer sent 5,100 and has not collected”/;
+  const toldBrief = /Boss handed over ₦[\d,]+ less than expected in the Morning report\.[\s\S]*before you took over[\s\S]*Boss's note \(\d{1,2}:\d{2} [ap]m\):“A customer sent ₦5,100 and has not collected their cash yet\.”/;
   check('the next person is told of the shortage and the note, over the report they are to count', await until(async()=> toldBrief.test(await text(sp, '#countHandover .hand-brief'))), await text(sp, '#countHandover'));
   await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-report.png') });
   check('...it speaks first about it, in the corner', await until(async()=> /Boss/.test(await text(sp, '#mindText')) && await sp.isVisible('#mindCard')), await text(sp, '#mindText'));
@@ -505,10 +505,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.click('#askLog [data-ask="Got it"]');
   check('Got it puts it away', await until(async()=> /Good, Helper/.test(await text(sp, '#askLog'))) && await until(async()=> !(await sp.$('.hand-brief'))));
   await sp.fill('#askBox', 'now leave a note for the next staff that the gate key is with the guard'); await sp.click('#askForm button');
-  check('staff leave one by asking for it', await until(async()=> /I will tell the next person\.“The gate key is with the guard”/.test(await text(sp, '#askLog'))), await text(sp, '#askLog'));
+  check('staff leave one by asking for it', await until(async()=> /I will tell the next person\.“The gate key is with the guard\.”/.test(await text(sp, '#askLog'))), await text(sp, '#askLog'));
   await sp.click('#sheetClose'); await until(async()=> !(await sp.isVisible('#sheet'))); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); await wait(400);
   await op.click('#countPart button[data-val="afternoon"]');
-  check('...and the owner sees it too, with who left it', await until(async()=> /Helper left you a note\.Helper, .*“The gate key is with the guard”/.test(await text(op, '.hand-brief'))), await text(op, '#countHandover'));
+  check('...and the owner sees it too, with who left it', await until(async()=> /Helper left you a note\.Helper's note \(.*\):“The gate key is with the guard\.”/.test(await text(op, '.hand-brief'))), await text(op, '#countHandover'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-phone.png') });
   await op.click('#handGotBtn'); check('...until they tap Got it', await until(async()=> !(await op.$('.hand-brief'))));
   await sp.reload(); await until(()=> sp.isVisible('#appWrap')); await card(sp, 'count'); await until(async()=> /1,600/.test(await text(sp, '#countHistory')));
