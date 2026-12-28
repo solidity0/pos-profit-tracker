@@ -3713,7 +3713,7 @@
   document.addEventListener('input', e =>{ touchedAt = Date.now(); typedIn.add(e.target.closest('#countFields') ? 'report' : e.target); }, true);
   function midway(){
     const at = document.activeElement, shown = e => !!(e && e.offsetParent);
-    if(Date.now() - touchedAt < RESTED_MS || document.documentElement.classList.contains('sheet-open') || (at && at.matches('input:not([type=checkbox]), textarea, select'))) return true;
+    if(Date.now() - touchedAt < RESTED_MS || (at && at.matches('input:not([type=checkbox]), textarea, select'))) return true;
     if(!shown($('#countFields'))) typedIn.delete('report');
     for(const e of typedIn) if(e !== 'report' && !(e.isConnected && /^(text|tel|email|password|number|textarea)$/.test(e.type) && e.value)) typedIn.delete(e);
     // (A box on the main screen counts even when its card is closed; one in Settings or for signing in, only while it's open. Picking a date isn't typing.)
@@ -3733,9 +3733,10 @@
   }
   async function askForNewer(){
     const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
-    if(!sw || document.hidden || asking || newerWaiting || Date.now() - askedAt < 15000 || RUNNING.length !== 2) return;
+    if(document.hidden || asking || newerWaiting || Date.now() - askedAt < 15000 || RUNNING.length !== 2) return;
     asking = true; askedAt = Date.now();
-    const files = await new Promise(done =>{
+    // Some browsers (Chrome on an iPhone can be one) have no sw.js running: the page looks for itself there.
+    const files = !sw ? await fetch('./', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => [...t.matchAll(/(?:app\.css|app\.js)\?v=[0-9a-f]{8}/g)].map(m => new URL(m[0], location.href.split(/[?#]/)[0]).href)).catch(()=> null) : await new Promise(done =>{
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = e => done(e.data); setTimeout(done, 60000, null);
       sw.postMessage('newest', [port2]);

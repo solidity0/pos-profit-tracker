@@ -225,6 +225,11 @@ function sideAware(p){
   await q.evaluate(()=>{ window.__asked = false; new MutationObserver(()=>{ if(document.getElementById('setupForm').offsetParent) window.__asked = true; }).observe(document.body, { subtree: true, childList: true, attributes: true }); });
   check('...and the ledger opens by itself when it gets through', await until(()=> q.isVisible('#appWrap'), 75000), (await q.evaluate(()=> document.body.innerText)).slice(0, 120).replace(/\s+/g, ' '));
   await wait(2500); check('...without ever asking an owner to set up a new business', !(await q.evaluate(()=> window.__asked)) && await q.isVisible('#appWrap'));
+  // Chrome on an iPhone may run no sw.js: an open tab still moves to the newer version by itself.
+  check('this browser has no service worker', await q.evaluate(()=> !(navigator.serviceWorker && navigator.serviceWorker.controller)));
+  await c2.route(isJs2, r => r.fulfill({ body: js2, contentType: 'text/javascript' })); await c2.route(isRoot, root2);
+  await q.evaluate(()=>{ window.__same = true; document.activeElement.blur(); }); await wait(3500); await q.evaluate(()=> document.dispatchEvent(new Event('visibilitychange')));
+  check('...and an open tab there still moves to the newer version', await until(async()=> (await q.evaluate(()=> window.__same !== true && document.querySelector('script[src*="app.js"]').src.split('=')[1])) === v2, 25000));
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   await b.close(); process.exit(failures ? 1 : 0);
