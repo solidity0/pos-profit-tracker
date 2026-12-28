@@ -7524,7 +7524,7 @@
     allPending().forEach(p => (p.payments || []).forEach(x =>{
       if(x.atMs >= since && x.by !== me) add(`paid:${p.id}:${x.atMs}`, x.atMs, 'cash', 'green', `paid back ${fmt(x.amount)}`, p.settled ? 'Paid in full' : `${fmt(owedLeft(p))} left`, { card: 'pending' }, p.name);
     }));
-    events.filter(e => e.type === 'asked' && e.atMs >= since && e.uid !== me && e.detail && !(settings.skipped || []).includes(teachKey(e.detail)) && !askTaught(askWords(e.detail))).forEach(e => add(`question:${e.id}`, e.atMs, 'warn', '', 'Question to answer', `${nameFor(e.uid)} · ${e.detail}`, { sheet: 'teach' }));
+    events.filter(e => e.type === 'asked' && e.atMs >= since && e.uid !== me && e.detail && !(settings.skipped || []).includes(teachKey(e.detail)) && !askTaught(askWords(e.detail)) && !justTalk(e.detail)).forEach(e => add(`question:${e.id}`, e.atMs, 'warn', '', 'Question to answer', `${nameFor(e.uid)} · ${e.detail}`, { sheet: 'teach' }));
     events.filter(e => (e.type === 'delete' || e.type === 'clear') && e.atMs >= since && e.uid !== me).forEach(e =>
       add(`deleted:${e.id}`, e.atMs, 'bin', 'red', e.type === 'delete' ? 'Transaction deleted' : 'Transactions deleted', `${nameFor(e.uid)} · ${e.detail}`, { page: 'activity' }));
     return out;
@@ -7601,6 +7601,10 @@
   const ASK_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const ASK_TITLES = ['mr', 'mrs', 'miss', 'mama', 'papa', 'madam', 'oga', 'chief', 'aunty', 'uncle', 'the', 'and', 'general', 'staff', 'manager', 'owner', 'road', 'shop'];
   const askWords = q => q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  // "Gm", "hru", "wat": written the long way before it's read. "Ga" and "ge" count only at the start.
+  const SHORT_FIRST = { gm: 'good morning', gmorning: 'good morning', gud: 'good', gd: 'good', ga: 'good afternoon', ge: 'good evening', gn: 'good night', gnite: 'good night' };
+  const SHORT = { hru: 'how are you', hwu: 'how are you', hbu: 'and you', wbu: 'and you', wyd: 'what are you doing', wassap: 'whats up', wagwan: 'whats up', u: 'you', ur: 'your', r: 'are', wat: 'what', wats: 'whats', wt: 'what', hw: 'how', wen: 'when', y: 'why', abt: 'about', cos: 'because', bcos: 'because', bcoz: 'because', pls: 'please', plz: 'please', tnx: 'thanks', thx: 'thanks', tanx: 'thanks', thnks: 'thanks', nite: 'night', mornin: 'morning', tmrw: 'tomorrow', tmr: 'tomorrow', yday: 'yesterday', yest: 'yesterday', '2day': 'today', tday: 'today', '2moro': 'tomorrow', trx: 'transactions', txn: 'transactions', txns: 'transactions', idk: 'i dont know', brb: 'i am coming', ttyl: 'bye', nvm: 'never mind', ppl: 'people', smh: 'can you imagine', omo: 'wow', gud: 'good', msg: 'message' };
+  const askLong = q => q.split(/(\s+)/).map((x, i) =>{ const m = x.match(/^([^A-Za-z0-9]*)([A-Za-z0-9]+)([^A-Za-z0-9]*)$/), k = m && m[2].toLowerCase(), to = m && ((i === 0 && Object.hasOwn(SHORT_FIRST, k) && SHORT_FIRST[k]) || (Object.hasOwn(SHORT, k) && SHORT[k])); return to ? m[1] + to + m[3] : x; }).join('');
   // A word typed with one slip still counts, if it's long enough to be sure of.
   const askNear = (w, k) => w === k || (k.length > 5 && w.length > 4 && w[0] === k[0] && (lettersApart(w, k) <= 1 || (w.length === k.length && [...w].sort().join() === [...k].sort().join())));
   const askHas = (words, list) => list.split(' ').some(k => words.some(w => askNear(w, k)));
@@ -7708,6 +7712,7 @@
       [/ customers? .*(says?|said|claims?|claiming|insists?|insisting|complain|complains|complaining) .*(incomplete|not complete|short|less|didnt (get|receive)|not received?|not correct) /, 'Stay calm and check it together:', ['Ask them to count it again in front of you.', "Open the transaction and compare its amount with what you gave.", 'Count your cash. If it is over by that amount, they are right.', "If it isn't, explain politely what the record shows.", wait('Still not agreed? Take their number and leave it for the owner.'), 'Next time, count the cash aloud before you hand it over.']],
       [/ (charge|charges|fee|fees) .*(too (much|high)|expensive) |too (much|high) .*(charge|fee) | (negotiate|negotiating|begging|bargain|bargaining) /, 'Explain the charge kindly:', ['Tell every customer the charge before you start, not after.', 'Say that it covers the terminal company\'s fee and the service.', own ? 'You can change your charges in Settings, under What you charge.' : "Keep to the owner's charges. A discount is theirs to give.", "If they still don't want it, let them go politely."]],
       [/ (angry|rude|shouting|shouts|yelling|insult|insults|insulting|insulted|abusing|abusive|fight|fighting|quarrel|quarrelling|upset|annoyed|(calling|called|calls) me (a )?(thief|names)|i (stole|took|cheated)|accus(e|es|ed|ing)( me)?|shout) /, 'Stay calm, and let them speak first.', ["Listen without interrupting. Then say: I'm sorry about this, let me check it for you.", 'Check the transaction in Ledger and on the terminal, and show them what it says.', "Don't shout back, and don't give out money just to end the argument.", wait('If it still isn\'t settled, take their number and say the owner will call.'), 'If you feel unsafe, move away and get help.']],
+      [/ how (do|can|should|to|will|would) .*(ask|asking|remind|reminding|tell|make|get|beg|force|collect|recover) .*(pay|repay|money back|my money|debts?|owes?|owing|what they owe) /, own ? 'Be kind, be clear, and ask for a day.' : 'Leave the asking to the owner, and tell them who owes.', own ? ['In Pending, open the customer and tap Remind. The message is written for you.', 'If you call, say: "Good morning. Please, when can I expect the balance?" Then wait for the answer.', 'If all of it is too much, take a part today and agree a day for the rest.', "Don't shame them in front of others. People pay faster when they are respected."] : ['In Pending, open the customer and tap Remind. It writes the message to the owner for you.', 'If the customer pays you, enter it in Pending straight away.']],
       [/ (run|ran|running) out of cash | no (more )?cash | cash (is |has )?(finished|low|not enough|exhausted) | not enough cash | cash don finish /, 'When cash is low:', ['Tell customers before you start. Never withdraw for someone you can\'t pay.', 'Take transfers and bills first: customers who pay in cash bring some in.', 'Pay small withdrawals before large ones.', own ? 'Move money from a terminal to cash, and count again.' : 'Ask the owner for more cash. Don\'t borrow it yourself.']],
       [/ (terminal|pos|machine) .*(not working|isnt working|down|frozen|freezing|hang|hanging|hangs|stopped|spoilt|spoiled|blank|not coming on|wont come on|slow) /, 'When a terminal stops working:', ['Check its network and battery, then restart it.', 'If a transaction was halfway, check its history before you try again.', 'Use the other terminal while you wait.', own ? 'Still not working? Call the terminal company.' : 'Still not working? Tell the owner.', 'Its balance still counts in the Daily Report.']],
       [/ my own (money|cash|pocket) /, own ? 'Better not to mix the two.' : 'No. Never use your own money to balance.', ['It hides the real problem, and the next report can come out wrong.', 'Save the true count, even when it is short.', own ? 'If you put money in, record it in Settings, under Capital.' : 'Tell the owner what you counted. An honest shortage is easier to explain.']],
@@ -7851,7 +7856,7 @@
     [/ (marriage|relationship|love|dating|family) (advice|problems?|issues?|tips|matters?) | (advice|advise me|tips) (on|about|for) (my )?(marriage|relationship|love|dating|family) | (broke up|breakup|break up|left me|cheated on me|cheating on me|divorce) | (my|with my) (wife|husband|girlfriend|boyfriend|partner|fiancee?|parents?|mother|father|mum|dad|brother|sister|in ?laws?|family|friends?) .*(fight|fighting|quarrel|quarrelling|angry|upset|problem|problems|issue|not talking|misunderstanding|ignores?|jealous|dont understand|doesnt understand) | (fight|fighting|quarrel|quarrelled|problem|problems|issue|issues) with (my|a) (wife|husband|girlfriend|boyfriend|partner|parents?|mother|father|mum|dad|brother|sister|family|friend) /, 'Talk when you are both calm, not in the heat of it.', ['Listen first, to understand. Repeat what you heard before you answer.', 'Say "I felt hurt when..." and not "You always...".', 'Fight the problem, not the person. Leave old matters out of it.', "Say sorry for your own part, even if it's small.", 'If you can\'t settle it, ask someone wise that you both respect.', 'If anyone is being hurt or threatened, safety comes first. Call 112.'], ['How do I control my anger?']],
     [/ (control|manage|handle) (my )?(anger|temper) | (i get|i am|im) (too |so |very |easily )*angry | (short|hot|bad) temper | anger management | calm (myself )?down /, 'Anger is normal. What you do in the first minute is what counts.', ['Stop. Breathe in slowly, then out for longer, five times.', 'Step away, drink some water, and say nothing you can\'t take back.', 'Ask yourself: will this matter in a week?', 'Say it later, quietly: what happened, how you felt and what you need.', 'Lack of sleep, hunger and money worries feed anger. Look after those too.'], ['A story about staying calm']],
     [/ (cant|cannot|dont|not|unable to) sleep | sleep (well|better|early) | insomnia | wake up (early|late) | (i am|im|always) (always )?late (to|for) work /, 'Good sleep makes everything easier, counting cash included.', ['Go to bed and get up at the same time every day, at weekends too.', 'Put the phone away 30 minutes before bed. Charge it far from you.', 'No energy drinks, tea or coffee in the evening.', 'Worried? Write it down for tomorrow, and leave it on the paper.', 'Prepare your clothes and transport money at night, and mornings get lighter.', 'If it goes on for weeks, see a doctor.'], []],
-    [/ (headache|fever|malaria|typhoid|not feeling (fine|well|good)|feel(ing)? (ill|unwell|weak|dizzy)|stomach (ache|pain|upset)|chest pain|body pains?|back pain|dizzy|vomiting|ulcer|(lose|losing|gain|reduce) weight|high blood pressure|bp) | (my )?(health|healthy) (advice|tips|living)? ?/, "I'm not a doctor, but don't work through it if it's serious.", ['Chest pain, trouble breathing, fainting, heavy bleeding or a very high fever: go to a hospital now, or call 112.', 'Otherwise rest, drink clean water and eat something light.', 'Fever? Get tested before you take malaria drugs. Ask a pharmacist, not a friend.', 'Tell the owner early, so that someone can cover for you.', 'Each day: water, a proper meal, a short walk, and a few minutes sitting if you stand all day.'], []],
+    [/^ (i am|im|i feel) (so |very |really )*(sick|ill) $| my (head|body|stomach|tooth|chest|waist|back) (is |are |dey )?(aching|aches|paining|pains|hurting|hurts) | (headache|fever|malaria|typhoid|not feeling (fine|well|good)|feel(ing)? (ill|unwell|weak|dizzy)|stomach (ache|pain|upset)|chest pain|body pains?|back pain|dizzy|vomiting|ulcer|(lose|losing|gain|reduce) weight|high blood pressure|bp) | (my )?(health|healthy) (advice|tips|living)? ?/, "I'm not a doctor, but don't work through it if it's serious.", ['Chest pain, trouble breathing, fainting, heavy bleeding or a very high fever: go to a hospital now, or call 112.', 'Otherwise rest, drink clean water and eat something light.', 'Fever? Get tested before you take malaria drugs. Ask a pharmacist, not a friend.', 'Tell the owner early, so that someone can cover for you.', 'Each day: water, a proper meal, a short walk, and a few minutes sitting if you stand all day.'], []],
     [/ (my|own|our) (child|children|kids?|son|daughter|baby) | school fees | (raise|raising|train) (a |my )?(child|children|kids) /, 'Children remember your time more than your money.', ['Ten minutes a day with the phone away means a lot to them.', 'Praise what they do right, and correct calmly and in private.', 'Keep your word to them, even in small things.', 'For school fees, put a little aside every week, and ask the school early about paying in parts.', 'Never leave children alone with cash, or in the shop at night.'], ['How do I save from my salary?']],
     [/ (learn|acquire) (a |new |any )*(skills?|trade|handwork) | (start|open|starting|build) (a|my|my own) (own )?(small )?business | side (business|hustle) | (go|going) back to school | (which|what) (skill|course|business) | (my|better|new) (career|job) /, 'Start small, and start with what is near you.', ['Choose one skill that people around you already pay for.', 'Give it 30 minutes a day for three months. Steady beats fast.', 'Learn from someone doing it, and offer to help them.', 'Test a business with a small amount before you put savings in it.', 'What you do here counts too: honesty, records and treating customers well are how businesses are built.'], ['How do I save from my salary?', 'A story about success']],
     [/ (my )?(goals?|dreams?|purpose|future plans?) | (be|become) (successful|rich|great|somebody|confident|a better person) | (succeed|success) in life | (i have|i) (no |lack )confidence | (build|gain|improve) (my )?(confidence|self esteem) | (i am|im) (so |very |too )?(shy|a failure|useless|lazy|stuck) | (what|how) .*(do|live) (with )?my life | feel like giving up | (i )?want to give up /, 'Big things are built from small days.', ['Write one goal for this year, and one small step for this week.', 'Do the step at the same time each day until it is a habit.', "Don't measure your beginning against someone else's middle.", 'When you fail, ask "what did this teach me?" and go again.', 'Stay close to people who are growing. Thank the ones who help you.'], ['Motivate me', 'How do I save from my salary?']],
@@ -8002,10 +8007,89 @@
     [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['Our chat clears after a few minutes, so that nobody else reads it.'], 0],
     [/^(who is your (boss|owner|favou?rite)|do you (like|love) me|do you (like|love) (us|working here)|whats your favou?rite (colou?r|food|thing|terminal))$/, () => ["I like everyone who logs their transactions on time. That includes you, I hope!"], () => [], 0],
   ];
+  // ---------- Remarks ----------
+  // "People are wicked!" isn't a question. It's answered as a person would, with what was being talked about in mind.
+  const BAD_FOLK = '(so |very |just |really |too |all |full of )*(wicked(ness)?|bad|evil|heartless|ungrateful|selfish|dishonest|shameless|stubborn|difficult|annoying|terrible|horrible|mean|rude|greedy|liars?|thieves|thief|crooks|fraudsters|criminals|cheats|wahala|trouble|not (good|nice|fair|honest|serious|trustworthy)|not to be trusted|funny|something else|like (this|that))';
+  const FOLK = '(?:my |our |the |most of |all )*(people|persons|humans?|human beings?|customers|some (people|customers)|nigerians|they|these (people|customers)|this (man|woman|customer|person|boy|girl|world|life)|that (man|woman|customer|person)|the world|men|women|he|she|everybody|everyone|debtors|friends|family)';
+  // The one who has owed longest, when that is what was being talked about. Never a judgement of the customer.
+  function remarkOwed(r){
+    const l = r.quiet || !['owe', 'due'].includes(r.after) ? [] : allPending().filter(p => !p.settled && owedLeft(p) > 0).sort((a, b)=> a.givenDay < b.givenDay ? -1 : 1);
+    if(!l.length) return [];
+    const p = l[0], back = money2(p.amount - owedLeft(p));
+    return [`${p.name} has owed since ${dayText(p.givenDay)}, with ${fmt(owedLeft(p))} left.${back > 0 ? ` To be fair, ${fmt(back)} has come back.` : ' Nothing has come back yet.'}`];
+  }
+  const debtTips = () => role === 'owner' ? ['Call today, stay polite, and ask for a day and an amount. Even a small part is a start.', 'Before the next one: agree a date first, and write it in Pending.'] : ['Tell the owner, who decides how to ask for it. Remind in Pending writes the message for you.', 'If they pay you any of it, enter it in Pending straight away.'], debtNext = () => role === 'owner' ? ['Who is overdue?', 'How do I ask a customer to pay?', 'Who owes me?'] : ['Who is overdue?', 'Who owes?', 'Tell me a story'];
+  const EASY_NEXT = ['Tell me a story', 'Tell me a joke', 'Life advice'];
+  const aboutDebt = r => ['owe', 'due'].includes(r.after), aboutShort = r => ['why', 'report', 'lost', 'fix'].includes(r.after);
+  // [what was said, ways to answer, the lines under it, what to offer next]
+  const REMARKS = [
+    [new RegExp(`^(na wa for )?(why are |how can |how are |see how |most |some |all |many )?${FOLK} (can be |could be |is |are |r |be |dey |too |have become |has become |get )?${BAD_FOLK}( people)?( (in|for|to|with|these days|nowadays|out there|o) ?.*)?$|^${BAD_FOLK} ?(people|world|customers?|human beings?|man|woman|set of people)$|^(wickedness|wicked)$|^(nobody|no one|no human) (is|can be) (honest|good|trustworthy|reliable|trusted)( .*)?$|^(dont |do not |never )?trust (nobody|no one|anybody|anyone|people)$|^(people|they|some people) (take|took|see|mistake) (my )?kindness (for|as) .*$|^(these |my )?(debtors|customers|people) (will|want to|go) (kill|finish|ruin|frustrate|drain) me$|^na wa for (people|them|him|her|human beings?|customers?|this (life|world|people))$|^(some )?${FOLK} (have|has|get) no (conscience|shame|heart|fear|fear of god|mercy|sense)( at all)?$`),
+      r => aboutDebt(r) ? ['It hurts when you help someone and the money doesn\'t come back.', "I understand. You helped them, so it's painful to be left waiting."] : aboutShort(r) ? ['I understand. But let us check before we blame anyone.'] : ['Some people can really hurt you. Not everybody is like that, though.', "I hear you. Some people make it hard to be kind."],
+      r => aboutDebt(r) ? [...remarkOwed(r), ...debtTips()] : aboutShort(r) ? ['Most shortages are a transaction nobody logged, or a figure typed wrongly.'] : [/ (thief|thieves|liars?|cheats|crooks|fraudsters|criminals|dishonest) /.test(` ${r.words.join(' ')} `) ? 'If money is missing, check the records before you accuse anyone.' : "Don't let one person change how you treat the next one.", 'What happened? Tell me in a few words, if you want to.'],
+      r => aboutDebt(r) ? debtNext() : aboutShort(r) ? ['Were we short?', 'What should I check?', 'How do I calm down?'] : ['How do I calm down?', ...EASY_NEXT]],
+    [/^(.* )?(does not|doesnt|do not|dont|did not|didnt|will not|wont|refused?s? to|refusing to|has refused to|have refused to|never|hates? to|(does not|doesnt|do not|dont) (want|like) to|(does not|doesnt|do not|dont) like) (pay|paying|paying back|pay back|pay me|return)( .*)?$|^(.* )?(has|have|had) (not|never|refused to|yet to) (paid|pay|returned|return)( .*)?$|^(.* )?(hasnt|havent|never|not) (paid|returned)( .*)?$|^(.* )?(he|she|they|customer|man|woman|person|and) (has |have |just )?(ran away|run away|disappeared|vanished|absconded|blocked me|blocked my number|stopped (picking|answering)|(is |are )?not (picking|answering)|(is |are )?(avoiding|dodging|ignoring) me)( .*)?$/,
+      () => ["That's hard, above all when you were only trying to help.", 'I understand. Waiting for your own money is tiring.'], r => [...remarkOwed(r), ...debtTips()], () => debtNext()],
+    [/^((i|we) (will|would|can|am|are|shall)? ?(never|not|wont|no go)( ever)?|(i|we) (wont|cant|dont)( ever)?|never|no more|no) (going to |want to |do )?(again )?(lend|lending|give|giving|borrow|credit|owe|sell|trust|help)( (out|people|anyone|anybody|them|him|her|money|on credit|credit|nobody|customers|any|cash))*( (again|ever|anymore|any more))+$|^no more (credit|debts?|pending|lending)( .*)?$|^(i am|im) done (with )?(lending|giving|credit|trusting|helping).*$/,
+      () => ['That is a fair rule.', 'I understand. A clear rule saves you from a hard talk later.'], () => [role === 'owner' ? 'If you ever do it again: only what you can afford to lose, with a date, and written in Pending.' : 'Ask the owner before you give anything on credit, and write it in Pending.', 'You can say it kindly: "I am sorry, we don\'t give credit here."'], () => debtNext()],
+    [/^(i|we) (trusted|believed|helped) (her|him|them|people|this (man|woman|customer))( .*)?$|^(i|we) regret (it|helping|giving|trusting|lending|this|that)( .*)?$|^why did i (even )?(help|give|trust|lend|borrow|agree)( .*)?$|^(i|we) (shouldnt|should not|should never) have (helped|given|trusted|lent|agreed|borrowed)( .*)?$|^how (can|could) (someone|somebody|a person|people|anybody|a human being|this (man|woman|person)) (owe|do this|do that|be owing)( .*)?$|^(he|she|they) (disappointed|betrayed|cheated|lied to|deceived|used|disgraced) (me|us)( .*)?$|^i (feel|felt|am) (so |very )?(used|betrayed|cheated|disappointed)( .*)?$/,
+      () => ["I'm sorry. It hurts more when it's someone you trusted.", "I'm sorry. You did nothing wrong by trusting."], remarkOwed, r => aboutDebt(r) ? debtNext() : ['How do I calm down?', ...EASY_NEXT]],
+    [/^(i|we) (will|would|am going to|are going to|should|must|need to|have to) (just )?(call|text|message|remind|see|visit|ask|talk to|speak to|meet|go to|go and see) (him|her|them|the customer|this customer|that customer)( .*)?$/,
+      () => ['Good. Do it early in the day, when people are easier to reach.', 'Good idea. Be calm and clear, and ask for a day and an amount.'], r => [...remarkOwed(r), ...(role === 'owner' ? ['If they pay any of it, enter it in Pending straight away.'] : debtTips())], () => debtNext()],
+    [/^(he|she|they) (will|would|go|promised to|said (he|she|they) (will|would)) (surely |soon |still )?(pay|bring it|return it|come)( .*)?$|^(i|we) (trust|believe) (him|her|them)( .*)?$/,
+      () => ['I hope so too. A date in Pending makes it easier for both of you.', 'Good. Trust is fine, and a written date protects it.'], remarkOwed, () => debtNext()],
+    [/^(he|she|they) (is|are) my (good |best |old |close )*(friends?|sister|brother|neighbou?rs?|customers?|aunt|uncle|cousin|relatives?|family)( .*)?$/,
+      r => aboutDebt(r) ? ['That makes it harder to ask. You can be kind and still agree on a day.'] : ["That's good to know.", 'Good people to have around.'], remarkOwed, r => aboutDebt(r) ? debtNext() : EASY_NEXT],
+    [/^(since (last year|\d{4})( .*)?|(that|this|it) is (so |very |too |really |such )*(a )?(long|long time|too long)|thats (so |very |too |really |such )*(a )?(long|long time|too long)|(too|so|very) long|what a long time|all this while|till now|up till now)$/,
+      () => ["It is a long time. You've been patient."], r => aboutDebt(r) ? [...remarkOwed(r), ...debtTips()] : [], r => aboutDebt(r) ? debtNext() : EASY_NEXT],
+    [/^(can you imagine|imagine|just imagine|imagine that|can you imagine that|do you see|do you see that|see that|see this|see life|see me see trouble|see wahala|what is this|what kind of (thing|wahala|nonsense|life|people|world) is this|wetin be this|unbelievable|i cant believe (it|this|that)|hard to believe|what a (life|world|day|mess|shame|wahala)|wonders|wonders shall never end)$/,
+      () => ['I know! It makes you shake your head.', 'I can imagine.'], remarkOwed, r => aboutDebt(r) ? debtNext() : EASY_NEXT],
+    [/^(god|allah|jesus|the lord) (will|go|shall|dey|is|help|bless|knows?|forbid|punish|judge|abeg|when)( .*)?$|^(oh |my |thank |thanks to |thanks be to |we thank |i thank |to |by |praise |all glory to )+(god|allah|jesus|the lord)( .*)?$|^(amen|ameen|insha ?allah|alhamdulillah|hallelujah|by gods grace|in jesus name|it is well|e go better|it will be well|it will get better|all is well|we (dey |are )?move|we thank god|glory to god|god dey|na god)( .*)?$/,
+      () => ['Amen. It will be well.', 'Amen. One day at a time.'], () => [], () => ['What happened today?', ...EASY_NEXT]],
+    [/^(this is |that is |thats |its |it is |what |such |too |so |oh |very )*(not fair|unfair|not right|not good|bad|too bad|sad|painful|terrible|horrible|annoying|frustrating|tiring|too much|much wahala|wahala|nonsense|rubbish|a shame|shame|shameful|stressful|crazy|madness|a pity|pity|disappointing|unfortunate|serious|hard|tough|difficult|a problem|messed up|a mess)( o| oh)?$|^(it|this|that) (pains?|hurts?|annoys?|vex(es)?|worries|stresses|kills)( me| us)?( .*)?$|^my heart is (so |very )?(broken|heavy|paining me)$|^(damn|dammit|oh no|ah ah|haba|hian|mtchew|mtcheew|chineke|shit|jeez|god)$|^(i don tire|i am tired of (this|them|everything|people)|im tired of (this|them|everything|people)|(i am|im|i feel|i dey) (so |very |really )*(annoyed|upset|vexed|vex|irritated|pained|disappointed|fed up)( .*)?|i cant (take|do) (this|it) (anymore|any more|again))$/,
+      () => ["I understand. That isn't easy.", "I hear you. It's all right to feel that way."], r => aboutDebt(r) ? [...remarkOwed(r), debtTips()[0]] : aboutShort(r) ? ["Let's take it one step at a time. Most shortages are a transaction nobody logged."] : ['Tell me what happened, in a few words, if you want to.'],
+      r => aboutDebt(r) ? debtNext() : aboutShort(r) ? ['Were we short?', 'What should I check?', 'How do I calm down?'] : ['How do I calm down?', ...EASY_NEXT]],
+    [/^(business|market|the business|the market|sales|work|today|customers?|the shop|shop) (is|are|was|has been|dey|been) (so |very |too |really |a bit |just )*(slow|dull|quiet|bad|dry|poor|down|cold|not moving|not good|few|low)( .*)?$|^(there (is|are|was) )?no (customers?|sales|market|business)( .*)?$/,
+      () => ['Slow days happen to every shop.', 'It gets quiet sometimes. It picks up again.'], () => ['Use the time: greet people passing, check your float, and call customers who owe.', 'Look at your busiest hours, and make sure you are open and have cash then.'], () => ['Which hour was best?', 'Which day is best?', 'How do I get more customers?']],
+    [/^(things|life|times?|the economy|economy|the country|this country|nigeria|everything|food|fuel|transport|money|rent|prices|the times|naira|the naira|dollar) (is|are|has become|have become|don|dey|too) (so |very |too |really |just )*(hard|tough|bad|expensive|cost|costly|high|difficult|not easy|scarce|rough|terrible|falling|up|going up)( .*)?$|^(it is|its|life is|this life is|e) ?(not|no) (easy|dey easy)( .*)?$|^(the )?(economy|hardship|suffering)( .*)?$/,
+      () => ["It isn't easy right now, and you're still here working. That counts.", 'Times are hard for many people. Small steady steps still add up.'], () => ['Know your numbers every day, spend after you save, and keep your capital apart.'], () => ['How do I save from my salary?', 'Am I making profit?', 'Life advice'].filter(x => role === 'owner' || !/profit/.test(x))],
+    [/^(i|we) (just |finally )?(passed|won|graduated|got (promoted|the job|a job|admission|married|engaged|a (new )?(car|house|baby|visa))|bought (a|my|our) .*|built .*|finished school)( .*)?$|^(i am|im|we are|my \w+ is) getting married( .*)?$|^(i am|im) (engaged|pregnant)$|^(my (wife|sister|daughter|friend|brothers wife)|i|she) (just )?(gave birth|put to bed|delivered|had a baby|got married)( .*)?$|^i (have|got) (good|great) news$/,
+      () => [`Congratulations${chatName()}! That's wonderful.`, `That's great news${chatName()}! I'm happy for you.`], () => ['Enjoy it. You deserve it.'], () => ['What happened today?', 'Tell me a joke', 'Tell me a story']],
+    [/^(today is|its|it is) my birthday( .*)?$|^my birthday is today$/, () => [`Happy birthday${chatName()}! I wish you good health, peace and plenty.`], () => ['Do one nice thing for yourself today.'], () => ['Tell me a joke', 'Tell me a story']],
+    [/^i (really |so |just )*(love|like|enjoy) (my|this|the|our) (job|work|shop|business)( .*)?$/, () => ['That shows, and customers can feel it too.', "I'm glad. Work you enjoy never feels as long."], () => [], () => ['Tell me a story', 'Tell me a joke']],
+    [/^(true|very true|so true|exactly|correct|facts?|gbam|well said|i agree( with you)?|agreed|you are (so |very )?(right|correct)|youre (so |very )?(right|correct)|(that is|thats|it is|its) (so |very )?(true|right|correct|a fact)|you (understand|get) me|you said it|same here|me too)$/, () => ['Glad we agree on that.', "We understand each other. That's good."], () => [], () => EASY_NEXT],
+    [/^(leave me( alone)?|stop|enough|shut up|keep quiet|be quiet|go away)$/, () => ["All right. I'm here when you need me."], () => [], () => EASY_NEXT],
+    [/^(finally|at last|yes o|yay+|hurray|hooray|yippee|we did it|i did it|we (are|dey) (winning|growing|progressing|moving|making progress)|business is (good|booming|moving|great|growing|sweet)|market is (good|booming|moving|sweet))( .*)?$/,
+      () => ['Well done! That came from your work.', "That's what I like to hear!"], chatPulse, () => role === 'owner' ? ['How is business?', 'What happened today?', 'Tell me a joke'] : ['How am I doing?', 'Tell me a joke', 'Tell me a story']],
+    [/^i (hate|dont like|do not like|am tired of|am done with) (this|my|the) (job|work|shop)( .*)?$/,
+      () => ["I hear you. Some days at the counter are long.", "I'm sorry it feels that way today."], () => ['Is it the customers, the hours, or the pay? Name the one thing that is worst, and start there.', "Don't decide on a bad day. Sleep on it first."], () => ['How do I calm down?', 'Life advice', 'Tell me a story']],
+    [/^(it is|its|rain is|the rain is|e dey|rain dey) (raining|rain|falling|pouring|too much|heavy|fall)( .*)?$|^(the )?(sun|weather|heat|cold) (is|dey) .*$|^(it is|its) (so |very |too )*(hot|cold|sunny|cloudy)( .*)?$/,
+      () => ['Stay dry and drink something warm, or something cold if it is hot!', "Weather like that changes who comes out. Be ready for a rush when it eases."], () => ['Keep the terminals, cash and phone away from water and direct sun.'], () => EASY_NEXT],
+    [/^(the )?(network|internet|data|connection|mtn|airtel|glo|9mobile) (is|dey|has been|don) (so |very |too |really )*(bad|slow|poor|down|weak|terrible|not (good|working)|misbehaving|off)( .*)?$|^(there is )?no (network|internet|data|service)( .*)?$/,
+      () => ['Bad network is the most common reason a transfer goes wrong. Go slowly.', "That's annoying. Don't rush any transfer while it lasts."], () => ['Never send the same transfer twice. Check the terminal history first.', 'Ledger still works without internet. What you log uploads when it is back.'], () => ['What if a transfer is pending?', 'A withdrawal failed but the customer was debited', 'How do I know a fake alert?']],
+  ];
+  // Something said, not asked: told apart by how it starts, and only when nothing else understood it.
+  const SAID = /^(i|im|ive|we|he|she|they|it|its|people|some|many|most|all|every\w*|nobody|somebody|someone|my|our|his|her|their|the|this|that|thats|these|those|life|god|today|yesterday|customers?|things|there|no|not|never|only|just|sometimes|maybe|because|but|and|so|na|dem|e|you|youre|your) .*\b(is|are|was|were|am|im|its|thats|be|dey|na|don|has|have|had|will|wont|would|can|cant|did|didnt|does|doesnt|do|dont|should|must|keeps?|likes?|loves?|hates?|feels?|felt|thinks?|thought|says?|said|told|came|comes?|went|goes|gave|gives?|took|takes?|bought|buys?|made|makes?|got|gets?|lost|found|saw|knows?|knew|trust(ed)?|help(ed)?|left|started|stopped|wants?|wanted|needs?|needed|called|happened|\w{3,}ed)\b|^\w{3,} (\w+ )?(is|are|was|were) (not |so |very |too )?\w{3,}/;
+  const ASKING = /\?|^(please )?(show|tell|give|list|check|find|calculate|explain|teach|look|open|add|remove|delete|send|compare|search|count)\b|\b(who|whom|whose|what|whats|when|where|which|why|how|hows|wetin|want to (know|see|ask|calculate|check)|need to (know|see|ask|calculate|check)|show me|tell me|help me|explain|wondering)\b|^(is|are|was|were|do|does|did|can|could|will|would|should|shall|has|have|had|am|may)\b|\d/i;
+  const SAID_BACK = { say: ['I hear you.', "I'm listening.", 'I see.'], lines: ["I don't have much to add to that one, but you can tell me more.", 'If it was a question about the shop, ask it another way and I will check the records.'] };
+  const isSaid = q =>{ const s = askWords(q).join(' '); return !ASKING.test(q) && !ASKING.test(s) && SAID.test(s); };
+  // Kept as a question before it was understood: a greeting or a remark needs no answer from the owner.
+  const justTalk = q =>{ try{ return ['chat', 'remark'].includes(askRead(q).about) || isSaid(q); }catch(e){ return false; } };
+  function askRemark(words, last){
+    // "No network, what should I do?" wants the steps, not sympathy.
+    if(!words.length || words.length > 14 || / (what|how|who|where|when) (do|does|should|can|could|must|will|is|are|to) /.test(` ${words.join(' ')} `) && !/^(how (can|could|are)|what is this$)/.test(words.join(' '))) return null;
+    if(/^(who|whos|whose|which|when|where|did|has|have|is|are|does|will) /.test(words.join(' ') + ' ') || words.some(w => /^(boss|oga|madam|owner|manager|salary|wages)$/.test(w)) && / (paid|pay|paying|salary|wages) /.test(` ${words.join(' ')} `)) return null;
+    // "Papa Obi has not paid" is about his entry.
+    const known = [...allPending().map(p => p.name), ...Object.values(teamNames)].flatMap(n => askWords(n)).filter(w => w.length > 2 && !ASK_TITLES.includes(w));
+    if(words.some(w => known.includes(w) && !/^(customer|people|friend|man|woman|shop|god|good|love)$/.test(w))) return null;
+    const plain = words.join(' '), s = words.filter(x => !(words.length > 1 && CHAT_CALLS.includes(` ${x} `))).join(' '), one = REMARKS.findIndex(c => c[0].test(plain) || c[0].test(s));
+    if(/^since /.test(plain) && !['owe', 'due'].includes(last.about)) return null; // the days for a question just asked
+    return one < 0 ? null : { about: 'remark', remark: one, after: last.about };
+  }
+  function tellRemark(r){ const c = REMARKS[r.remark]; return { text: chatOne('r' + r.remark + (r.after || ''), c[1](r)), lines: c[2](r), next: c[3](r) }; }
   function askChat(words){
     let w = words.filter(x => !(words.length > 1 && CHAT_CALLS.includes(` ${x} `)));
     const s = w.join(' '), plain = words.join(' '), rest = s.replace(HELLO, '').trim(), hello = HELLO.test(s);
-    if(!words.length || words.length > 12) return null;
+    if(!words.length || words.length > 12 || plain === 'oh no') return null;
     return CHAT.slice(1).find(c => c[0].test(plain) || c[0].test(s) || (hello && rest && c[0].test(rest))) || (hello && !rest.replace(HELLO, '').trim() ? CHAT[0] : null);
   }
   // One of the ways to say it, not the one said last time.
@@ -8028,14 +8112,18 @@
   }
   const askYes = q => /^(yes|yeah|yep|yea|sure|ok|okay|please|of course|alright|why not|oya|go ahead|show me|tell me|i do)( (please|sure|go ahead|show me|tell me|of course|ok|okay|i do))*$/.test(askWords(q).join(' '));
   // "Hi, how much did we make?": the hello is returned before the answer.
-  const askHello = q =>{ const s = askWords(q).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
-  function askRead(q, was){
+  const askHello = q =>{ const s = askWords(askLong(q)).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
+  function askRead(q, was, again){
+    const raw = askWords(q); q = askLong(q);
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
     const r = { words, when: askWhen(words), how: askHow(words), part: askPart(words) };
     if(r.when && / since /.test(q.toLowerCase()) && +r.when.from < Date.now()) r.when = { from: r.when.from, to: askWhen(['today']).to, label: 'since ' + r.when.label.replace(/^(in|on) /, ''), day: r.when.day === dayKey(new Date()) ? r.when.day : null };
     const said = ' ' + words.join(' ') + ' ', danger = LIFE.slice(0, 2).find(l => l[0].test(said));
     if(danger) return Object.assign(r, { about: 'life', life: danger, how: null, customers: [], staff: [] });
-    const taught = askTaught(words, true);
+    const taught = askTaught(raw, true) || askTaught(words, true);
+    // "Gm means good morning" teaches a meaning: it's then answered as if that had been said.
+    const means = taught && !again && taught.a.trim().match(/^["“']?(.+?)["”']? (?:means?|stands for|is short for|is the same as|=) ["“']?(.+?)["”']?[.!]*$/i);
+    if(means && teachKey(means[1]) === teachKey(taught.q)){ const real = askRead(means[2], was, true); if(real.about && !['help', 'taught', 'look', 'know'].includes(real.about)) return real; }
     if(taught) return Object.assign(r, { about: 'taught', taught, how: null, customers: [], staff: [] });
     const tale = askTale(q, words, last, r.when);
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
@@ -8046,6 +8134,8 @@
     // "Evening" after a question about a report is that report, not a hello.
     const chat = last.about && words.length === 1 && ['morning', 'afternoon', 'evening'].includes(words[0]) ? null : askChat(words);
     if(chat) return Object.assign(r, { about: 'chat', chat: CHAT.indexOf(chat), how: null, customers: [], staff: [] });
+    const remark = !/\?\s*$/.test(q) && askRemark(words, last);
+    if(remark) return Object.assign(r, remark, { how: null, customers: [], staff: [] });
     const life = !/ customers? /.test(said) && !(askAmount(q) >= 100 && / (withdrawals?|withdraws?|transfers?) /.test(said)) && LIFE.find(l => l[0].test(said));
     if(life) return Object.assign(r, { about: 'life', life, how: null, customers: [], staff: [] });
     const fact = askKnow(words), look = !fact && !askTips(words).length && askLookFor(q, words, true);
@@ -8830,6 +8920,7 @@
   function askAnswer(r){
     if(r.about === 'tale') return tellTale(r);
     if(r.about === 'chat') return tellChat(r);
+    if(r.about === 'remark') return tellRemark(r);
     if(r.about === 'math'){ padKeep(r.sum); return { text: r.sum.text, lines: r.sum.lines, next: pad().sums.length > 1 ? ['Show my calculations'] : [] }; }
     if(r.about === 'steps') return tellSteps(r.steps);
     if(r.about === 'know') return { ...r.known };
@@ -9376,7 +9467,7 @@
   function questionsLeft(){
     const out = [], seen = new Set(settings.skipped || []);
     activityEvents.filter(e => e.type === 'asked' && e.detail).forEach(e =>{
-      const k = teachKey(e.detail); if(!k || seen.has(k) || askTaught(askWords(e.detail))) return;
+      const k = teachKey(e.detail); if(!k || seen.has(k) || askTaught(askWords(e.detail)) || justTalk(e.detail)) return;
       const same = out.find(x => x.k === k); if(same){ if(!same.by.includes(e.uid)) same.by.push(e.uid); } else out.push({ k, q: e.detail, by: [e.uid], atMs: e.atMs });
     });
     return out;
@@ -9426,7 +9517,7 @@
   let mindOn = null, mindTimer = null;
   const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
   function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
-  function mindDone(){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
+  function mindDone(shut){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note || shut ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
   function mindWords(x){
     const [a, b] = String(x.sub || '').split(' · '), low = t => t[0].toLowerCase() + t.slice(1), key = x.key.split('|')[1] || '';
     const where = x.shop !== bizId ? `${shopNameOf(x.shop)}: ` : '';
@@ -9449,7 +9540,7 @@
       const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
       if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
-      else if(!said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
+      else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
     }
     const card = $('#mindCard'), show = !!mindOn && !sheet;
     if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
@@ -9466,7 +9557,7 @@
   }
   $('#mindBtn').addEventListener('click', openMind);
   $('#mindOpen').addEventListener('click', openMind);
-  $('#mindX').addEventListener('click', ()=>{ mindDone(); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
+  $('#mindX').addEventListener('click', ()=>{ mindDone(true); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
   // One question's answer, or null if the person or the shop changed while it was being worked out.
   async function askOne(q, still, day){
     let a;
@@ -9479,15 +9570,16 @@
       for(let i = 0; older && olderState === 'loading' && i < 100; i++) await new Promise(f => setTimeout(f, 200));
       if(!still() || !role) return null;
       r.quiet = !txReady || !countsReady || !pendingReady;
-      if(!['tale', 'life', 'chat', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
+      if(!['tale', 'life', 'chat', 'remark', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'remark', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
       // Not the shop's business, or not understood: a general question can be looked up.
       const look = a.unknown && r.about !== 'look' && askLookFor(q, r.words);
       if(look) a = await askLook(look);
       if(!still() || !role) return null;
+      if(a.unknown && isSaid(q)) a = { text: chatOne('said', SAID_BACK.say), lines: SAID_BACK.lines, next: EASY_NEXT, chat: true };
       if(a.unknown) askUnknown(q, r, a);
-      if(r.about === 'chat') a.chat = true; else askAside(r, a);
+      if(['chat', 'remark'].includes(r.about)) a.chat = true; else askAside(r, a);
     }catch(e){ a = { text: "Something went wrong working that out. Try asking it another way.", lines: [], next: [] }; }
     return still() ? a : null;
   }

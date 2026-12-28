@@ -213,11 +213,15 @@ function sideAware(p){
   // A phone that has never opened this shop can't tell whether the login has access until Firebase answers.
   const c2 = await b.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
   await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  // Nothing from the real internet: a slow answer there would hold up the page.
+  const offWeb = async ()=>{ await c2.route('https://fonts.googleapis.com/**', r => r.fulfill({ body:'', contentType:'text/css' })); await c2.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ path: path.join(__dirname, 'node_modules/jspdf/dist/jspdf.umd.min.js'), contentType:'text/javascript' })); };
+  await offWeb();
   await c2.route(u => u.port === '8080', hang); const q = await c2.newPage(); q.on('pageerror', e => errs.push(e.message));
   await q.goto(PAGE, { waitUntil: 'commit' }); await q.waitForSelector('#authForm', { state:'visible' });
   await q.click('#authRole button[data-val="owner"]'); await q.fill('#authEmail', 'owner@test.com'); await q.fill('#authPassword', 'secret123'); await q.click('#authSubmit');
   check('a new phone on a weak connection says so, not that the login has no access', await until(async()=> /internet is weak/.test(await q.evaluate(()=> document.body.innerText)), 25000), (await q.evaluate(()=> document.body.innerText)).slice(0, 160).replace(/\s+/g, ' '));
   await c2.unrouteAll({ behavior: 'ignoreErrors' }); await letGo(); await c2.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType:'text/javascript' }));
+  await offWeb();
   await q.evaluate(()=>{ window.__asked = false; new MutationObserver(()=>{ if(document.getElementById('setupForm').offsetParent) window.__asked = true; }).observe(document.body, { subtree: true, childList: true, attributes: true }); });
   check('...and the ledger opens by itself when it gets through', await until(()=> q.isVisible('#appWrap'), 75000), (await q.evaluate(()=> document.body.innerText)).slice(0, 120).replace(/\s+/g, ' '));
   await wait(2500); check('...without ever asking an owner to set up a new business', !(await q.evaluate(()=> window.__asked)) && await q.isVisible('#appWrap'));
