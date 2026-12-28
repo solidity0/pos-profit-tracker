@@ -1270,12 +1270,13 @@
   let filterFrom = null;
   function backToFiltered(){
     const seen = c => Math.min(c.getBoundingClientRect().bottom, innerHeight) - Math.max(c.getBoundingClientRect().top, 0);
-    const open = ['#logContent', '#summaryContent'].map(s => $(s)).filter(c => c.style.display === 'block');
+    const open = perfOpen() ? [$('#summaryContent')] : [$('#logContent')].filter(c => c.style.display === 'block');
     const list = open.includes(filterFrom) ? filterFrom : open.filter(c => seen(c) > 0).sort((a, b)=> seen(b) - seen(a))[0];
     if(!sideOpen() || !list) return;
     const show = ()=>{
       const card = list.closest('.card'), bar = $('.top-bar').getBoundingClientRect().height + 8, top = card.getBoundingClientRect().top;
       list.scrollTop = 0;
+      if(perfOpen()) return; // a page of its own: nothing to move to
       if(top < bar || top > innerHeight / 3) window.scrollTo(0, top + window.scrollY - bar);
     };
     // "Applied ✓" is seen first. Closing steps back in the history, which can move the page, so it's placed after that too.
@@ -1501,10 +1502,11 @@
   // one of its pages, the menu, Activity, Tips or the calculator) and the ones before it, so Back
   // still works; which cards were open on the main screen, and the one being looked at, are noted on leaving.
   let returning = false, refreshedFrom = null;
+  const perfOpen = () => $('#perfCard').classList.contains('tips-full'); // what opens over it keeps it in its step, so Back finds it still there
   let stepOver = false; // going from one page straight to another takes the place of its step
-  const addStep = step =>{ if(!returning) try{ history[stepOver ? 'replaceState' : 'pushState'](navDirect ? { ...step, direct: true } : step, ''); }catch(e){} };
-  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending', 'summary'];
-  const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
+  const addStep = step =>{ if(!returning) try{ history[stepOver ? 'replaceState' : 'pushState']({ ...step, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} };
+  const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending'];
+  const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent', '#summaryContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
   window.addEventListener('pagehide', ()=>{
     if(!role || !currentUser || switching) return;
@@ -1515,7 +1517,7 @@
   });
   // The card at the top of the screen, and how far its own top is from there.
   function cardInView(){
-    const cards = [...document.querySelectorAll('.dashboard-row .card[id]')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
+    const cards = [...document.querySelectorAll('.dashboard-row .card[id]:not(.tips-full, .calc-full)')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
     const at = cards.find(c => c.box.height && c.box.top <= 120 && c.box.bottom > 120);
     return at ? { id: at.id, top: Math.round(at.box.top) } : null;
   }
@@ -1553,6 +1555,11 @@
     returning = true;
     try{
       if(mine) PLACE_CARDS.forEach(id =>{ if((at.open || []).includes(id) && $(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
+      if(step.ledgerPerf){
+        performancePage.open();
+        const y = mine && at.panels ? at.panels[3] : 0, el = $('#summaryContent');
+        if(y) returnTo(y, v => el.scrollHeight - el.clientHeight >= v, v =>{ el.scrollTop = v; });
+      }
       if(step.ledgerCalc) openCalculator(false);
       else if(step.ledgerSheet && SHEETS[step.ledgerSheet]) openSheet(step.ledgerSheet);
       else if(step.ledgerSide || step.ledgerSettings || step.ledgerTips || step.ledgerActivity){
@@ -1620,7 +1627,7 @@
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
     $('#settingsPageBack').hidden = false;
     $('#settingsContent').scrollTop = 0;
-    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat, ...(navDirect && { direct: true }) }, ''); }catch(e){} }
+    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} }
     $('#settingsPageBack').focus({ preventScroll: true });
   }
   function closeSettingsPage(fromHistory){
@@ -1706,7 +1713,7 @@
     box.style.cssText = termStyle(p);
   });
   document.addEventListener('keydown', (e)=>{
-    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
+    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full') && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
   });
 
   // Ledger puts the page where it belongs itself (see returnAfterRefresh), rather than the browser
@@ -1743,35 +1750,39 @@
       // Signed out from inside one of its screens: none is left open over the sign-in page.
       closeSide(true);
       if($('#settingsCard').classList.contains('settings-full')){ closeSettingsPage(true); hideSettingsPanels(true); }
-      [['safety', '#safetyCard'], ['activity', '#activityCard']].forEach(([k, card])=>{
+      [['safety', '#safetyCard'], ['activity', '#activityCard'], ['summary', '#perfCard']].forEach(([k, card])=>{
         if(!$(card).classList.contains('tips-full')) return;
         $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none';
       });
     }
   }
   // The page icons, Aa, day/dark and Sign out go along to whatever is on screen: Filter, Settings,
-  // Activity or Tips (not the calculator). It's the one set of buttons, moved, never copies.
+  // Activity, Tips or Performance Overview (not the calculator). It's the one set of buttons, moved, never copies.
   const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
-  const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : '';
+  const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : perfOpen() ? 'performance' : '';
   // Filter, Activity, Settings and Tips, without the one that is open. Staff have Filter and Tips.
   function drawTopNav(){
     const at = openPageName();
     $('#topNav').hidden = !role;
     $('#homeBtn').hidden = !at;
+    $('#summaryToggle').hidden = perfOpen(); // the bottom row leaves out the open page too
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = b.dataset.page === at || (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
+  // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on a computer, where there is room.
+  const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
+  function placeBottomRow(){ if(desktopQuery.matches) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow); }
+  placeBottomRow(); desktopQuery.addEventListener('change', placeBottomRow);
   function placeTopTools(){
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
     drawTopNav();
-    const full = $('#settingsCard.settings-full .settings-topbar, .tips-full .tips-topbar');
-    const host = full || (sideOpen() ? $('#sideDrawer .side-head') : topToolsHome);
+    const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
     if(topTools.parentNode === host) return;
     if(host === topToolsHome) host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close'));
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
-  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
+  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   // The phone's back button closes it: a history step is added when it's opened by a tap or
   // click (browsers ignore steps added without one, e.g. on pointing).
   function pushSideHistory(){
@@ -1781,18 +1792,19 @@
   // Opens a page from its icon. From the main screen it opens on its own; from another page it takes that one's place.
   let navDirect = false;
   function goToPage(name){
-    const at = openPageName(), pages = { settings: { open: ()=>{ if(settingsUnlocked) showSettingsContent(); }, close: hideSettingsPanels }, activity: activityPage, tips: tipsPage };
+    const at = openPageName(), pages = { settings: { open: ()=>{ if(settingsUnlocked) showSettingsContent(); }, close: hideSettingsPanels }, activity: activityPage, tips: tipsPage, performance: performancePage };
     if(at === name) return;
+    if(name === 'performance') return goHome(performancePage.open);
     // A page inside Settings is one step further in, so that step is taken back first.
     if(at === 'settings' && history.state && history.state.page){ window.addEventListener('popstate', ()=> setTimeout(()=> goToPage(name)), { once: true }); closeSettingsPage(); return; }
     if(name === 'filter'){
-      if(!at) return openSide();
+      if(!at || at === 'performance') return openSide(); // over Performance Overview, to see there what it changes
       if(!navDirect) return pages[at].close(); // the Filter is under it
       navDirect = false; pages[at].close(true);
       try{ history.replaceState({ ledgerSide: true }, ''); }catch(e){}
       return;
     }
-    if(!at){
+    if(!at || at === 'performance'){
       const root = document.documentElement;
       root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
       navDirect = true; openSide(true);
@@ -1801,16 +1813,19 @@
     try{ if(stepOver) pages[at].close(true); pages[name].open(); } finally{ stepOver = false; }
   }
   // The logo on any page: straight back to the main screen, however far in.
-  function goHome(){
+  function goHome(then){
     const at = openPageName();
-    if(at === 'filter'){ if(Date.now() - sideOpenedAt > 600) closeSide(); else pushSideHistory(); return; } // (just opened by pointing: the click keeps it open)
-    if(!at) return;
-    const direct = navDirect, stepped = history.state && (history.state.ledgerSettings || history.state.ledgerTips || history.state.ledgerActivity);
-    if(!direct && stepped) window.addEventListener('popstate', ()=> setTimeout(closeSide), { once: true });
-    ({ settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close })[at]();
-    if(!direct && !stepped) closeSide();
+    if(!at) return then && then();
+    // One page at a time, each once the step back from the one over it is done.
+    const st = history.state || {}, stepped = st.ledgerSettings || st.ledgerTips || st.ledgerActivity || st.ledgerSide || st.ledgerPerf;
+    if(stepped) window.addEventListener('popstate', ()=> setTimeout(goHome, 0, then), { once: true });
+    ({ filter: closeSide, settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close, performance: performancePage.close })[at]();
+    if(!stepped) goHome(then);
   }
-  $('#homeBtn').addEventListener('click', goHome);
+  $('#homeBtn').addEventListener('click', ()=>{
+    if(openPageName() === 'filter' && Date.now() - sideOpenedAt < 600) return pushSideHistory(); // (just opened by pointing: the click keeps it open)
+    goHome();
+  });
   $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
@@ -1887,15 +1902,6 @@
     });
   })();
 
-  $('#summaryToggle').addEventListener('click', ()=>{
-    const content = $('#summaryContent');
-    const caret = $('#summaryCaret');
-    const isOpen = content.style.display === 'block';
-    content.style.display = isOpen ? 'none' : 'block';
-    caret.classList.toggle('open', !isOpen);
-    if(!isOpen) renderMonth();
-  });
-
   $('#logToggle').addEventListener('click', ()=>{
     const content = $('#logContent');
     const caret = $('#logCaret');
@@ -1907,7 +1913,7 @@
 
   // Educational & Safety Tips, and Activity, open full screen (like Settings) with a Back
   // button; the phone's back button and Esc close them too.
-  function fullScreenCard(cardId, contentId, backId, stateKey, onOpen){
+  function fullScreenCard(cardId, contentId, backId, stateKey, onOpen, onTop = () => true){
     const card = $('#' + cardId), content = $('#' + contentId);
     const isOpen = () => card.classList.contains('tips-full');
     function open(){
@@ -1927,11 +1933,15 @@
     }
     $('#' + backId).addEventListener('click', ()=> close());
     window.addEventListener('popstate', ()=>{ if(isOpen() && !(history.state && history.state[stateKey])) close(true); });
-    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen()){ e.preventDefault(); close(); } });
+    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen() && onTop() && !e.defaultPrevented && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); close(); } });
     return { open, close };
   }
   const tipsPage = fullScreenCard('safetyCard', 'safetyContent', 'tipsBackBtn', 'ledgerTips');
   const activityPage = fullScreenCard('activityCard', 'activityContent', 'activityBackBtn', 'ledgerActivity', ()=> renderActivity());
+  // Performance Overview is a page of its own, from the bottom row. The Filter, Calculator and Ask Ledger open over it.
+  const performancePage = fullScreenCard('perfCard', 'summaryContent', 'perfBackBtn', 'ledgerPerf', ()=>{ renderMonth(); renderTrend(); },
+    () => openPageName() === 'performance' && !sheet);
+  $('#summaryToggle').addEventListener('click', ()=> goToPage('performance'));
 
 
   // The calculator opens full screen (like Settings) with a Back button; the phone's own back
@@ -1952,7 +1962,6 @@
     if(calcHistory.length && $('#calcHistoryList').style.display === 'none') toggleCalcHistory();
     requestAnimationFrame(()=>{ $('#calcHistoryWrap').scrollTop = 0; $('#calcHistoryList').scrollTop = $('#calcHistoryList').scrollHeight; });
     $('#calcBody').style.display = 'block';
-    $('#calcCaret').classList.add('open');
     $('#calcToggle').blur();
     addStep({ ledgerCalc: true });
   }
@@ -1962,28 +1971,10 @@
     card.classList.remove('calc-full');
     document.documentElement.classList.remove('calc-open');
     if(card.dataset.detached){ calcHome.parentNode.insertBefore(card, calcHome); delete card.dataset.detached; }
-    // Opened from the dropdown (computer): back to the open dropdown. Otherwise closed.
-    if(!card.classList.contains('calc-open-inline')){
-      $('#calcBody').style.display = 'none';
-      $('#calcCaret').classList.remove('open');
-    }
+    $('#calcBody').style.display = 'none';
     if(!fromHistory && history.state && history.state.ledgerCalc){ try{ history.back(); }catch(e){} }
   }
-  // On a computer the calculator opens as a dropdown in its card, with a full-screen button
-  // (top left of the open card); on a phone it opens straight in full screen.
-  function toggleCalculatorDropdown(){
-    const body = $('#calcBody');
-    const isOpen = body.style.display === 'block';
-    body.style.display = isOpen ? 'none' : 'block';
-    $('#calcCaret').classList.toggle('open', !isOpen);
-    $('#calcCard').classList.toggle('calc-open-inline', !isOpen);
-    $('#calcToggle').blur();
-  }
-  $('#calcToggle').addEventListener('click', ()=>{
-    if(desktopQuery.matches) toggleCalculatorDropdown();
-    else openCalculator(false);
-  });
-  $('#calcExpandBtn').addEventListener('click', ()=> openCalculator(false));
+  $('#calcToggle').addEventListener('click', ()=> openCalculator(false));
   $('#authCalcBtn').addEventListener('click', ()=> openCalculator(true));
   $('#calcBackBtn').addEventListener('click', ()=> closeCalculator(false));
   window.addEventListener('popstate', ()=> closeCalculator(true));
@@ -7155,15 +7146,14 @@
     goAfterSwitch();
     bellSoon();
   }
-  // On a computer, Transaction Log, Performance Overview and Calculator start open each time
-  // the app opens (each can still be closed); on a phone they start closed.
+  // On a computer the tables start open, side by side, each time the app opens (each can still be
+  // closed); on a phone they start closed.
   let desktopCardsOpened = false;
   function openDesktopCardsOnce(){
     if(desktopCardsOpened || !desktopQuery.matches) return;
     desktopCardsOpened = true;
     if($('#logContent').style.display !== 'block') openLogDropdown();
-    if($('#summaryContent').style.display !== 'block'){ $('#summaryContent').style.display = 'block'; $('#summaryCaret').classList.add('open'); }
-    if($('#calcBody').style.display !== 'block') toggleCalculatorDropdown();
+    ['count', 'pending'].forEach(id =>{ if($(`#${id}Content`).style.display !== 'block') $(`#${id}Toggle`).click(); });
   }
 
   // ---------- Several shops ----------
@@ -10312,7 +10302,7 @@
       const w = month, l = inside(w).filter(t => t.type === 'Withdrawal' || t.type === 'Transfer'), lost = l.filter(t => t.netProfit < 0), thin = l.filter(t => t.netProfit >= 0 && t.netProfit < 20); if(!l.length) return say('Nothing is logged this month to judge by.', [], ['What are my charges?']);
       return say(lost.length ? `Some are too low: ${many(lost.length, 'transaction')} lost money this month.` : thin.length > l.length / 3 ? 'They are thin. Many transactions leave you almost nothing.' : 'They cover the fees.', [`About ${fmt(money2(net(l) / l.length))} is left on each withdrawal or transfer.`, thin.length ? `${many(thin.length, 'transaction')} left less than ₦20.` : '', ...lost.slice(-2).map(t => `${typeLabel(t)} of ${fmt(t.amount)} on ${providerDisplay(t.provider)}: ${fmt(t.customerFee || 0)} was charged, and it lost ${fmt(-t.netProfit)}.`), 'Compare with the shops near you before you raise anything.'], ['What are my charges?', 'Which terminal charges less?']);
     }
-    return say('Open Performance Overview. Download PDF is at the bottom of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
+    return say('Open Performance Overview from its icon. Download PDF is at the end of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
   }
   // ---------- Asked in other words ----------
   // Questions it can answer, each with some of the ways people ask it. A message is weighed against all of them, word by
@@ -12034,6 +12024,10 @@
   }
   function goTo(go){
     if(!go || !role) return;
+    if(perfOpen() && go.card){ // what it goes to is on the main screen
+      if(history.state && history.state.ledgerPerf) window.addEventListener('popstate', ()=> setTimeout(goTo, 60, go), { once: true }); else setTimeout(goTo, 60, go);
+      return performancePage.close();
+    }
     if(go.sheet){ teachOpen = null; openSheet(go.sheet); if(go.ask){ passQuit(); ask(go.ask); } return; }
     if(go.page === 'activity'){ if(role === 'owner') goToPage('activity'); return; }
     if(go.card === 'entry') return fillEntry(go.fill);

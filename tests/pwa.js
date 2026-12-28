@@ -1,6 +1,7 @@
 // The app opens without internet once it has been loaded (service worker + offline data).
 // Run via ./run.sh (see README.md).
 const { chromium } = require('playwright');
+const perfAware = require('./perf-aware.cjs');
 const path = require('path');
 const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
@@ -85,7 +86,7 @@ function sideAware(p){
   await c.route('https://fonts.googleapis.com/**', r => r.fulfill({ body:'', contentType:'text/css' }));
   // Settings categories start open in this test (what the page remembers is kept after that).
   await c.addInitScript(()=>{ try{ const k = 'ledger_perfOpen'; if(!localStorage.getItem(k)){ const o = {}; ['setCatAdmin','setCatBusiness','setCatTeam','setCatRates','setCatFees','setCatTips','setCatBackup'].forEach(id => o[id] = true); localStorage.setItem(k, JSON.stringify(o)); } }catch(e){} });
-  const p = sideAware(await c.newPage()); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const p = sideAware(perfAware(await c.newPage())); const errs = []; p.on('pageerror', e => errs.push(e.message));
 
   await p.goto(PAGE);
   const manifest = await (await fetch(emu.WEB + '/manifest.webmanifest')).json();

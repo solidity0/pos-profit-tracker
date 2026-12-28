@@ -1,6 +1,7 @@
 // Firebase charges for every entry it sends, so a phone that has the ledger must not load it all
 // again each time Ledger opens, and must still never miss anything. Run via ./run.sh.
 const { chromium } = require('playwright');
+const perfAware = require('./perf-aware.cjs');
 const path = require('path'), fs = require('fs');
 const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
@@ -30,7 +31,7 @@ const entry = (id, amount, when, more) => emu.adminWrite(txPath(id), Object.assi
   const c = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true }); await emu.usePorts(c);
   await c.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
   await c.route('https://fonts.googleapis.com/**', r => r.abort());
-  const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message));
+  const p = perfAware(await c.newPage()); p.on('pageerror', e => errs.push(e.message));
   await p.goto(PAGE); await p.waitForSelector('#authForm', { state: 'visible' });
   await p.click('#authRole button[data-val="owner"]'); await p.fill('#authEmail', 'owner@test.com'); await p.fill('#authPassword', 'secret123'); await p.click('#authSubmit');
   await p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });

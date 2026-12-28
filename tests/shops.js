@@ -1,6 +1,7 @@
 // Several shops under one owner, All shops and the notification bell, against the local
 // emulators, on a phone. Run via ./run.sh shops (see README.md).
 const { chromium } = require('playwright');
+const perfAware = require('./perf-aware.cjs');
 const path = require('path');
 const emu = require('./emulator.cjs');
 const FB = path.join(__dirname, 'node_modules/firebase/');
@@ -39,7 +40,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
     const c = await b.newContext({ viewport: size, colorScheme: 'light', serviceWorkers: 'block' }); await emu.usePorts(c);
     await c.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
     await c.route('https://fonts.googleapis.com/**', r => r.abort());
-    const p = await c.newPage(); p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push(e.message));
+    const p = perfAware(await c.newPage()); p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push(e.message));
     return p;
   }
   async function signIn(p, email, as){
@@ -98,6 +99,30 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...leaving nothing behind for the back button', await op.evaluate(()=> !history.state || !Object.keys(history.state).some(k => /^ledger/.test(k))), await op.evaluate(()=> JSON.stringify(history.state)));
   await op.click('#settingsToggle'); await goes(op, 'settings'); await wait(200); await op.reload(); await opened(op); check('a refresh stays on the page', await goes(op, 'settings'), await onPage(op)); await wait(500);
   await op.click('#settingsBackBtn'); check('...and it still closes to the main screen', await goes(op, 'home'), await onPage(op)); await wait(400);
+  // ---------- the bottom row's pages ----------
+  const perf = p => p.evaluate(()=> document.getElementById('perfCard').classList.contains('tips-full')), calc = p => p.evaluate(()=> document.getElementById('calcCard').classList.contains('calc-full'));
+  check('Calculator and Performance Overview are not tables on the main screen', !(await op.isVisible('#perfCard')) && !(await op.isVisible('#calcCard')) && await op.isVisible('#calcToggle') && await op.isVisible('#summaryToggle'));
+  await op.click('#summaryToggle'); await wait(400);
+  check('Performance Overview opens as a page, its own icon left out of the bottom row', await perf(op) && await op.isVisible('#netProfit') && !(await op.isVisible('#summaryToggle')) && await op.isVisible('#calcToggle') && (await icons(op)).split(',').length === 4, await icons(op));
+  await op.screenshot({ path: path.join(OUT, 'icons-perf.png') });
+  await op.click('#calcToggle'); await wait(300); check('the Calculator opens over it', await calc(op)); await op.click('#calcBackBtn'); await wait(300); check('...and closes back to it', !(await calc(op)) && await perf(op));
+  await op.click('#mindBtn'); await wait(300); await op.keyboard.press('Escape'); await wait(400); check('...so does Ask Ledger', !(await op.isVisible('#sheet')) && await perf(op));
+  await op.click('#filterToggle'); await goes(op, 'filter'); await wait(400); await op.goBack(); await wait(400); check('...and the Filter', (await onPage(op)) === 'home' && await perf(op));
+  await op.click('#filterToggle'); await goes(op, 'filter'); await wait(400); await op.click('#activityToggle'); await goes(op, 'activity'); await wait(300); await op.goBack(); await goes(op, 'filter'); await wait(300); check('...still there after a page opened over the Filter is closed', await perf(op));
+  await op.click('#safetyToggle'); await goes(op, 'tips'); await wait(300); await op.click('#homeBtn'); await wait(900); check('the logo leads home through all of them', (await onPage(op)) === 'home' && !(await perf(op)), await onPage(op)); 
+  check('...with nothing left behind', await op.evaluate(()=> !history.state || !Object.keys(history.state).some(k => /^ledger/.test(k))), await op.evaluate(()=> JSON.stringify(history.state)));
+  await op.click('#summaryToggle'); await wait(300); await op.click('#settingsToggle'); await goes(op, 'settings'); await wait(300); await op.goBack(); await wait(400); check('a page opened from it takes its place', (await onPage(op)) === 'home' && !(await perf(op)));
+  await op.click('#summaryToggle'); await wait(300); await op.reload(); await opened(op); check('a refresh stays on it', await until(()=> perf(op))); await wait(500); await op.keyboard.press('Escape'); await wait(400); check('...and Esc closes it', !(await perf(op)) && await op.isVisible('#entryCard'));
+  await op.click('#calcToggle'); await wait(300); check('the Calculator opens from the bottom row', await calc(op)); await op.goBack(); await wait(300); check("...and the phone's back button closes it", !(await calc(op)));
+  await op.evaluate(()=>{ document.documentElement.setAttribute('data-theme', 'night'); }); await op.click('#summaryToggle'); await wait(500); await op.screenshot({ path: path.join(OUT, 'icons-perf-night.png') }); await op.click('#perfBackBtn'); await wait(500); await op.evaluate(()=> scrollTo(0, 9999)); await wait(300); await op.screenshot({ path: path.join(OUT, 'icons-foot.png') }); await op.evaluate(()=>{ scrollTo(0, 0); document.documentElement.setAttribute('data-theme', 'day'); });
+  await op.setViewportSize({ width: 1500, height: 950 }); await wait(500); if(!(await op.isVisible('#logContent'))) await op.click('#logToggle'); for(const id of ['count', 'pending']) if(!(await op.isVisible(`#${id}Content`))) await op.click(`#${id}Toggle`); await op.evaluate(()=> scrollTo(0, 0)); await wait(300);
+  check('on a computer they are in the top row, one size', await op.evaluate(()=>{ const l = [...document.querySelectorAll('.top-bar .top-right button')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()); return l.length === 11 && l.every(r => Math.abs(r.top - l[0].top) < 1 && Math.abs(r.width - l[0].width) < 1); }));
+  const cols = await op.evaluate(()=> ['entryCard', 'txLogCard', 'countCard', 'pendingCard'].map(id =>{ const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.right)]; }));
+  check('...and the four tables open side by side', cols.every((c, i) => c[1] === cols[0][1] && Math.abs(c[2] - cols[0][2]) <= 1 && (!i || c[0] > cols[i - 1][3])) && cols[3][3] <= 1500, JSON.stringify(cols));
+  await op.screenshot({ path: path.join(OUT, 'icons-pc.png') });
+  await op.click('#settingsToggle'); await goes(op, 'settings'); await wait(300); await op.click('#calcToggle'); await wait(300); check('the Calculator opens over Settings', await calc(op)); await op.keyboard.press('Escape'); await wait(400); check('...and Esc closes only the Calculator', !(await calc(op)) && (await onPage(op)) === 'settings');
+  await op.screenshot({ path: path.join(OUT, 'icons-pc-settings.png') }); await op.click('#summaryToggle'); await wait(700); check('from Settings straight to Performance Overview', await perf(op) && (await onPage(op)) === 'home'); await op.goBack(); await wait(400); check('...one step back is the main screen', !(await perf(op)) && (await onPage(op)) === 'home');
+  await op.click('#filterToggle'); await goes(op, 'filter'); await wait(400); await op.screenshot({ path: path.join(OUT, 'icons-pc-filter.png') }); await op.click('#homeBtn'); await wait(500); await op.click('#summaryToggle'); await wait(500); await op.screenshot({ path: path.join(OUT, 'icons-pc-perf.png') }); await op.click('#perfBackBtn'); await wait(300);
   for(const [w, h] of [[320, 640], [360, 740], [390, 844], [430, 932], [768, 1000], [1024, 760], [1366, 800]]) for(const small of [false, true]){
     await op.setViewportSize({ width: w, height: h }); if((await op.getAttribute('#textSizeToggle', 'aria-pressed') === 'true') !== small) await op.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(200);
     const bad = []; let x = await room(op); if(x) bad.push('main: ' + x);
@@ -281,7 +306,12 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('the owner is greeted with the news, or a hello', await until(()=> op.isVisible('#mindCard')) && (await op.textContent('#mindText')).length > 10, await op.textContent('#mindText'));
   await wait(400); await op.screenshot({ path: path.join(OUT, 'mind.png') });
   check('...inside the screen, clear of its edges', await op.evaluate(()=>{ const c = document.querySelector('#mindCard').getBoundingClientRect(), b = document.querySelector('#mindBtn').getBoundingClientRect(); return c.left >= 8 && c.right <= innerWidth && b.right <= innerWidth && b.bottom <= innerHeight && c.bottom <= b.top; }));
-  check("the chat button's centre is over the last icon in the phone browser's bar, at both text sizes", await op.evaluate(()=> innerWidth >= 600 || [1, .88].every(z =>{ const d = document.documentElement, was = d.style.getPropertyValue('--app-zoom'); d.style.setProperty('--app-zoom', z); const b = document.querySelector('#mindBtn').getBoundingClientRect(); d.style.setProperty('--app-zoom', was); return Math.abs(innerWidth - (b.left + b.right) / 2 - innerWidth * .112) < 1.5; })), await op.evaluate(()=>{ const b = document.querySelector('#mindBtn').getBoundingClientRect(); return innerWidth + ' ' + b.left + ' ' + b.right; }));
+  const under = () => op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), c = r('#calcToggle'), p = r('#summaryToggle'), m = r('#mindBtn'), f = r('#filterToggle'), a = r('#activityToggle'); return [(p.left + p.right) / 2 - innerWidth / 2, (p.left - c.right) - (a.left - f.right), (m.left - p.right) - (a.left - f.right), c.top - m.top, p.top - m.top, c.width - f.width, p.width - f.width, m.width - f.width, m.height - f.height].map(x => Math.round(Math.abs(x))); });
+  for(const z of [1, .88]){
+    await op.evaluate(z => document.documentElement.style.setProperty('--app-zoom', z), z); await wait(150);
+    check(`Calculator, Performance Overview and Ask Ledger stand together in the middle at the bottom, the size and spacing of the icons at the top${z < 1 ? ', smaller text too' : ''}`, (await under()).every(x => x <= 1), (await under()).join());
+  }
+  await op.evaluate(()=> document.documentElement.style.removeProperty('--app-zoom'));
   await op.click('#mindX'); check('...✕ puts it away and leaves the button', await op.isHidden('#mindCard') && await op.isVisible('#mindBtn'));
   await op.reload({ timeout: 45000 }); await opened(op); await wait(2500); check('...and it does not come back', await op.isHidden('#mindCard'), await op.textContent('#mindText'));
   // A hello shown before the news has loaded: ✕ on it must not let that news pop up in its place.
