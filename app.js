@@ -4533,6 +4533,7 @@
 
   // --- Pending
   function openPendingForm(open){
+    if(!open && /^Filled in/.test($('#pendingStatus').textContent)) cashStatus('#pendingStatus', '');
     $('#pendingForm').hidden = !open;
     $('#pendingNewBtn').setAttribute('aria-expanded', String(open));
     $('#pendingNewBtn').lastElementChild.textContent = open ? 'Close' : 'Add a customer who owes';
@@ -10426,7 +10427,7 @@
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
-    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. I never change a record myself.' : "I do sums, help you work out your report, teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
@@ -10477,6 +10478,137 @@
       return inShop(s.id, ()=>{ const l = transactions.filter(t => !t.deleted && Date.parse(t.date) >= +from && Date.parse(t.date) < +to), sum = x => money2(x.reduce((a, t)=> a + t.netProfit, 0)); return { name, net: sum(l), n: l.length, today: sum(transactions.filter(t => !t.deleted && Date.parse(t.date) >= midnight)) }; });
     });
   }
+  // ---------- Entries typed in the chat ----------
+  // "withdrew 20,000 on Moniepoint, fee 300", "Ada owes 5,000, paying Friday", "Ada paid 2,000": what was understood is
+  // shown, and put in the form when asked. Nothing is saved from here: the person checks the form and taps its button.
+  let formOn = null; // the entry being talked about
+  const FORM_ASKING = /\?\s*$|\b(how|what|whats|why|who|whose|when|where|which|if|show|find|check|calculate|tell|explain|suppose|example|story|teach|delete|remove|edit|undo|cancel|failed|reversed|reverse|declined|hasnt|havent|didnt|not|yet|never|wrong|mistake|fake|stolen|missing|short|note|collected|collect)\b|^\s*(is|are|was|were|did|do|does|can|could|should|will|would|has|have|had)\b/i;
+  const FORM_NOBODY = ' i we he she they you it me us my our your his her their the a an this that who someone somebody anyone nobody everyone everybody customer customers people person staff boss owner man woman guy lady money cash total shop today yesterday and or but one all bill bills transfer withdrawal terminal ';
+  const FORM_BILLS = [['DSTV', /\bdstv\b/i], ['GOTV', /\bgotv\b/i], ['StarTimes', /\bstar ?times?\b/i], ['Electricity', /\b(electricity|nepa|light bill|prepaid|token|meter|phcn)\b/i], ['Airtime/Data', /\b(airtime|data|recharge( card)?)\b/i], ['Betting', /\b(betting|bet9ja|sporty ?bet|bet)\b/i]];
+  const FORM_FILL = 'Fill in the form', FORM_STOP = 'Leave it', formType = t => ({ Withdrawal: 'Withdrawal', Transfer: 'Transfer', Bill: 'Bill' })[t];
+  const formTerm = q => { const w = askWords(q); return PROVIDERS.filter(inUse).find(p =>{ const l = [p.toLowerCase(), ...askWords(providerDisplay(p))]; return w.some(x => l.some(k => x === k || (k.length > 4 && x.length > 3 && x[0] === k[0] && lettersApart(x, k) <= 1))); }) || null; };
+  // The amounts in a message, without phone numbers, "Moniepoint 2", days and dates.
+  function formNums(q){
+    const out = [], re = /(\d[\d,]*(?:\.\d+)?) ?(k|thousand|million|m)?\b/gi; let m;
+    while((m = re.exec(q))){
+      const raw = m[1].replace(/,/g, ''), v = money2(raw * ({ k: 1e3, thousand: 1e3, million: 1e6, m: 1e6 }[(m[2] || '').toLowerCase()] || 1)), was = q.slice(0, m.index), next = q.slice(re.lastIndex);
+      if(/^0\d{6,}/.test(raw) || raw.length > 9 || /[/-]$/.test(was) || /^[/-]\d|^(st|nd|rd|th)\b|^ (days?|weeks?|months?)\b/i.test(next)) continue;
+      if(v < 32 && ASK_MONTHS.some(k => new RegExp(`^ (of )?${k.slice(0, 3)}|${k.slice(0, 3)}[a-z]* $`, 'i').test(next) || new RegExp(`\\b${k.slice(0, 3)}[a-z]* $`, 'i').test(was))) continue;
+      if(v < 10 && !m[2] && formTerm((was.trim().split(/\s+/).pop()) || '')) continue;
+      out.push({ v, was, next });
+    }
+    return out;
+  }
+  // A day in words. back: the last one ("since Friday"), else the next.
+  function formDay(t, back){
+    const s = ' ' + t.toLowerCase() + ' ', d = new Date(), at = n => dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); let m;
+    if(/\btoday\b/.test(s)) return at(0); if(/\b(tomorrow|tmrw|tomoro)\b/.test(s)) return at(1); if(/\byesterday\b/.test(s)) return at(-1);
+    if((m = s.match(/\bin (\d+|a|one|two|three) (day|week)s?\b/))) return at((({ a: 1, one: 1, two: 2, three: 3 })[m[1]] || +m[1]) * (m[2] === 'week' ? 7 : 1));
+    if(/\bnext week\b/.test(s)) return at(7); if(/\b(month end|end of (the |this )?month)\b/.test(s)) return dayKey(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    const i = ASK_DAYS.findIndex(k => new RegExp(`\\b${k}\\b`).test(s)); if(i >= 0){ const gap = (i - (d.getDay() + 6) % 7 + 7) % 7; return at(back ? (gap ? gap - 7 : -7) : gap || 7); }
+    if((m = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/)) && +m[2] <= 12 && +m[1] <= 31) return dayKey(new Date(+(m[3] || d.getFullYear()), m[2] - 1, +m[1]));
+    if(ASK_MONTHS.some(k => new RegExp(`\\d.*\\b${k.slice(0, 3)}|\\b${k.slice(0, 3)}[a-z]* \\d`).test(s))){ const x = mathDay(s, !back); return x ? dayKey(x) : null; }
+    return null;
+  }
+  const formPhone = q => { const m = q.match(/(?:\+?234|0)[789]\d(?:[ -]?\d){8}\b/); return m ? phoneFrom(m[0]) && m[0] : ''; };
+  const formName = t => { const n = t.trim().replace(/^(?:(?:please|pls|log|record|add|write|put|that|my|also|and|customer|a customer called|a customer named)\s+)+/i, '').replace(/[,.:]+$/, '').trim(); return n && n.length <= 40 && n.split(/\s+/).length <= 4 && /^[\p{L}][\p{L}' .()-]*$/u.test(n) && !askWords(n).some(w => FORM_NOBODY.includes(` ${w} `)) ? (n === n.toLowerCase() ? n.replace(/(^|\s)\p{L}/gu, c => c.toUpperCase()) : n) : ''; };
+  // Entries under that name: "Mr Peter" is "Mr Peter (mission road)", but "Emeka Obi" is not "Papa Obi".
+  function formOwing(name, all){
+    const near = (a, b) => a === b || (a.length > 4 && b.length > 4 && a[0] === b[0] && lettersApart(a, b) <= 1), key = t =>{ const w = askWords(t), l = w.filter(x => !ASK_TITLES.includes(x)); return l.length ? l : w; }, mine = key(name), inside = (a, b) => a.every(x => b.some(y => near(x, y)));
+    return allPending().filter(p => (all || !p.settled) && mine.length && inside(mine, askWords(p.name)));
+  }
+  function formShow(f){
+    formOn = Object.assign(f, { atMs: Date.now() });
+    const low = 'Nothing is saved yet.';
+    if(f.kind === 'tx'){
+      const rows = [...(f.provider ? [['Terminal', providerDisplay(f.provider)]] : []), ['Type', f.type === 'Bill' ? `Bill · ${f.biller}` : formType(f.type)], ['Amount', fmt(f.amount)], ...(f.fee !== undefined ? [['Service fee', fmt(f.fee)]] : [])];
+      if(!f.provider) return { form: true, draft: 'Transaction', text: 'Which terminal was it?', rows, lines: [low], next: [...PROVIDERS.filter(inUse).map(providerDisplay), FORM_STOP] };
+      return { form: true, draft: 'Transaction', text: f.fee === undefined ? 'What was the service fee?' : 'Is this right?', rows, lines: [low + (f.fee === undefined ? ' You can also enter the fee in the form.' : ' To change one, tell me, such as: fee 200.')], next: [FORM_FILL, FORM_STOP] };
+    }
+    if(f.kind === 'owe'){
+      const same = formOwing(f.name)[0];
+      return { form: true, draft: 'Pending', text: 'Is this right?', rows: [['Customer', f.name], ['Amount owed', fmt(f.amount)], ...(f.phone ? [['Phone', f.phone]] : []), ['Date given', dayText(f.given || dayKey(new Date()))], ...(f.due ? [['Pay back by', dayText(f.due)]] : [])],
+        lines: [same ? `${same.name} already owes ${fmt(owedLeft(same))}. This would be added as another entry.` : '', low + (f.due ? '' : ' You can also tell me the day they will pay.')].filter(Boolean), next: [FORM_FILL, ...(same ? ['Who owes me?'] : []), FORM_STOP] };
+    }
+    const left = money2(f.left - f.amount);
+    return { form: true, draft: 'Paid back', text: 'Is this right?', rows: [['Customer', f.name], ['Paid back', fmt(f.amount)], left ? ['Left to pay', fmt(left), 1] : ['Left to pay', '₦0', 1]], lines: [low], next: [FORM_FILL, FORM_STOP] };
+  }
+  const formDone = f => ({ text: f.kind === 'paid' && f.amount === f.left ? `I've opened ${f.name} in Pending. Tap Paid in full there.` : `I've filled it in. Check it, then tap ${f.kind === 'tx' ? 'Add Transaction' : f.kind === 'owe' ? 'Add Pending' : 'Save'}.`, lines: [], next: [], put: { card: f.kind === 'tx' ? 'entry' : 'pending', fill: f } });
+  // An answer about the entry on show: yes, a change to it, or what was missing.
+  function formMore(q){
+    const f = formOn; if(!f || Date.now() - f.atMs > ASK_KEEP_MS){ formOn = null; return null; }
+    const s = askWords(q).join(' ').replace(/^(no|sorry|it was|its|it is|make it|change( it)?( to)?|i mean|the|on|with|by|paying|pays|for) /g, ''), n = formNums(q);
+    if(/^(fill (it |this )?in( the form)?|yes|yeah|yep|ok|okay|sure|correct|right|go ahead|proceed|oya|open the form|(save|log|add|record) (it|this))( please)?$/.test(s)){ if(f.kind === 'tx' && !f.provider) return formShow(f); formOn = null; return formDone(f); }
+    if(/^(leave it|cancel( it)?|no|stop|forget it|never ?mind)$/.test(s)){ formOn = null; return { text: 'Okay. Nothing was saved.', lines: [], next: [] }; }
+    if(FORM_ASKING.test(q) || askWords(q).length > 6) return null;
+    if(n.length > 1) return null;
+    if(f.kind === 'tx'){
+      const t = formTerm(q), type = /\bwithdraw/i.test(q) ? 'Withdrawal' : /\btransfer/i.test(q) ? 'Transfer' : null, feeSaid = /\b(fee|charge|charged)\b/i.test(q), sumSaid = /\bamount\b/i.test(q);
+      if(!n.length && !t && !type) return null;
+      if(n.length && !(feeSaid || sumSaid || f.fee === undefined && /^\D*[\d,.]+k?( naira)?$/i.test(q.trim()))) return null;
+      if(t) f.provider = t; if(type && f.type !== 'Bill') f.type = type;
+      if(n.length) f[sumSaid ? 'amount' : 'fee'] = n[0].v;
+      return formShow(f);
+    }
+    if(f.kind === 'owe'){
+      const due = formDay(q), phone = formPhone(q);
+      if(due && due >= (f.given || dayKey(new Date()))) f.due = due; else if(phone) f.phone = phone; else if(n.length && /\bamount\b/i.test(q)) f.amount = n[0].v; else return null;
+      return formShow(f);
+    }
+    return null;
+  }
+  // What the desk says to a message. "Ada paid 2,000" and "received 2,000 from Ada" are payments when Ada owes, even in the
+  // middle of a report; the desk would take them for cash spent, or for a transfer.
+  function deskSay(q){
+    const back = /^(i |we )?(received|got|collected) .*\bfrom\b|^.+ (paid|pay|returned|brought|refunded|settled)\b/i.test(q) && !FORM_ASKING.test(q.replace(/^(i |we )?collected/i, '')) && askNames(askWords(q), allPending().filter(p => !p.settled), p => p.name).length;
+    const a = formMore(q) || (back && formAsk(q)) || padAsk(q);
+    if(a){ if(!a.form) formOn = null; return a; }
+    return formAsk(q);
+  }
+  function formAsk(q){
+    const text = q.trim().replace(/\s+/g, ' '), words = askWords(text), said = ' ' + words.join(' ') + ' ', a = oneAmount(q);
+    if(words.length > 30) return null;
+    // Something they say they mentioned before, and a total with nothing to check it against.
+    if(a && words.length < 10 && /^ (but )?(i|we) (have |had |already |just |did )*(mentioned|mention|said|talked about|told you( about)?|tell you( about)?) /.test(said)) return noteAbout(`what about the ${a}`, ' what about the ') || { text: `I have nothing noted about ${fmt(a)}.`, lines: ['Tell me what happened with it: who sent it, and whether the cash was given.'], next: ['Leave a note', 'What is still open?'] };
+    if(a && !/[+*×÷=]/.test(q) && / (total|altogether|in all|sum) /.test(said) && / (correct|right|true) $/.test(said) && !/ (profit|made|fee|fees|charge|owe|owes|owed|pending) /.test(said)) return { text: `I need the figures to check ${fmt(a)}.`, lines: ['Send me each terminal and the cash, and I will add them up.'], next: ['Work out my report', 'Let me calculate here first'] };
+    if(FORM_ASKING.test(text.replace(/^(i |we )?collected (?=.*\bfrom\b)/i, ''))) return null;
+    const nums = formNums(text), phone = formPhone(text), N = '(?:₦|#|n)?\\s?\\d[\\d,.]*\\s?(?:k|thousand|million|m)?(?:\\s?naira)?'; let m;
+    // ---- someone owes ----
+    m = text.match(new RegExp(`^(.+?) (?:is |still |now |dey )*(?:owes?|owing|borrowed|borrows)(?: me| us| the shop| shop)? ${N}\\b(.*)$`, 'i'));
+    const m2 = !m && text.match(new RegExp(`^(?:please |pls )?(?:add|put|record|write|log) (.+?)(?: for| with| owes?| as owing)?,? ${N} (?:to|in|into|under|on) (?:the |my )?pendings?\\b(.*)$`, 'i')), m3 = !m && !m2 && text.match(new RegExp(`^(?:(?:i|we) )?(?:gave|lent) (.+?) ${N}\\b(.*\\b(?:pay|pays|paying|return|returning|bring|owes?|pending|credit|loan)\\b.*)$`, 'i')), m4 = !m && !m2 && !m3 && text.match(new RegExp(`^(?:please |pls )?(?:add|put|record|write|log) (${N}) (?:for|owed by|against) (.+?) (?:to|in|into|under|on) (?:the |my )?pendings?\\b(.*)$`, 'i')), owe = m || m2 || m3 || (m4 && [m4[0], m4[2], m4[3]]);
+    if(owe && nums.length === 1){
+      const name = formName(owe[1]), rest = owe[2] || '', since = rest.match(/\b(?:since|given|from|collected|took it)\s+(?:on\s+|last\s+)?(yesterday|today|[a-z]+day|\d{1,2}(?:st|nd|rd|th)?(?: of)? [a-z]+)/i);
+      if(name && nums[0].v > 0){
+        const today = dayKey(new Date()), left = since ? rest.replace(since[0], ' ') : rest, given = since ? formDay(since[1], true) : /\byesterday\b/i.test(left) ? formDay('yesterday') : null, due = formDay(left.replace(/\byesterday\b/i, ' '));
+        const same = formOwing(name)[0]; if(same && !m2 && Math.abs(owedLeft(same) - nums[0].v) < .01) return null; // already there: the records answer
+        return formShow({ kind: 'owe', name, amount: nums[0].v, phone, given: given && given <= today ? given : null, due: due && due >= (given || today) ? due : null });
+      }
+    }
+    // ---- someone paid back ----
+    m = text.match(new RegExp(`^(.+?) (?:has |have |just |now |don )*(?:paid|pay|returned|brought|refunded|settled)(?: me| us| back)* (${N}|all|everything|in full|fully|the money|it all)\\b(.*)$`, 'i')) || ((m = text.match(new RegExp(`^(?:i |we )?(?:received|got|collected) (${N}) (?:back )?from (.+)$`, 'i'))) && [m[0], m[2], m[1], '']);
+    const name = m && !FORM_BILLS.some(([, re]) => re.test(text)) && !formTerm(m[3] || '') && formName(m[1]);
+    if(name && nums.length < 2 && !/\b(will|would|promised?|promises|going to|tomorrow|next)\b/i.test(text)){
+      const l = formOwing(name), all = !nums.length, today = dayKey(new Date());
+      const done = !all && formOwing(name, true).flatMap(p => (p.payments || []).filter(x => x.day === today && Math.abs(x.amount - nums[0].v) < .01).map(x => ({ p, x })))[0];
+      if(done) return { text: `${fmt(done.x.amount)} from ${done.p.name} is already recorded today, by ${nameFor(done.x.by)}.`, lines: ['If this is another payment, enter it in Pending.'], next: ['Who paid back today?', 'Who owes me?'], needs: true };
+      if(!l.length) return { text: `I can't find ${name} in Pending.`, lines: ['Check how the name was written there.'], next: ['Who owes me?'], needs: true };
+      if(l.length > 1) return { text: `${l.length} entries match ${name}.`, lines: [...l.map(p => `${p.name}: ${fmt(owedLeft(p))}, since ${dayText(p.givenDay)}`), 'Open Pending and enter the payment on the right one.'], next: ['Who owes me?'], needs: true };
+      const p = l[0], left = owedLeft(p), v = all ? left : nums[0].v;
+      if(v > left) return { text: `${p.name} owes only ${fmt(left)}.`, lines: [`That is less than ${fmt(v)}. Check the amount, or the name.`], next: ['Who owes me?'], needs: true };
+      return Object.assign(formShow({ kind: 'paid', id: p.id, name: p.name, amount: v, left }), { needs: true });
+    }
+    // ---- a transaction ----
+    const out = /\b(withdrew|withdraw|withdraws|withdrawal|withdrawn)\b/i.test(text), sent = /\b(transfer|transferred|transfered|transfers|sent|send|sends|deposit|deposited)\b/i.test(text), bill = FORM_BILLS.find(([, re]) => re.test(text)), log = /^(please |pls )?(log|record|add|enter|new|put)\b/i.test(text), did = /\b(withdrew|withdrawn|transferred|transfered|sent|deposited|paid|bought)\b/i.test(text), provider = formTerm(text);
+    if(!(out || sent || bill) || !nums.length || nums.length > 3) return null;
+    let i = nums.findIndex(x => /\b(fees?|charge[sd]?)( of| is| was|:| him| her| them)* ?(₦|#|n)?$/i.test(x.was.trimEnd())); if(i < 0) i = nums.findIndex(x => /^( naira)?( as)?( service)? (fee|charge)\b/i.test(x.next));
+    if(i < 0 && /\b(fees?|charge[sd]?)\b/i.test(text)) return null;
+    if(i < 0 && nums.length === 2 && provider && (did || log) && nums[1].v * 10 <= nums[0].v) i = 1; // "withdrew 20,000 moniepoint 300"
+    const fee = i < 0 ? undefined : nums[i].v, sums = nums.filter((x, k) => k !== i);
+    if(!(fee !== undefined || log || (did && provider)) || !sums.length) return null;
+    if((out && (sent || bill)) || sums.length > 1) return { text: 'That one has more than one part, so enter it on the main page.', lines: ['A withdrawal and a transfer together: pick Withdraw+Transfer.', 'A withdrawal that paid a bill: pick Bill, then tick Withdrawal.'], next: [] };
+    if(/\b(yesterday|last (night|week)|ago)\b/i.test(text)) return { text: 'I can only fill in a transaction happening now.', lines: ['Ledger gives each one the time it is saved, so an earlier one would show the wrong time.'], next: [] };
+    return formShow({ kind: 'tx', type: bill ? 'Bill' : out ? 'Withdrawal' : 'Transfer', biller: bill ? bill[0] : undefined, provider: provider || (PROVIDERS.filter(inUse).length === 1 ? PROVIDERS.find(inUse) : null), amount: sums[0].v, fee });
+  }
   async function ask(q){
     if(askBusy || !role) return;
     const who = currentUser.uid, shop = bizId, still = () => bizId === shop && currentUser && currentUser.uid === who, draw = ()=>{ if(sheet === 'ask' && still()){ drawAsk(); const mine = $('#askLog').querySelectorAll('.ask-me'); if(mine.length) mine[mine.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
@@ -10498,7 +10630,7 @@
     if(!still()) return;
     // The desk needs today's records for a report, but never for a sum.
     let mine = special || null;
-    if(!mine) try{ if(!askTale(q, askWords(q), askLast || {}, null)) mine = padAsk(q); if(mine && (mine.needs || (mine.draft && mine.draft !== 'Your figures')) && !(txReady && countsReady && pendingReady)) mine = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] }; }catch(e){ mine = null; }
+    if(!mine) try{ if(!askTale(q, askWords(q), askLast || {}, null)) mine = deskSay(q); if(mine && (mine.needs || (mine.draft && mine.draft !== 'Your figures')) && !(txReady && countsReady && pendingReady)) mine = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] }; }catch(e){ mine = null; }
     if(mine) answers.push(mine);
     else for(const part of askParts(q, askLast)){
       const one = await askOne(part, still, askWhen(askWords(q)));
@@ -10715,6 +10847,7 @@
     if(!go || !role) return;
     if(go.sheet){ teachOpen = null; openSheet(go.sheet); if(go.ask) ask(go.ask); return; }
     if(go.page === 'activity'){ if(role === 'owner'){ openSide(); $('#activityToggle').click(); } return; }
+    if(go.card === 'entry') return fillEntry(go.fill);
     if($(`#${go.card}Content`).style.display !== 'block') $(`#${go.card}Toggle`).click();
     const card = $(`#${go.card}Toggle`).closest('.card');
     if(go.card === 'count'){
@@ -10724,7 +10857,30 @@
       cashStatus('#countStatus', ''); renderCount();
       if(go.fill && !saved) fillCount(go.fill);
     }
+    if(go.card === 'pending' && go.fill) return fillPending(go.fill);
     card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  // An entry typed in the chat, put in its form. Its button there saves it, after the same checks as always.
+  const putIn = (sel, v) =>{ const el = $(sel); el.value = v === undefined || v === null ? '' : typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  function fillEntry(f){
+    ['#billWithdrawCheck', '#overrideFee'].forEach(s =>{ if($(s).checked) $(s).click(); });
+    $(`#providerSeg [data-val="${f.provider}"]`).click(); $(`#typeSeg [data-val="${f.type}"]`).click();
+    if(f.type === 'Bill') $(`#billerSeg [data-val="${f.biller}"]`).click();
+    putIn('#amount', f.amount); putIn('#customerFee', f.fee);
+    if(document.activeElement) document.activeElement.blur(); // choosing a type goes to the amount, and the keyboard would cover what was filled in
+    $('#status').className = 'status deepgreen'; $('#status').textContent = 'Filled in from your message. Check it, then tap Add Transaction.'; // it stays
+    $('#entryCard').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function fillPending(f){
+    if(f.kind === 'owe'){
+      openPendingForm(true); putIn('#pendingName', f.name); putIn('#pendingPhone', f.phone); putIn('#pendingAmount', f.amount); $('#pendingGiven').value = f.given || dayKey(new Date()); $('#pendingDue').value = f.due || ''; if(document.activeElement) document.activeElement.blur();
+      cashStatus('#pendingStatus', 'Filled in from your message. Check it, then tap Add Pending.', 'deepgreen'); clearTimeout($('#pendingStatus')._t);
+      return $('#pendingForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    openPendingForm(false);
+    if(!pendingOpen.some(p => p.id === f.id)) return;
+    if(f.amount < f.left){ pendingPartId = f.id; pendingEditId = pendingAsk = null; renderPending(); putIn('#pendingPartAmount', f.amount); }
+    const item = document.querySelector(`#pendingList .owed-item[data-id="${CSS.escape(f.id)}"]`); if(item) item.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   // A draft worked out with the mind, put in the form's boxes. Nothing is saved until Save is tapped there.
   function fillCount(got){
