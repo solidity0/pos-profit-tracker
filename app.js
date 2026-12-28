@@ -8765,7 +8765,7 @@
   // off it is. `by` is what it adds to the count: cash still here is more than there should be, cash gone is less.
   const REASONS = [
     { up: 1, re: / (sent|send|paid|transfer(red)?|deposited|withdrew|withdrawn?|pos) .*(hasnt|havent|not|didnt|did not|never|yet to|without|forgot( to)?) .*(collect\w*|take|taken|taking|pick\w*|come for|given|give|got|get|receive\w*) .*(cash|money|it|change) | (hasnt|havent|not|didnt|never|yet to) .*(collect\w*|pick\w*|come for) .*(cash|money) | (i|we) (havent|have not|didnt|did not|never|yet to|forgot to) .*(give|given|gave|pay|paid) .*(him|her|them|customer|cash) /, what: a => `A customer who sent ${a} and has not collected it leaves that cash with you`, keep: a => `Put ${a} apart for the customer, with their name and the time. It is not the shop's money.` },
-    { up: -1, re: / (transfer|alert|payment|money|it|he|she|they|customer|person) .*(hasnt|havent|not|didnt|did not|never|yet to|still) .*(enter\w*|land\w*|comes?|came|coming|drop\w*|reflect\w*|arriv\w*|show\w*|sent|send|transfer\w*) | (gave|given|collected|took) .*(cash|money) .*(hasnt|havent|not|didnt|never|yet to|before|without) .*(paid|pay|sent|send|transfer\w*|enter\w*|land\w*) /, what: a => `Cash of ${a} given out before the money came in`, keep: () => "Check the terminal's own history. If it has still not come in, call the customer." },
+    { up: -1, re: / (transfer|alert|payment|money|it|he|she|they|customer|person) .*(hasnt|havent|not|didnt|did not|never|yet to|still) .*(enter\w*|land\w*|comes?|came|coming|drop\w*|reflect\w*|arriv\w*|show\w*|sent|send|transfer\w*) | (gave|given|collected|took) .*(cash|money) .*(hasnt|havent|not|didnt|never|yet to|before|without) .*(paid|pay|sent|send|transfer\w*|enter\w*|land\w*) | (terminal|history|moniepoint|opay|alert) .*(no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there|inside) | (no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there) .*(terminal|history|moniepoint|opay|alert) /, what: a => `Cash of ${a} given out before the money came in`, keep: () => "Check the terminal's own history. If it has still not come in, call the customer." },
     { up: 1, re: / (paid|pays|pay) (me |us )?(back|their debt|his debt|her debt|what (he|she|they) owes?) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|writ\w*|log\w*|mark\w*|add\w*) | (not|didnt|havent|forgot( to)?|never) .*(record\w*|enter\w*|mark\w*|log\w*|writ\w*) .*(paid back|payment|debt) /, what: a => `A debt of ${a} paid back and not recorded`, keep: () => 'Record it in Pending, then the count and Pending agree.' },
     { up: -1, count: 1, re: / (forgot|didnt|did not|havent|not) .*(to )?(count|counted|add|added|include|included) .*(cash|drawer|bag|box|purse|safe|pocket|envelope|coins?) | (more|another|other|extra) .*(in|inside|at) (the |my |another |other )*(drawer|bag|box|purse|safe|pocket|envelope|house|home) /, what: a => `Cash of ${a} that was not counted`, keep: () => 'Add it to the count.' },
     { up: -1, re: / (credit|owes?|owing|pending|lent|loaned) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|add\w*|writ\w*|log\w*|pending) | (not|didnt|havent|forgot( to)?|never) .*(add|put|enter|record|write|log)\w* .*(pending|credit) /, what: a => `${a} given on credit and not added to Pending`, keep: () => 'Add the customer to Pending, with the amount and the date.' },
@@ -8800,6 +8800,35 @@
     rows[2][0] = rest < 0 ? 'Really short by' : 'Really over by';
     const turned = REASONS[by > 0 ? 1 : 0], back = money2(diff + by), other = diff && Math.abs(back) <= Math.max(100, Math.abs(diff) * .1) && (why === REASONS[0] || why === REASONS[1]);
     return out(`${diff ? "No, that doesn't explain it. It" : 'It balances now, so that'} would mean you are really ${side(rest)}.`, [does, ...(other ? [`Could it be the other way round? ${turned.what(amt)} would explain ${Math.abs(back) < 1 ? 'all of it' : `all but ${fmt(Math.abs(back))}`}.`, "Check the terminal's own history for it."] : []), why.keep(amt)], rows);
+  }
+  // "Just checked the terminal, someone sent 5,100": the money is in. What it does to the count turns on whether their
+  // cash was given, so that is asked, after looking for it in the log (as the amount, or the amount and its fee).
+  const SENT_IN = / (sent|sends|send|transferred|deposited|credited|received|came|entered|landed|dropped|reflected|alert) /, SENT_NOT = / (hasnt|havent|didnt|did not|not|never|no|without|if|how|what|who|when|where|why|which|can|should|remind|call|fake|yesterday|(i|we|owner|boss|oga|madam) (just |have |already )?(sent|send|transferred|deposited)|(sent|send) (it |money )?(out|to)) /;
+  const SENT_NEXT = ['The cash was given', 'They have not collected it'];
+  function sentLogged(a){
+    const from = Date.now() - 18 * 3600e3, t = transactions.filter(x => !x.deleted && /Withdraw/.test(x.type) && Date.parse(x.date) > from && (role === 'owner' || x.loggedBy === currentUser.uid) && (Math.abs(x.amount - a) < .01 || Math.abs(x.amount + (x.customerFee || 0) - a) < .01)).pop();
+    return t ? { yes: true, text: `A withdrawal of ${fmt(t.amount)} with a service fee of ${fmt(t.customerFee || 0)} was logged at ${logTimeFormat.format(new Date(t.date))}. Check that it is this one.` } : { yes: false, text: role === 'owner' ? `No withdrawal of ${fmt(a)} is logged today.` : `You have not logged a withdrawal of ${fmt(a)}.` };
+  }
+  function draftSent(d, q, said){
+    const p = pad(), full = d && !draftItems(d).some(x => x.v === undefined) ? d : null, done = a => ({ lines: [], next: full ? ['What should I check?', 'Change cash at hand'] : d ? ['Continue my report'] : ['Work out my report'], ...a, ...(full ? { draft: `${draftName(d)} report`, say: 'This is a draft. It is not in Daily Reports yet.' } : {}) });
+    const x = full && role === 'owner' ? draftCheck(full) : null, diff = x && x.diff !== null ? x.diff : null;
+    if(p.sent && p.sent.atMs > Date.now() - 15 * 60000 && !/\d/.test(q) && said.trim().split(' ').length < 11 && !/ (who|what|how|why|when|where|which|much|many) /.test(said)){
+      const a = p.sent.a, amt = fmt(a), no = /^ (no|not yet|nope|not) | (not|hasnt|havent|didnt|never|yet to|still) .*(collect\w*|given|give|gave|take|taken|pick\w*|come|came|get|got)/.test(said), yes = askYes(q) || / (cash|money|it|them|him|her) .*(given|collected|gave|paid)|(gave|given|collected|took|paid) .*(cash|money|it|them|him|her) |^ (given|collected) /.test(said);
+      if(no || yes){ p.sent = null; padSave(); }
+      if(no) return (full && draftWhy(full, `someone sent ${a} and has not collected cash`, ` someone sent ${a} and has not collected cash `)) || done({ text: `Then ${amt} of the cash with you is theirs.`, lines: ["Put it apart, with their name and the time. It is not the shop's money.", 'Call them if you have their number.'] });
+      if(yes){
+        const log = sentLogged(a), lines = [log.text, ...(log.yes ? [] : ['If it is not in the log under another amount, log it, so its service fee is counted.'])];
+        // Typed before it landed, the terminal's balance is short by all of it.
+        const old = 'If a terminal\'s balance was typed before the money came in, check it and type it again.', fits = diff !== null && diff < 0 && Math.abs(diff + a) <= Math.max(100, Math.abs(diff) * .1);
+        if(diff === null) return done({ text: 'Good. The money is in the terminal and the cash is gone, so they balance each other.', lines: full ? [...lines, old] : lines });
+        return done({ text: fits ? `This may be your ${fmt(-diff)}. Check that terminal's balance again.` : diff ? `Then it does not explain the ${fmt(Math.abs(diff))}. The money came in as the cash went out.` : 'Good. That balances, and so does your count.', lines: [...(fits ? [`If the balance you typed was from before the ${amt} came in, it is ${amt} too low.`, 'Type the balance again, with the name of the terminal, and I will work it out.'] : []), ...lines] });
+      }
+    }
+    const nums = (mathPlain(q).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50);
+    if(nums.length !== 1 || !SENT_IN.test(said) || SENT_NOT.test(said) || /\?\s*$/.test(q)) return null;
+    const a = nums[0], amt = fmt(a), log = sentLogged(a), short = diff !== null && diff < 0;
+    p.sent = { a, atMs: Date.now() }; padSave();
+    return done({ text: `So ${amt} came in. Was their cash given?`, lines: [log.text, `Not collected: ${amt} of the cash with you is theirs${short ? ', and the shortage is bigger than it looks' : ''}.`, `Given: the money in the terminal replaces the cash${short ? ', unless you typed that balance before it came in' : ''}.`], next: SENT_NEXT });
   }
   // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
   function draftFix(d){
@@ -8912,7 +8941,7 @@
           d.got[at.ask] = at.ask === 'cash' ? (up && [].concat(was || []).length < CASH_BOXES_MAX ? [].concat(was || [], +move[2]) : [to]) : to; padSave(); return draftSay(d);
         }
       }
-      const why = draftWhy(d, q, said); if(why) return why;
+      const why = draftWhy(d, q, said) || draftSent(d, q, said); if(why) return why;
       const named = padNamed(q, d);
       if(named){
         if(named.which) return { text: `Which ${named.which}?`, lines: draftItems(d).filter(x => x.name.toLowerCase().startsWith(named.which)).map(x => x.name), next: [] };
@@ -8926,6 +8955,7 @@
         if(v){ d.got[d.ask] = d.ask === 'cash' ? v.slice(0, CASH_BOXES_MAX) : v[0]; padSave(); return draftSay(d); }
       }
     }
+    if(!d){ const sent = draftSent(null, q, said); if(sent) return sent; }
     // ---- figures and sums ----
     let m;
     if(p.figures.length && p.figuresDay === dayKey(new Date()) && (m = said.match(/^ (?:remove|delete|take out) (?:the )?(.+?) $/))){ const i = p.figures.findIndex(f => f.label.toLowerCase() === m[1]); if(i >= 0){ p.figures.splice(i, 1); return figuresSay('Removed. Here is what is left.'); } }
@@ -9489,12 +9519,13 @@
     }
     $('#askLog').innerHTML = askHtml();
   }
-  // "189499" becomes 189,499 as it's typed. Alone or in a sum, from 4 figures; inside a sentence from 5, so that a year
-  // stays a year. Phone and account numbers (starting with 0, or 10 figures and more), dates and "20k" are left alone.
+  // "189499" becomes 189,499 as it's typed, alone, in a sum or in a sentence. Left alone: a year (unless it's said as
+  // money), a PIN or code, phone and account numbers (starting with 0, or 10 figures and more), dates and "20k".
+  const ASK_MONEY = /(₦|#|\b(sent|send|sends|paid|pay|pays|gave|give|given|add|remove|minus|plus|charge|charged|deposit(ed)?|withdrew|withdraw|transfer(red)?|collected|took|naira|owes?))\s*$/i, ASK_CODE = /(\*|\b(pin|code|otp|digits?|ending|ends|number|no\.?|dial|call|terminal id|ref))( (is|in|with|was))?[\s:]*$/i;
   function askCommas(text){
     const raw = text.replace(/(\d),(?=\d)/g, '$1'), sum = /^[\d\s.,+\-–−*×x÷/()%=₦]+$/i.test(raw);
     if(/\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/.test(raw)) return raw;
-    return raw.replace(/(^|[^\d.])(\d+)(?=(\.\d*)?(.?))/g, (all, before, n, dec, next) => n[0] === '0' || n.length > 9 || n.length < (sum ? 4 : 5) || (/[a-z]/i.test(next) && !(sum && /x/i.test(next))) || /[a-z]/i.test(before) ? all : before + n.replace(/\B(?=(\d{3})+$)/g, ','));
+    return raw.replace(/(^|[^\d.])(\d+)(?=(\.\d*)?(.?))/g, (all, before, n, dec, next, at) => n[0] === '0' || n.length > 9 || n.length < 4 || (!sum && (ASK_CODE.test(raw.slice(0, at) + before) || (/^(19[5-9]\d|20[0-3]\d)$/.test(n) && n !== '2000' && !ASK_MONEY.test(raw.slice(0, at) + before)))) || (/[a-z]/i.test(next) && !(sum && /x/i.test(next))) || /[a-z]/i.test(before) ? all : before + n.replace(/\B(?=(\d{3})+$)/g, ','));
   }
   function askTyped(e){
     const box = e.target; if(e.isComposing) return;
