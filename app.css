@@ -89,7 +89,6 @@
   .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
-  header.top .brand-mark{ width:42px; height:42px; border-radius:13px; }
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
@@ -367,27 +366,19 @@
   /* The Filter is in three groups: Period, Terminal and Logged by. */
   #filterCard .tabs, #filterCard .provider-filter{ margin-bottom: 0; }
   .filter-group{ margin: 0 -14px; padding: 12px 14px 14px; border-top: 1px solid var(--line-soft); }
+  .filter-group:first-child{ padding-top: 0; border-top: none; }
   .filter-group:last-child{ padding-bottom: 0; }
   .filter-group:has(> #loggedByFilter[style*="none"]){ display: none; }
   .filter-label{ margin-bottom: 10px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
   #filterCard #customDateWrap{ margin-top: 12px; }
   #filterCard #customDateStatus{ margin-bottom: 0 !important; }
   /* The Filter card in the side menu: always open, with a plain heading. */
-  .filter-card-head{ display:flex; align-items:center; justify-content:center; gap:8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 700; margin: 0 0 12px; }
   #sideCards > #filterCard{ margin: 0 0 20px; padding: 16px 14px; border-width: 1px; border-radius: 16px; box-shadow: none; }
   /* Activity, Settings and Tips are one list, like the list in Settings. */
   #sideCards > :is(#activityCard, #safetyCard):not(.tips-full), #sideCards > #settingsCard:not(.settings-full){ margin: 0; padding: 0; border: 1px solid var(--line-soft); border-bottom: none; border-radius: 0; background: var(--surface); box-shadow: none; }
   #sideCards > #activityCard:not(.tips-full){ border-radius: 16px 16px 0 0; }
   #sideCards > #safetyCard:not(.tips-full){ border-bottom: 1px solid var(--line-soft); border-radius: 0 0 16px 16px; }
   body[data-role="staff"] #sideCards > #safetyCard:not(.tips-full){ border-radius: 16px; }
-  #sideCards .menu-row{ display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 58px; margin: 0; padding: 10px 14px !important; border-radius: inherit; text-align: left; font-family:'Inter',sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); -webkit-tap-highlight-color: transparent; }
-  #sideCards .menu-row .calc-title-icon{ flex: none; width: 21px; height: 21px; margin: 0; color: var(--muted-strong); }
-  #sideCards .menu-row .settings-row-value.live{ color: var(--profit); }
-  #sideCards .menu-row .menu-caret{ flex: none; display: flex; transform: none !important; color: var(--muted); }
-  .menu-caret svg{ width: 15px; height: 15px; }
-  #sideCards .menu-row:active{ background: var(--surface-3); }
-  #sideCards .menu-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; }
-  @media (hover: hover){ #sideCards .menu-row:hover{ background: var(--surface-3); color: var(--text); } }
   #filterCard #customDateRow{ margin-top: 0; }
   /* "Showing: Today · All · Everyone" at the top of Transaction Log and Performance Overview; tapping it opens the Filter. */
   .filter-summary{ display:block; position: relative; width:100%; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--muted-strong); font-family:'Inter',sans-serif; font-size: 12px; font-weight: 600; cursor:pointer; text-align:left; }
@@ -596,7 +587,6 @@
   :is(#safetyCard, #activityCard).tips-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; height:auto !important; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex !important; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
   :is(#safetyCard, #activityCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  :is(#safetyCard, #activityCard).tips-full :is(#safetyToggle, #activityToggle){ display:none; }
   :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width:720px; padding-bottom: 8px; }
   /* Month against last month (Performance Overview). */
   .month-head{ text-align: center; margin: 2px 0 14px; }
@@ -679,7 +669,6 @@
   #settingsCard.settings-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; border:none; border-radius:0; box-shadow:none; background: var(--bg);
     display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
   #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  #settingsCard.settings-full #settingsToggle{ display:none; }
   #settingsCard.settings-full .settings-gate{ flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:720px; margin:0 auto; }
   #settingsCard.settings-full #settingsContent{ flex:1; min-height:0; max-height:none; overflow-y:auto; overscroll-behavior: contain; margin-top: 0; padding-bottom: 8px; }
   /* The page behind the calculator is left scrollable (and given a little extra length) on
@@ -693,15 +682,39 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  /* Inside Control Center, Settings, Activity and Tips: Back (or the logo) on the left, these
-     in the middle and the X on the right, all one height, with the title centred under them. */
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right){ display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 10px 8px; }
-  #sideDrawer :is(.calc-topbar, .side-head) > .top-right{ grid-column: 2; justify-self: center; }
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.top-right > button, .calc-back, .side-close){ height: 40px; border-radius: 12px; }
-  #sideDrawer :is(.calc-topbar, .side-head):has(> .top-right) :is(.theme-toggle, .text-size-toggle, .calc-back, .side-close, .side-logo){ width: 40px; min-width: 40px; padding: 0; }
-  #sideDrawer .side-head:has(> .top-right) .side-logo{ height: 40px; border-radius: 12px; }
-  .side-head:has(> .top-right) .side-title{ grid-row: 2; grid-column: 1 / -1; text-align: center; }
-  .calc-topbar:has(> .top-right) > .calc-topbar-title{ grid-row: 2; grid-column: 1 / -1; }
+  /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
+     one that is open), Notifications, Aa, day/dark and Sign out, and the X where there is one.
+     All one size, the logo's: 42px, or as big as lets all nine stand in one row on a phone.
+     Room is measured in the bar itself, so the smaller text size (Aa) counts too. */
+  .top-bar, .calc-topbar:has(> .top-right), .side-head{ container-type: inline-size; --tile: min(42px, (100cqw - 32px) / 9); --tile-gap: clamp(4px, (100cqw - 378px) / 8, 8px); }
+  .top-right{ gap: var(--tile-gap); }
+  .top-nav{ display: contents; }
+  .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
+  .top-nav button{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
+  .top-nav button:active{ background: var(--surface-3); }
+  .top-right :is(.top-nav button, .home-btn):focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  @media (hover: hover){ .top-nav button:hover{ background: var(--surface-3); border-color: var(--muted); } }
+  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .top-bar .brand-btn .brand-mark, :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tile); min-width: 0; height: var(--tile); padding: 0; border-radius: calc(var(--tile) * .3); -webkit-tap-highlight-color: transparent; }
+  .top-right :is(.top-nav button, .theme-toggle) svg{ flex: none; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); }
+  .top-right :is(.theme-toggle, .signout-btn, .text-size-toggle:not([aria-pressed="true"])):not(:hover, .armed){ color: var(--text); background: var(--surface-2); }
+  .home-btn{ margin-right: auto; border: none; background: none; cursor: pointer; }
+  .home-btn .brand-mark{ width: 100%; height: 100%; border-radius: inherit; }
+  #activityToggle.live::after{ content: ''; position: absolute; top: 15%; right: 15%; width: 8px; height: 8px; border-radius: 50%; background: var(--profit); box-shadow: 0 0 0 2px var(--surface-2); }
+  /* Sign out is an icon like the others, and says so in words to confirm. */
+  .top-right .signout-btn:not(.armed){ font-size: 0; }
+  .top-right .signout-btn:not(.armed)::before{ content: ''; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); background: currentColor; -webkit-mask: var(--out) center/contain no-repeat; mask: var(--out) center/contain no-repeat;
+    --out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5.500A1.500 1.500 0 0 0 4 5.500v13A1.500 1.500 0 0 0 5.500 20H10M15 8l4 4-4 4M19 12H9.500'/%3E%3C/svg%3E"); }
+  .top-right .signout-btn.armed{ width: auto; padding: 0 11px; }
+  @container (max-width: 480px){ .top-right:has(.signout-btn.armed) .top-nav{ display: none; } }
+  :is(.calc-topbar, .side-head):has(> .top-right){ display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 12px 0 !important; }
+  :is(.calc-topbar, .side-head) > .top-right{ grid-column: 1; grid-row: 1; }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; text-align: center; }
+  /* The arrow back to the Settings list stands beside the page's title. */
+  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; }
+  /* These live beside the Filter, and show only when open. */
+  #sideCards > :is(#settingsCard:not(.settings-full), :is(#safetyCard, #activityCard):not(.tips-full)){ display: none; }
   .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
   .calc-back svg{ width:20px; height:20px; }
   .calc-topbar-title{ font-family:'Space Grotesk',sans-serif; font-size:13px; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; color: var(--muted); }
@@ -1178,7 +1191,7 @@
   .side-close svg{ width: 20px; height: 20px; }
   .side-cards > .card, .side-cards > #safetyCard, .side-cards > #settingsCard{ margin: 0 0 14px; max-width: none; width: auto; }
   /* A computer with a mouse closes the menu by moving away, Esc or clicking the page: no ×. */
-  @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none; } }
+  @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none !important; } }
   html.side-open, html.side-open body{ overflow: hidden; }
   /* (Clipped, not a scroller of its own, or the bar on top would come loose while the menu is open.) */
   html.side-open body{ overflow: clip; }
@@ -1508,6 +1521,5 @@
   .bell-none{ padding: 56px 20px; text-align: center; color: var(--text); }
   .bell-none svg{ width: 34px; height: 34px; color: var(--muted); } .bell-none b, .bell-none small{ display: block; }
   .bell-none b{ margin-top: 12px; font-size: 15px; } .bell-none small{ margin: 5px auto 0; max-width: 260px; font-size: 12.5px; line-height: 1.5; color: var(--muted-strong); }
-  @media (max-width: 350px){ .top-right{ gap: 6px; } .top-right .signout-btn{ padding: 0 8px; } #sideDrawer .top-right .bell-btn{ display: none; }
     .top-context{ column-gap: 8px; } .who-person{ gap: 6px; } .shops-btn{ width: 74px; } .who-person .role-chip{ min-width: 74px; }
     #typeSeg{ gap: 6px; } #typeSeg button{ padding-left: 2px; padding-right: 2px; font-size: 10.5px; } #typeSeg button span{ white-space: normal; } }

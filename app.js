@@ -1501,7 +1501,8 @@
   // one of its pages, the menu, Activity, Tips or the calculator) and the ones before it, so Back
   // still works; which cards were open on the main screen, and the one being looked at, are noted on leaving.
   let returning = false, refreshedFrom = null;
-  const addStep = step =>{ if(!returning) try{ history.pushState(step, ''); }catch(e){} };
+  let stepOver = false; // going from one page straight to another takes the place of its step
+  const addStep = step =>{ if(!returning) try{ history[stepOver ? 'replaceState' : 'pushState'](navDirect ? { ...step, direct: true } : step, ''); }catch(e){} };
   const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending', 'summary'];
   const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
@@ -1555,6 +1556,7 @@
       if(step.ledgerCalc) openCalculator(false);
       else if(step.ledgerSheet && SHEETS[step.ledgerSheet]) openSheet(step.ledgerSheet);
       else if(step.ledgerSide || step.ledgerSettings || step.ledgerTips || step.ledgerActivity){
+        navDirect = !!step.direct; // opened from its icon, it closes to the main screen
         openSide(true);
         if(step.ledgerTips) $('#safetyToggle').click();
         else if(step.ledgerActivity && owner) $('#activityToggle').click();
@@ -1576,7 +1578,6 @@
     $('#settingsContent').style.display = 'block';
     checkImportUploaded(); checkLegacyLedger();
     showSettingsList(); renderCapital();
-    $('#settingsToggle').classList.add('open');
     $('#settingsContent').scrollTop = 0;
     openSettingsFull(); // full screen on phones and computers alike
     renderMoves();
@@ -1585,7 +1586,7 @@
     const card = $('#settingsCard');
     if(card.classList.contains('settings-full')) return;
     card.classList.add('settings-full');
-    if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
+    if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
     addStep({ ledgerSettings: true });
   }
   function closeSettingsFull(fromHistory){
@@ -1619,7 +1620,7 @@
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
     $('#settingsPageBack').hidden = false;
     $('#settingsContent').scrollTop = 0;
-    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat }, ''); }catch(e){} }
+    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat, ...(navDirect && { direct: true }) }, ''); }catch(e){} }
     $('#settingsPageBack').focus({ preventScroll: true });
   }
   function closeSettingsPage(fromHistory){
@@ -1630,12 +1631,11 @@
     row.focus({ preventScroll: true });
     if(fromHistory !== true && history.state && history.state.page){ try{ history.back(); }catch(e){} }
   }
-  // What's on the right of the menu's own rows.
+  // A green dot on Activity while any staff are online.
   function renderMenuValues(){
     const online = staffUids().filter(isLive).length;
-    $('#menuValActivity').textContent = online ? `${online} staff online` : 'No staff online';
-    $('#menuValActivity').classList.toggle('live', online > 0);
-    $('#menuValSettings').textContent = bizName;
+    const b = $('#activityToggle'), text = online ? `Activity: ${online} staff online` : 'Activity';
+    b.classList.toggle('live', online > 0); b.title = text; b.setAttribute('aria-label', text);
   }
   // What's set now, on the right of each row. (Capital and Deductions write their own.)
   function renderSettingsValues(){
@@ -1653,7 +1653,6 @@
   $('#settingsCapital').addEventListener('click', ()=> openSettingsPage('setCatCapital'));
   function hideSettingsPanels(fromHistory){
     $('#settingsContent').style.display = 'none';
-    $('#settingsToggle').classList.remove('open');
     $('#settingsCard').classList.remove('settings-open-inline');
     if($('#settingsCard').classList.contains('settings-full')) closeSettingsFull(fromHistory);
   }
@@ -1726,7 +1725,7 @@
     sideHomes[id] = document.createComment(id + ' goes here');
     el.parentNode.insertBefore(sideHomes[id], el);
   });
-  $('#sideDrawer .side-logo').innerHTML = $('#sideMenuBtn .brand-mark').innerHTML;
+  $('#homeBtn .brand-mark').innerHTML = $('#sideMenuBtn .brand-mark').innerHTML;
   const sideMenuOn = () => document.body.classList.contains('has-side-menu');
   const sideOpen = () => sideDrawer.classList.contains('open');
   // Everyone signed in gets the menu: Tips for the whole team, Settings for the owner only.
@@ -1738,11 +1737,7 @@
       if(inMenu) $('#sideCards').appendChild(el);
       else if(el.parentNode !== sideHomes[id].parentNode) sideHomes[id].parentNode.insertBefore(el, sideHomes[id].nextSibling);
     });
-    const title = owner ? 'Control Center' : 'Filter & Tips';
-    $('#sideDrawer .side-title').textContent = title;
-    $('#sideDrawer').setAttribute('aria-label', title);
-    $('#sideMenuBtn').title = title;
-    $('#sideMenuBtn').setAttribute('aria-label', owner ? 'Control Center: Filter, Activity, Settings, Educational & Safety Tips' : 'Filter & Tips: Filter, Educational & Safety Tips');
+    drawTopNav();
     if(!on){
       hideSheet();
       // Signed out from inside one of its screens: none is left open over the sign-in page.
@@ -1750,14 +1745,25 @@
       if($('#settingsCard').classList.contains('settings-full')){ closeSettingsPage(true); hideSettingsPanels(true); }
       [['safety', '#safetyCard'], ['activity', '#activityCard']].forEach(([k, card])=>{
         if(!$(card).classList.contains('tips-full')) return;
-        $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none'; $(`#${k}Caret`).classList.remove('open');
+        $(card).classList.remove('tips-full'); $(`#${k}Content`).style.display = 'none';
       });
     }
   }
-  // Aa, day/dark and Sign out go along to whatever is on screen: Control Center, Settings,
+  // The page icons, Aa, day/dark and Sign out go along to whatever is on screen: Filter, Settings,
   // Activity or Tips (not the calculator). It's the one set of buttons, moved, never copies.
   const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
+  const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : '';
+  // Filter, Activity, Settings and Tips, without the one that is open. Staff have Filter and Tips.
+  function drawTopNav(){
+    const at = openPageName();
+    $('#topNav').hidden = !role;
+    $('#homeBtn').hidden = !at;
+    $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = b.dataset.page === at || (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
+  }
   function placeTopTools(){
+    // Opened from its icon on the main screen, a page closes back to the main screen.
+    if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
+    drawTopNav();
     const full = $('#settingsCard.settings-full .settings-topbar, .tips-full .tips-topbar');
     const host = full || (sideOpen() ? $('#sideDrawer .side-head') : topToolsHome);
     if(topTools.parentNode === host) return;
@@ -1772,6 +1778,40 @@
     if(history.state && history.state.ledgerSide) return;
     addStep({ ledgerSide: true });
   }
+  // Opens a page from its icon. From the main screen it opens on its own; from another page it takes that one's place.
+  let navDirect = false;
+  function goToPage(name){
+    const at = openPageName(), pages = { settings: { open: ()=>{ if(settingsUnlocked) showSettingsContent(); }, close: hideSettingsPanels }, activity: activityPage, tips: tipsPage };
+    if(at === name) return;
+    // A page inside Settings is one step further in, so that step is taken back first.
+    if(at === 'settings' && history.state && history.state.page){ window.addEventListener('popstate', ()=> setTimeout(()=> goToPage(name)), { once: true }); closeSettingsPage(); return; }
+    if(name === 'filter'){
+      if(!at) return openSide();
+      if(!navDirect) return pages[at].close(); // the Filter is under it
+      navDirect = false; pages[at].close(true);
+      try{ history.replaceState({ ledgerSide: true }, ''); }catch(e){}
+      return;
+    }
+    if(!at){
+      const root = document.documentElement;
+      root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
+      navDirect = true; openSide(true);
+    }
+    stepOver = !!at && at !== 'filter';
+    try{ if(stepOver) pages[at].close(true); pages[name].open(); } finally{ stepOver = false; }
+  }
+  // The logo on any page: straight back to the main screen, however far in.
+  function goHome(){
+    const at = openPageName();
+    if(at === 'filter'){ if(Date.now() - sideOpenedAt > 600) closeSide(); else pushSideHistory(); return; } // (just opened by pointing: the click keeps it open)
+    if(!at) return;
+    const direct = navDirect, stepped = history.state && (history.state.ledgerSettings || history.state.ledgerTips || history.state.ledgerActivity);
+    if(!direct && stepped) window.addEventListener('popstate', ()=> setTimeout(closeSide), { once: true });
+    ({ settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close })[at]();
+    if(!direct && !stepped) closeSide();
+  }
+  $('#homeBtn').addEventListener('click', goHome);
+  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
@@ -1784,6 +1824,7 @@
   }
   function closeSide(fromHistory){
     if(!sideOpen()) return;
+    navDirect = false;
     sideClosedAt = Date.now();
     // A back swipe has already slid the page away, so the menu goes at once.
     const root = document.documentElement;
@@ -1866,34 +1907,31 @@
 
   // Educational & Safety Tips, and Activity, open full screen (like Settings) with a Back
   // button; the phone's back button and Esc close them too.
-  function fullScreenCard(cardId, contentId, caretId, toggleId, backId, stateKey, onOpen){
+  function fullScreenCard(cardId, contentId, backId, stateKey, onOpen){
     const card = $('#' + cardId), content = $('#' + contentId);
     const isOpen = () => card.classList.contains('tips-full');
     function open(){
       if(isOpen()) return;
       content.style.display = 'block';
-      $('#' + caretId).classList.add('open');
       card.classList.add('tips-full');
       content.scrollTop = 0;
       if(onOpen) onOpen();
-      if(sideOpen()) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
+      if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
       addStep({ [stateKey]: true });
     }
     function close(fromHistory){
       if(!isOpen()) return;
       card.classList.remove('tips-full');
       content.style.display = 'none';
-      $('#' + caretId).classList.remove('open');
       if(fromHistory !== true && history.state && history.state[stateKey]){ try{ history.back(); }catch(e){} }
     }
-    $('#' + toggleId).addEventListener('click', open);
     $('#' + backId).addEventListener('click', ()=> close());
     window.addEventListener('popstate', ()=>{ if(isOpen() && !(history.state && history.state[stateKey])) close(true); });
     document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen()){ e.preventDefault(); close(); } });
     return { open, close };
   }
-  fullScreenCard('safetyCard', 'safetyContent', 'safetyCaret', 'safetyToggle', 'tipsBackBtn', 'ledgerTips');
-  fullScreenCard('activityCard', 'activityContent', 'activityCaret', 'activityToggle', 'activityBackBtn', 'ledgerActivity', ()=> renderActivity());
+  const tipsPage = fullScreenCard('safetyCard', 'safetyContent', 'tipsBackBtn', 'ledgerTips');
+  const activityPage = fullScreenCard('activityCard', 'activityContent', 'activityBackBtn', 'ledgerActivity', ()=> renderActivity());
 
 
   // The calculator opens full screen (like Settings) with a Back button; the phone's own back
@@ -2480,11 +2518,6 @@
     const isOpen = table.style.display === 'block';
     table.style.display = isOpen ? 'none' : 'block';
     caret.classList.toggle('open', !isOpen);
-  });
-
-  $('#settingsToggle').addEventListener('click', ()=>{
-    if($('#settingsContent').style.display === 'block'){ hideSettingsPanels(); return; }
-    if(settingsUnlocked) showSettingsContent();
   });
 
   function armTapTwice(btn, idleLabel, armedLabel, onConfirm){
@@ -5224,11 +5257,7 @@
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)} ›</span><strong>${fmt(Math.abs(above))}</strong></button>`;
   };
   function openSettingsAt(cat){
-    // Straight to the section, without the menu sliding in first.
-    const root = document.documentElement;
-    root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
-    openSide();
-    if($('#settingsContent').style.display !== 'block') $('#settingsToggle').click();
+    goToPage('settings');
     if(settingsPage !== cat) $(`#${cat} .settings-row`).click();
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -9684,7 +9713,7 @@
       if(!l.length) return say(`${whose || 'Nobody'} ${whose ? 'recorded nothing' : 'recorded anything'} ${span.label}.`, [], own ? ['What is my staff doing now?'] : []);
       const count = (k, w) =>{ const n = l.filter(e => k.includes(e.type)).length; return n ? many(n, w) : ''; }, sum = [count(['tx'], 'transaction'), count(['report', 'handover'], 'report'), count(['pending_added'], 'customer') && `${count(['pending_added'], 'customer')} added to Pending`, count(['pending_paid'], 'payment'), count(LOG_CHANGES, 'change')].filter(Boolean);
       const line = e => `${logTimeFormat.format(new Date(e.atMs))}${dayKey(new Date(e.atMs)) === today || (span.day && span.day === dayKey(new Date(e.atMs))) ? '' : `, ${dayText(dayKey(new Date(e.atMs)))}`}: ${whose && staff.length < 2 ? '' : By(e.uid) + ' '}${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}${e.detail && (own || !/^(report|handover)/.test(e.type)) ? ` (${e.detail})` : ''}.`;
-      return say(`${whose || 'Your team'} ${span.label}: ${sum.length ? sum.join(', ') : many(l.length, 'thing') + ' recorded'}.`, [...cut(l.map(line), 12), l.length > 12 && own ? 'The full list is in Activity, in Control Center.' : ''], own ? ['What is my staff doing now?', 'What was deleted today?'] : []);
+      return say(`${whose || 'Your team'} ${span.label}: ${sum.length ? sum.join(', ') : many(l.length, 'thing') + ' recorded'}.`, [...cut(l.map(line), 12), l.length > 12 && own ? 'The full list is in Activity, at the top of the page.' : ''], own ? ['What is my staff doing now?', 'What was deleted today?'] : []);
     }
     return null;
   }
@@ -10181,7 +10210,7 @@
     if(r.more === 'pastreports') return say('Open Daily Reports, then pick the day.', ['Every saved report is kept there, with who saved it and when.', 'You can also ask me, such as: tell me about yesterday\'s Night report.'], ['Tell me about the last report', 'Were we short this week?']);
     if(r.more === 'pasttx') return say('In the Transaction Log.', ['Use Filter to pick the dates, the terminal, or who logged it.', 'Tap a transaction to see all its details.', 'Or tell me the amount, and I will look for it.'], ['What was the last transaction?', 'Biggest transaction this month']);
     if(r.more === 'termoff') return say('Something passed through it that Ledger was not told, or the other way round.', ['Open the history on the terminal, and go through it beside the Transaction Log.', 'One in the terminal and not in Ledger: log it.', 'One in Ledger and not in the terminal: it failed, or was logged on the wrong terminal.', 'Look for charges the company took by itself, such as a loan repayment.'], ['Work out my report', 'What is still open?']);
-    if(r.more === 'edited') return say('Open Activity in Control Center.', ['Every edit is there: who did it, when, and what it was before.', 'I can tell you about deleted ones here.'], ['What was deleted today?', 'Is anything unusual?']);
+    if(r.more === 'edited') return say('Open Activity, at the top of the page.', ['Every edit is there: who did it, when, and what it was before.', 'I can tell you about deleted ones here.'], ['What was deleted today?', 'Is anything unusual?']);
     if(r.more === 'loan') return say('Only borrow for what brings the money back.', [old.length ? `Your shop makes about ${fmt(Math.round(usual))} a day. A daily repayment should be well below that.` : 'Know what the shop makes a day first. The repayment should be well below it.', 'Your terminal company may offer one from your sales. Read the total you pay back, not only the daily amount.', 'Avoid loan apps that ask for your contacts.', 'Ledger can take a daily repayment off the Night report: Settings, then Deductions.'], ['What is my average daily profit?', 'How can I make more profit?']);
     if(r.more === 'worthit') return say('It can be, when the place is busy and every fee is covered.', [!own && old.length ? `Yours makes about ${fmt(Math.round(usual))} a day, before rent, light and salaries.` : 'What is left after rent, light and salaries is the real answer.', 'It fails from shortages, scams and low charges, more than from few customers.', 'Bills, airtime and good service bring people back.'], own ? ['Common scams'] : ['What is my average daily profit?', 'How can I make more profit?']);
     if(r.more === 'second') return say('When the first one runs well without you.', [old.length ? `This one makes about ${fmt(Math.round(usual))} a day now.` : '', 'Ask: do reports balance most days? Can someone you trust run it? Is there money for it that isn\'t borrowed?', 'It needs its own cash, its own terminal, and its own person.', 'In Ledger, each shop has its own records, and you see them all from one account.'], ['Were we short this month?', 'How are my staff doing?', 'How do I add another shop?']);
@@ -10283,7 +10312,7 @@
       const w = month, l = inside(w).filter(t => t.type === 'Withdrawal' || t.type === 'Transfer'), lost = l.filter(t => t.netProfit < 0), thin = l.filter(t => t.netProfit >= 0 && t.netProfit < 20); if(!l.length) return say('Nothing is logged this month to judge by.', [], ['What are my charges?']);
       return say(lost.length ? `Some are too low: ${many(lost.length, 'transaction')} lost money this month.` : thin.length > l.length / 3 ? 'They are thin. Many transactions leave you almost nothing.' : 'They cover the fees.', [`About ${fmt(money2(net(l) / l.length))} is left on each withdrawal or transfer.`, thin.length ? `${many(thin.length, 'transaction')} left less than ₦20.` : '', ...lost.slice(-2).map(t => `${typeLabel(t)} of ${fmt(t.amount)} on ${providerDisplay(t.provider)}: ${fmt(t.customerFee || 0)} was charged, and it lost ${fmt(-t.netProfit)}.`), 'Compare with the shops near you before you raise anything.'], ['What are my charges?', 'Which terminal charges less?']);
     }
-    return say('Open Control Center, then your summary. Download PDF is at the bottom of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
+    return say('Open Performance Overview. Download PDF is at the bottom of it.', ['For every transaction ever logged, as a spreadsheet: Settings, then Download a backup.'], ['How did this month go?']);
   }
   // ---------- Asked in other words ----------
   // Questions it can answer, each with some of the ways people ask it. A message is weighed against all of them, word by
@@ -11876,7 +11905,7 @@
   }
   // ---------- It speaks first ----------
   // One message at a time, in the corner: the most pressing thing not yet seen, or a hello once a day. ✕ puts it away
-  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Control Center and every full page cover it.
+  // for good, with all that happened before it, even what is still loading. The Calculator, Settings, Filter and every full page cover it.
   let mindOn = null, mindTimer = null;
   const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
   function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
@@ -11996,7 +12025,7 @@
   }
   function openNotice(x){
     if(!x) return;
-    // Another shop's, or from inside Control Center: Ledger opens afresh at the right place.
+    // Another shop's, or from inside a page: Ledger opens afresh at the right place.
     if(x.shop !== bizId || sideOpen() || $('#calcCard').classList.contains('calc-full')){ const problem = switchShop(x.shop, x.go); if(problem) setStatus(problem, 'error'); return; }
     sheetFocus = null;
     if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return goTo(x.go); }
@@ -12006,7 +12035,7 @@
   function goTo(go){
     if(!go || !role) return;
     if(go.sheet){ teachOpen = null; openSheet(go.sheet); if(go.ask){ passQuit(); ask(go.ask); } return; }
-    if(go.page === 'activity'){ if(role === 'owner'){ openSide(); $('#activityToggle').click(); } return; }
+    if(go.page === 'activity'){ if(role === 'owner') goToPage('activity'); return; }
     if(go.card === 'entry') return fillEntry(go.fill);
     if($(`#${go.card}Content`).style.display !== 'block') $(`#${go.card}Toggle`).click();
     const card = $(`#${go.card}Toggle`).closest('.card');

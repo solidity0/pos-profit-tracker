@@ -68,6 +68,49 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   }
   await op.setViewportSize({ width: 390, height: 844 });
 
+  // ---------- the page icons ----------
+  const icons = p => p.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join());
+  const onPage = p => p.evaluate(()=> document.querySelector('#settingsCard.settings-full') ? 'settings' : document.querySelector('#activityCard.tips-full') ? 'activity' : document.querySelector('#safetyCard.tips-full') ? 'tips' : document.querySelector('#sideDrawer.open') ? 'filter' : 'home');
+  const goes = (p, to) => until(async()=> (await onPage(p)) === to, 4000);
+  // Each button inside the screen, none over another, and each one the thing that is there to tap.
+  const room = p => p.evaluate(()=>{ const l = [...document.querySelectorAll('.top-right button, .top-bar .brand-btn .brand-mark, .calc-back:not(.settings-page-back), .side-close')].filter(e => e.offsetParent && getComputedStyle(e).visibility === 'visible' && !e.closest('#calcCard')).filter(e =>{ const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return x === e || e.contains(x) || r.right > innerWidth || e.closest('.top-right'); }).map(e => ({ id: e.id, r: e.getBoundingClientRect() })).sort((a, c)=> a.r.left - c.r.left);
+    const sizes = new Set(l.filter(a => a.id !== 'settingsPageBack' && a.id !== 'signOutBtn').flatMap(a => [a.r.width, a.r.height].map(v => Math.round(v * 2) / 2)));
+    if(Math.max(...sizes) - Math.min(...sizes) > .5) return 'sizes differ: ' + [...sizes].join();
+    return l.map((a, i) => a.r.right > innerWidth + .5 || a.r.left < -.5 ? a.id + ' is off the screen' : i && l[i - 1].r.right > a.r.left + .5 ? `${l[i - 1].id} is over ${a.id}` : '').filter(Boolean).join(', '); });
+  check('the main screen has an icon for each page', (await icons(op)) === 'filter,activity,settings,tips', await icons(op));
+  const ALL = [['filter', '#filterToggle', '#sideCloseBtn'], ['activity', '#activityToggle', '#activityBackBtn'], ['settings', '#settingsToggle', '#settingsBackBtn'], ['tips', '#safetyToggle', '#tipsBackBtn']];
+  for(const [name, open, shut] of ALL){
+    await op.click(open); check(`the ${name} icon opens it`, await goes(op, name), await onPage(op)); await wait(350);
+    check('...without its own icon in the list', (await icons(op)) === ALL.map(x => x[0]).filter(x => x !== name).join(), await icons(op));
+    await op.screenshot({ path: path.join(OUT, `icons-${name}.png`) });
+    await op.click(shut); check('...and the X leads back to the main screen', await goes(op, 'home') && (await icons(op)).split(',').length === 4, await onPage(op)); await wait(300);
+    await op.click(open); await goes(op, name); await wait(200); await op.goBack(); check("...so does the phone's back button", await goes(op, 'home'), await onPage(op)); await wait(300);
+  }
+  await op.click('#settingsToggle'); await goes(op, 'settings'); await op.click('#setCatCapital .settings-row'); await wait(300); await op.click('#activityToggle');
+  check('from inside a Settings page, straight to Activity', await goes(op, 'activity'), await onPage(op)); await wait(200);
+  await op.click('#safetyToggle'); check('...on to Tips', await goes(op, 'tips')); await wait(200); await op.goBack(); check('...and one step back is the main screen', await goes(op, 'home'), await onPage(op)); await wait(300);
+  await op.click('#activityToggle'); await goes(op, 'activity'); await wait(200); await op.click('#filterToggle'); check('from a page to the Filter', await goes(op, 'filter')); await wait(200); await op.click('#sideCloseBtn'); check('...which closes to the main screen', await goes(op, 'home'), await onPage(op)); await wait(400);
+  await op.evaluate(()=> document.documentElement.setAttribute('data-theme', 'night')); await wait(500); await op.screenshot({ path: path.join(OUT, 'icons-night.png') }); await op.click('#settingsToggle'); await goes(op, 'settings'); await wait(400);
+  await op.screenshot({ path: path.join(OUT, 'icons-night-settings.png') }); await op.click('#settingsBackBtn'); await goes(op, 'home'); await op.evaluate(()=> document.documentElement.setAttribute('data-theme', 'day')); await wait(300);
+  for(const [name, open] of ALL){ await op.click(open); await goes(op, name); await wait(700); await op.click('#homeBtn'); check(`the logo leads home from ${name}`, await goes(op, 'home') && !(await op.isVisible('#homeBtn')), await onPage(op)); await wait(400); }
+  await op.click('#settingsToggle'); await goes(op, 'settings'); await op.click('#setCatCapital .settings-row'); await wait(300); await op.screenshot({ path: path.join(OUT, 'icons-capital.png') }); await op.click('#homeBtn'); check('...from inside a Settings page', await goes(op, 'home'), await onPage(op)); await wait(400);
+  await op.click('#filterToggle'); await goes(op, 'filter'); await wait(300); await op.click('#safetyToggle'); await goes(op, 'tips'); await wait(300); await op.click('#homeBtn'); check('...and from a page opened over the Filter', await goes(op, 'home'), await onPage(op)); await wait(400);
+  check('...leaving nothing behind for the back button', await op.evaluate(()=> !history.state || !Object.keys(history.state).some(k => /^ledger/.test(k))), await op.evaluate(()=> JSON.stringify(history.state)));
+  await op.click('#settingsToggle'); await goes(op, 'settings'); await wait(200); await op.reload(); await opened(op); check('a refresh stays on the page', await goes(op, 'settings'), await onPage(op)); await wait(500);
+  await op.click('#settingsBackBtn'); check('...and it still closes to the main screen', await goes(op, 'home'), await onPage(op)); await wait(400);
+  for(const [w, h] of [[320, 640], [360, 740], [390, 844], [430, 932], [768, 1000], [1024, 760], [1366, 800]]) for(const small of [false, true]){
+    await op.setViewportSize({ width: w, height: h }); if((await op.getAttribute('#textSizeToggle', 'aria-pressed') === 'true') !== small) await op.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(200);
+    const bad = []; let x = await room(op); if(x) bad.push('main: ' + x);
+    if([360, 390, 1366].includes(w)) await op.screenshot({ path: path.join(OUT, `icons-main-${w}${small ? '-small' : ''}.png`), clip: { x: 0, y: 0, width: w, height: 300 } });
+    for(const [name, open] of ALL){ await op.evaluate(q => document.querySelector(q).click(), open); await goes(op, name); await wait(320); x = await room(op); if(x) bad.push(`${name}: ${x}`); if(name === 'activity' && w === 1366 && !small) await op.screenshot({ path: path.join(OUT, 'icons-pc-activity.png') }); await op.goBack(); await goes(op, 'home'); await wait(320); }
+    check(`every icon fits a ${w}px screen${small ? ', smaller text' : ''}`, !bad.length, bad.join(' | '));
+  }
+  if(await op.getAttribute('#textSizeToggle', 'aria-pressed') === 'true') await op.evaluate(()=> document.getElementById('textSizeToggle').click());
+  check('each says what it is when pointed at', (await op.$$eval('#topNav button', l => l.map(e => e.title.split(':')[0]).join())) === 'Filter,Activity,Settings,Educational & Safety Tips');
+  await op.setViewportSize({ width: 390, height: 844 }); await wait(200);
+  await op.click('#signOutBtn'); await wait(100); check('Sign out says Confirm in words, with room for it', (await op.textContent('#signOutBtn')) === 'Confirm' && !(await room(op)), await room(op)); await op.screenshot({ path: path.join(OUT, 'icons-confirm.png'), clip: { x: 0, y: 0, width: 390, height: 120 } });
+  await until(async()=> (await op.textContent('#signOutBtn')) === 'Sign out');
+
   // ---------- adding one ----------
   await op.click('#shopsBtn');
   check('Shops lists the one shop, and offers to add another', /First Shop/.test(await sheet(op)) && /You are here/.test(await sheet(op)) && !/All shops/.test(await sheet(op)) && await op.isVisible('[data-sheet="add"]'), await sheet(op));

@@ -182,12 +182,13 @@ function sideAware(p){
   check('staff sees the total deducted box', await sp.isVisible('#machineTotal'));
   check('staff sees Performance Overview (with money in/out under Filter); Tips are in the side menu, not on the page; no Settings', await sp.isVisible('#perfCard') && !!(await sp.$('#perfFilters #volumeBody')) && !(await sp.isVisible('#safetyCard')) && !!(await sp.$('#sideCards #safetyCard')) && !(await sp.$('#sideCards #settingsCard')) && await sp.evaluate(()=> document.body.classList.contains('has-side-menu')) && !(await sp.isVisible('#settingsCard')));
   await sp.click('#sideMenuBtn');
-  check("...tapping the logo opens the staff's menu, titled Filter & Tips: the Filter and Educational & Safety Tips, no Settings", await until(()=> sp.isVisible('#safetyToggle')) && (await sp.textContent('#sideDrawer .side-title')) === 'Filter & Tips' && await sp.isVisible('#periodTabs') && !(await sp.isVisible('#settingsToggle')));
+  check("...tapping the logo opens the staff's menu, titled Filter, with the Tips icon and no Settings", await until(()=> sp.isVisible('#safetyToggle')) && (await sp.textContent('#sideDrawer .side-title')) === 'Filter' && await sp.isVisible('#periodTabs') && !(await sp.isVisible('#settingsToggle')));
   await sp.click('#safetyToggle');
   check('...which open full screen', await until(()=> sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full'))));
   await sp.click('#tipsBackBtn');
   check('...and Back returns to the menu', await until(async()=> !(await sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full')))) && await sp.isVisible('#sideDrawer'));
-  await sp.click('#sideCloseBtn'); await until(async()=> !(await sp.isVisible('#sideDrawer')));
+  await sp.click('#sideCloseBtn'); await until(async()=> !(await sp.isVisible('#sideDrawer'))); await wait(400);
+  check('staff have the Filter and Tips icons only', (await sp.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'filter,tips'); await sp.screenshot({ path: path.join(OUT, 'icons-staff.png') });
   await logTx(sp, 'Withdrawal', '20000', '300');
   await logTx(sp, 'Transfer', '15000', '250');
   check('staff sees its 2 entries', await until(async()=> (await logCount(sp)) === 2), String(await logCount(sp)));
@@ -232,10 +233,10 @@ function sideAware(p){
 
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
   await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
-  check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '.side-logo'].every(q => document.querySelector(q + ' svg rect')); }));
-  check("the owner's menu is titled Control Center", (await op.textContent('#sideDrawer .side-title')) === 'Control Center');
+  check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '#homeBtn'].every(q => document.querySelector(q + ' svg rect')); }));
+  check("the owner's menu is titled Filter", (await op.textContent('#sideDrawer .side-title')) === 'Filter');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
-  check('...with Activity, Settings and Tips as rows, and who is online', /staff online/.test(await op.textContent('#menuValActivity')) && (await op.textContent('#menuValSettings')).length > 0, await op.textContent('#menuValActivity') + ' / ' + await op.textContent('#menuValSettings'));
+  check('...with Activity, Settings and Tips as icons, and no Filter icon on the Filter itself', (await op.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'activity,settings,tips');
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+Providers: All.*Logged by: .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
@@ -265,7 +266,7 @@ function sideAware(p){
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   await op.click('#filterSummary');
   check('...and tapping it opens the Filter in the side menu', await until(()=> op.isVisible('#periodTabs')));
-  check("the owner's menu: Filter, then Activity, Settings and Tips", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard,activityCard,settingsCard,safetyCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
+  check("the owner's menu holds the Filter alone: the other pages have their own icons", await op.evaluate(()=> { const ids = [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id); return ids.join(',') === 'filterCard'; }), await op.evaluate(()=> [...document.getElementById('sideCards').children].filter(e => e.offsetParent).map(e => e.id).join(',')));
   await op.click('#activityToggle');
   check('...it opens full screen with an X button', await until(()=> op.evaluate(()=> document.getElementById('activityCard').classList.contains('tips-full'))) && await op.isVisible('#activityBackBtn'));
   check('...listing the team: Test Staff online now, with a last sign-in time', await until(async()=> /Test Staff[\s\S]*Online now[\s\S]*Last sign-in: /.test(await op.textContent('#activityTeam')), 10000), (await op.textContent('#activityTeam')).replace(/\s+/g, ' '));
@@ -799,17 +800,17 @@ function sideAware(p){
     await pc.goForward(); check('...and forward opens it again', await until(()=> shows('#billFee')));
     await pc.locator('#settingsPageBack').click(); check('...and the arrow', await until(()=> shows('#setCatTeam')) && await settingsFull());
     await wait(300); await pc.keyboard.press('Escape');
-    check('...Esc from the list closes settings and leaves the menu open', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await pc.isVisible('#sideDrawer'));
+    check('...Esc from the list closes settings, back to the main screen it was opened from', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await until(async()=> !(await pc.isVisible('#sideDrawer'))));
     await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn');
-    check('the X closes settings from a page too', await until(async()=> !(await settingsFull())) && await pc.isVisible('#sideDrawer') && await until(()=> pc.evaluate(()=> !!(history.state && history.state.ledgerSide))), await pc.evaluate(()=> JSON.stringify(history.state)));
+    check('the X closes settings from a page too', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))) && await until(()=> pc.evaluate(()=> !(history.state && (history.state.ledgerSide || history.state.ledgerSettings)))), await pc.evaluate(()=> JSON.stringify(history.state)));
     await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#settingsBackBtn');
-    check('...so does Back', await until(async()=> !(await settingsFull())) && await pc.isVisible('#sideDrawer'));
+    check('...so does the X on the list', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))));
     // Educational & Safety Tips open full screen too.
     const tipsFull = () => pc.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full'));
     await pc.click('#safetyToggle');
     check('Educational & Safety Tips open full screen with an X button', await until(tipsFull) && await pc.isVisible('#tipsBackBtn') && await pc.isVisible('#safetyTipsList'));
     await pc.keyboard.press('Escape');
-    check('...Esc closes them and leaves the menu open', await until(async()=> !(await tipsFull())) && await pc.isVisible('#sideDrawer'));
+    check('...Esc closes them, back to the main screen', await until(async()=> !(await tipsFull()) && !(await pc.isVisible('#sideDrawer'))));
     await pc.click('#safetyToggle'); await until(tipsFull); await pc.click('#tipsBackBtn');
     check('...so does Back', await until(async()=> !(await tipsFull())));
     // Opened by pointing (no history step of its own), Back from Tips / Settings still returns to the menu.
@@ -823,7 +824,7 @@ function sideAware(p){
     await pc.setViewportSize({ width: 1920, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1500, 600, { steps: 5 }); await pc.waitForTimeout(900);
     const openByPointing = async () => { const [x, y] = await centre('#sideMenuBtn');
-      for(let i = 0; i < 4; i++){ await pc.mouse.move(x, y, { steps: 10 }); if(await until(()=> pc.locator('#safetyToggle').isVisible(), 2500)) return; await pc.mouse.move(1200, 600, { steps: 5 }); await wait(1000); } };
+      for(let i = 0; i < 4; i++){ await pc.mouse.move(x, y, { steps: 10 }); if(await until(()=> pc.locator('#periodTabs').isVisible(), 2500)) return; await pc.mouse.move(1200, 600, { steps: 5 }); await wait(1000); } };
     await openByPointing();
     await pointAndClick('#safetyToggle'); await until(tipsFull); await pointAndClick('#tipsBackBtn');
     await until(async()=> !(await tipsFull())); await pc.waitForTimeout(1000);
