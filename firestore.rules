@@ -201,7 +201,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['type', 'uid', 'at', 'detail'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.at == request.time
-          && (request.resource.data.type in ['login', 'logout', 'delete', 'clear', 'restore', 'export']
+          && (request.resource.data.type in ['login', 'logout', 'delete', 'clear', 'restore', 'export', 'asked']
               || (isOwnerOf(b) && request.resource.data.type in ['staff_added', 'staff_removed', 'staff_restored', 'staff_deleted', 'staff_changed', 'settings', 'profile']))
           && (!('detail' in request.resource.data)
               || (request.resource.data.detail is string && request.resource.data.detail.size() <= 200));

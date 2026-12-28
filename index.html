@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=6c85283b" />
+<link rel="stylesheet" href="app.css?v=be809853" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -937,8 +937,16 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <div id="sheetBody"></div>
     </div>
   </div>
+
+  <div class="mind" id="mind" hidden>
+    <div class="mind-card" id="mindCard" hidden>
+      <button type="button" class="mind-open" id="mindOpen"><span class="mind-from"><span class="mind-face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 15c-1.800-1.300-3-3.300-3-5.600a6.500 6.500 0 0 1 13 0c0 2.300-1.200 4.300-3 5.600z"/></svg></span><span>Message from <b>Ledger</b></span></span><span id="mindText" role="status"></span><small id="mindMore" hidden></small></button>
+      <button type="button" class="mind-x" id="mindX" aria-label="Dismiss this message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <button type="button" class="mind-btn" id="mindBtn" aria-label="Ask Ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8.500 11h.01M12 11h.01M15.500 11h.01"/></svg></button>
+  </div>
 </div>
 
-<script src="app.js?v=f83a54c9"></script>
+<script src="app.js?v=5e1c7f08"></script>
 </body>
 </html>

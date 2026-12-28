@@ -48,7 +48,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   }
   const opened = p => p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 });
   const label = p => p.textContent('#whoLabel'), isShop = (p, who, ms = 20000) => until(async()=> (await p.isVisible('#appWrap')) && (await label(p)) === who, ms);
-  const sheet = p => p.innerText('#sheetBody');
+  const sheet = p => p.innerText('#sheetBody'), looked = [];
   const OUT = path.join(__dirname, 'out'); require('fs').mkdirSync(OUT, { recursive: true });
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   const openShop = async (p, name) => { await p.click('#shopsBtn'); await p.click(`#sheetBody [data-shop]:has(b:text-is("${name}"))`); };
@@ -172,13 +172,58 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...and tapping an answer teaches the lesson', await until(async()=> /^(That's right\. Well done!|Good try\.)[\s\S]*Try it today:[\s\S]*finished 1 of 35 stories/.test(await sp.locator('.ask-it').last().innerText())), await sp.innerText('#askLog'));
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-story-answer.png') });
   check('...but not what is for the owner', await staffAsk('how much capital do we have', /^Only the owner can see that/), await sp.innerText('#askLog'));
+  await sp.context().route('https://en.wikipedia.org/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
+  // ---------- Sums, a report worked out first, and what it couldn't answer ----------
+  check('staff can calculate with it, step by step', await staffAsk('let me calculate here first', /^Go ahead/) && await staffAsk('250,000 + 175,000', /₦425,000/) && await staffAsk('add 20,000 to that', /^₦445,000/) && await staffAsk('what was the total i calculated earlier', /₦445,000/), await sp.innerText('#askLog'));
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-sums.png') });
+  check('...and is asked before a question goes to the owner', await staffAsk('where is the spare paper roll', /didn't understand|couldn't/) && await sp.locator('.ask-next button:text-is("Ask the owner")').last().isVisible() && !(await list(`businesses/${SECOND}/activity`)).some(x => x.type.stringValue === 'asked'), await sp.innerText('#askLog'));
+  await sp.locator('.ask-next button:text-is("Ask the owner")').last().click();
+  check('...then it is sent', await until(async()=> /Sent to the owner/.test(await sp.locator('.ask-it').last().innerText())) && (await list(`businesses/${SECOND}/activity`)).some(x => x.type.stringValue === 'asked' && x.detail.stringValue === 'where is the spare paper roll'), await sp.innerText('#askLog'));
+  await sp.context().unroute('https://en.wikipedia.org/**'); await sp.context().route('https://en.wikipedia.org/**', r => { looked.push(decodeURIComponent(r.request().url())); return r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages: { 1: { index: 1, title: 'Elephant', extract: 'Elephants are the largest living land animals. Three living species are recognised.' } } } }) }); });
+  check('a general question is looked up', await staffAsk('tell me about elephants', /largest living land animals[\s\S]*From Wikipedia/) && looked.length === 1, await sp.innerText('#askLog'));
+  check('...but never one with a customer or a staff member in it', await staffAsk('who is mama tee', /./) && await staffAsk('who is the second staff person', /./) && looked.length === 1, looked.join(' '));
   // 7 minutes after the last question, the conversation is gone.
   const later = mins => sp.evaluate(m =>{ window.realNow = window.realNow || Date.now; Date.now = m ? ()=> window.realNow() + m * 60000 : window.realNow; document.dispatchEvent(new Event('visibilitychange')); }, mins);
   await later(6); check('the conversation is still there after 6 minutes', (await sp.locator('.ask-me').count()) > 2);
   await sp.fill('#askBox', 'half a quest'); await later(7.2);
   check('...and cleared after 7, keeping what is being typed', await until(async()=> (await sp.locator('.ask-me').count()) === 0) && (await sp.inputValue('#askBox')) === 'half a quest' && (await sp.locator('.ask-next button').count()) >= 5);
+  check('...but their own sums are still there', /₦445,000/.test(await sp.innerText('#askLog')));
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-kept.png') });
   await later(0); await sp.fill('#askBox', '');
   await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
+
+  // ---------- Teaching it ----------
+  await op.click('#bellBtn'); check('the owner is told of the question', await until(async()=> /Question to answer\s+Second Shop · Second Staff · where is the spare paper roll/.test(await sheet(op))), await sheet(op));
+  await op.click('.bell-row:has-text("Question to answer")'); await op.locator('[data-teach="0"]').waitFor();
+  await wait(500); await op.screenshot({ path: path.join(OUT, 'teach.png') });
+  await op.click('[data-teach="0"]'); check('...and answers it', (await op.inputValue('#teachQ')) === 'where is the spare paper roll');
+  await op.fill('#teachA', 'In the top drawer, behind the ink.'); await wait(300); await op.screenshot({ path: path.join(OUT, 'teach-form.png') }); await op.click('#teachForm [type="submit"]');
+  check('...which is kept in the list', await until(async()=> /I know that one now[\s\S]*None\.[\s\S]*What you taught[\s\S]*top drawer/.test(await sheet(op))), await sheet(op));
+  await wait(300); await op.screenshot({ path: path.join(OUT, 'teach-saved.png') }); await op.click('#sheetClose');
+  await sp.click('#bellBtn'); await sp.click('[data-sheet="ask"]');
+  check('staff are then given that answer', await until(async()=> staffAsk('where is the spare paper roll?', /In the top drawer/), 15000), await sp.innerText('#askLog'));
+
+  // ---------- It speaks first ----------
+  await op.evaluate(()=> Object.keys(localStorage).filter(k => /mindSaid|bellSeen|noticed/.test(k)).forEach(k => localStorage.removeItem(k))); await op.reload({ timeout: 45000 }); await opened(op);
+  check('the owner is greeted with the news, or a hello', await until(()=> op.isVisible('#mindCard')) && (await op.textContent('#mindText')).length > 10, await op.textContent('#mindText'));
+  await wait(400); await op.screenshot({ path: path.join(OUT, 'mind.png') });
+  check('...inside the screen, clear of its edges', await op.evaluate(()=>{ const c = document.querySelector('#mindCard').getBoundingClientRect(), b = document.querySelector('#mindBtn').getBoundingClientRect(); return c.left >= 8 && c.right <= innerWidth && b.right <= innerWidth && b.bottom <= innerHeight && c.bottom <= b.top; }));
+  await op.click('#mindX'); check('...✕ puts it away and leaves the button', await op.isHidden('#mindCard') && await op.isVisible('#mindBtn'));
+  await op.reload({ timeout: 45000 }); await opened(op); await wait(2500); check('...and it does not come back', await op.isHidden('#mindCard'), await op.textContent('#mindText'));
+  await op.click('#mindBtn'); check('...the button opens the questions', await until(()=> op.isVisible('#askBox')) && await op.isHidden('#mindCard')); await op.click('#sheetClose');
+
+  // ---------- A report worked out first ----------
+  const mind = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test(await sp.locator('.ask-it').last().innerText())); }, countsBefore = JSON.stringify(await list(`businesses/${SECOND}/counts`));
+  check('staff can work out a report before entering it', await mind('work out my report', /How much is in|already/), await sp.innerText('#askLog'));
+  let asking = await sp.locator('.ask-it').last().innerText();
+  for(let i = 0; i < 6 && /How much/.test(asking); i++){ const was = await sp.locator('.ask-it').count(); await mind(/cash/i.test(asking.split('\n').find(x => /How much/.test(x))) ? '20,000 + 5,000' : '10,000', /./); await until(async()=> (await sp.locator('.ask-it:not(.wait)').count()) > was); asking = await sp.locator('.ask-it').last().innerText(); }
+  check('...it adds it up, marked as a draft', /Draft/i.test(asking) && /comes to ₦/.test(asking) && !/Short by|Over by/i.test(asking), asking);
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-draft.png') });
+  await mind('put it in daily reports', /./);
+  check('...and puts it in the form', await until(async()=> !(await sp.isVisible('#sheet')) && await sp.isVisible('#countContent') && (await sp.inputValue('#countFields input[data-key="cash:0"]')) === '20,000' && (await sp.inputValue('#countFields input[data-key="cash:1"]')) === '5,000'), await sp.innerText('#countContent'));
+  await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-filled.png') });
+  const savedNow = JSON.stringify(await list(`businesses/${SECOND}/counts`)); check('...with nothing saved', savedNow === countsBefore, savedNow);
+  await wait(3200); check('...and says so until Save is tapped', /Filled in from your draft\. Check it, then tap Save\./.test(await sp.textContent('#countStatus')), await sp.textContent('#countStatus'));
 
   // ---------- Asking about every shop ----------
   await op.click('#bellBtn'); await op.click('[data-sheet="ask"]');
