@@ -4275,6 +4275,23 @@
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     fb.setDoc(bdoc('notes', id), { text: text.slice(0, 600), by: currentUser.uid, at: fb.serverTimestamp(), to: to || null, about: about || null, seen: {}, done: false }).catch(()=>{ askLog.push({ text: 'That note was not saved. Send it again.', lines: [`“${text}”`], next: ['Leave a note'] }); if(sheet === 'ask') drawAsk(); });
   }
+  // ---------- What was passed on to this person, over every page ----------
+  // Reminders that are due, and messages: each stays until it's answered.
+  function renderReminders(){
+    const root = $('#remindBar'), on = role && currentUser, l = on ? remindersDue() : [], m = on ? passedOn() : [];
+    const card = (n, title, more, done) => `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(title)}</b>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p><button type="button" data-got="${escapeHtml(n.id)}">${done}</button> <button type="button" data-reply="${escapeHtml(n.id)}">Reply</button></div></div>`;
+    const html = m.slice(-4).map(n => card(n, passTitle(n), passOf(n), 'Got it')).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
+    if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; }
+    if(on && m.length && sheet === 'ask' && $('#askForm') && !askBusy && passChat()) drawAskEnd();
+  }
+  $('#remindBar').addEventListener('click', e =>{
+    const got = e.target.closest('[data-got]'), back = e.target.closest('[data-reply]');
+    if(got) remindDone([got.dataset.got]);
+    if(back){ const n = notes.find(x => x.id === back.dataset.reply); if(n){ openSheet('ask'); askLog.push(passReply(n)); drawAskEnd(); $('#askBox').focus(); } }
+  });
+  setInterval(()=>{ if(!document.hidden) renderReminders(); }, 20000);
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) renderReminders(); });
+
   function noteSeen(ids){ ids.forEach(id => fb.updateDoc(bdoc('notes', id), { [`seen.${currentUser.uid}`]: fb.serverTimestamp() }).catch(()=>{})); }
   function noteDrop(id){ fb.updateDoc(bdoc('notes', id), { done: true }).catch(()=>{}); }
   function txSummary(t){
@@ -4483,7 +4500,7 @@
   function stopCashListeners(){
     cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
     pendingOpen = []; pendingRecent = []; counts = {}; notes = [];
-    pendingReady = countsReady = cashError = false;
+    pendingReady = countsReady = cashError = false; renderReminders();
     pendingPartId = pendingEditId = pendingRemindId = pendingAsk = null; countFormKey = ''; countEditing = false;
   }
   function startCashListeners(){
@@ -4492,6 +4509,7 @@
     const row = d => Object.assign({}, d.data({ serverTimestamps: 'estimate' }), { id: d.id });
     let openIn = false, recentIn = false;
     const since = fb.Timestamp.fromMillis(Date.now() - PENDING_PAID_DAYS * 86400e3);
+    const noteParts = [null, null], notesIn = ()=>{ const by = new Map(); noteParts.forEach(s => s && s.docs.map(row).forEach(n => by.set(n.id, { ...n, atMs: n.at ? n.at.toMillis() : Date.now() }))); notes = [...by.values()]; renderCount(); renderReminders(); bellSoon(); };
     const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); bellSoon(); };
     cashFromPhone = ()=>{ if(cashError) return; openIn = recentIn = countsReady = true; pendingIn(); };
     cashUnsubs = [
@@ -4503,8 +4521,10 @@
         countsReady = true; renderCount(); renderActivity(); bellSoon();
       }, failed),
       fb.onSnapshot(fb.query(bcol('notes'), fb.where('at', '>=', fb.Timestamp.fromMillis(Date.now() - 30 * 86400e3))), snap =>{
-        notes = snap.docs.map(row).map(n => ({ ...n, atMs: n.at ? n.at.toMillis() : Date.now() })); renderCount(); bellSoon();
-      }, ()=>{ notes = []; })
+        noteParts[0] = snap; notesIn();
+      }, ()=>{ noteParts[0] = null; notesIn(); }),
+      // Reminders are kept until they're stopped, however long ago they were set.
+      fb.onSnapshot(fb.query(bcol('notes'), fb.where('about', '>=', 'remind:'), fb.where('about', '<', 'remind;')), snap =>{ noteParts[1] = snap; notesIn(); }, ()=>{})
     ];
     $('#pendingGiven').value = lastToday;
     $('#countDay').value = lastToday;
@@ -7565,6 +7585,9 @@
     if(bizId === noticeShop()){
       const h = !owner && handFacts(); if(h) add(h.key, h.x.atMs, 'warn', 'red', h.v.text, `${PART_NAMES[h.part]} · ${h.who}`, { sheet: 'ask' });
       noteOpen().forEach(n => { if(n.atMs >= since) add(`note:${n.id}`, n.atMs, 'note', '', 'Note for you', `${nameFor(n.by)} · ${n.text}`, { sheet: 'ask' }); });
+      passedOn().forEach(n => { if(n.atMs >= since) add(`msg:${n.id}`, n.atMs, 'note', '', passTitle(n), n.text, { sheet: 'ask', ask: 'Show my messages' }); });
+      remindersDue().forEach(n => add(`remind:${n.id}:${remindDue(n)}`, Math.max(remindDue(n), since), 'clock', '', 'Reminder', `${nameFor(n.by)} · ${n.text}`, { sheet: 'ask', ask: 'My reminders' }));
+      if(owner) notes.filter(n => !n.done && isRemind(n) && n.by === me).forEach(n => Object.keys(n.seen || {}).filter(u => u !== me && remindSeen(n, u) >= since).forEach(u => add(`reminded:${n.id}:${u}:${dayKey(new Date(remindSeen(n, u)))}`, remindSeen(n, u), 'ok', 'green', `${nameFor(u)} tapped Done`, n.text, { sheet: 'ask', ask: 'Show my reminders' })));
       // Asked about once each morning until somebody says how it was settled.
       const at7 = midnightOf(today) + 7 * 3600e3, l = now >= at7 ? openNow().filter(c => c.at < midnightOf(today) && (owner || !c.short)) : [];
       if(l.length) add(`case:${today}:${l.length === 1 ? l[0].a : ''}`, at7, 'warn', '', l.length === 1 ? 'Has this been settled?' : `${l.length} things are still open`, l[l.length - 1].text, { sheet: 'ask', ask: 'What is still open?' });
@@ -8996,7 +9019,7 @@
   // Two things are passed on: how the last report came out, worked out from the report itself, and the notes people
   // leave. Each is shown until it's answered with "Got it".
   const NOTE_KEEP_MS = 48 * 3600e3;
-  const isNote = n => !/^(case|closed)(:|$)/.test(n.about || '');
+  const isNote = n => !/^(case|closed|remind|msg)(:|$)/.test(n.about || '');
   const noteOpen = (all) => notes.filter(n => !n.done && isNote(n) && n.by !== currentUser.uid && (!n.to || n.to === currentUser.uid || role === 'owner') && (all || !(n.seen || {})[currentUser.uid]) && n.atMs > Date.now() - NOTE_KEEP_MS).sort((a, b)=> a.atMs - b.atMs);
   // Said the plainest way there is: how much is missing, then what was counted and what it should have been.
   const handShort = (who, text, part) => `${(text.match(/₦[\d,.]*\d/) || ['Money'])[0]} was missing when ${who} counted for the ${part}${/handover/.test(part) ? '' : ' report'}.`;
@@ -9051,7 +9074,7 @@
   const deskBusy = () =>{ const d = padDraft(); return !!d && (!!d.ask || d.seen > Date.now() - 20 * 60000); };
   function noteMore(q, words, said, just){
     const a = oneAmount(q); if(!a || /\?\s*$/.test(q) || words.length < 4 || words.length > 40 || / (settled|resolved|sorted|collected|what|who|how|why|when|where|which|show|find|check|calculate|add|minus|plus|remove) /.test(said) || (!just && deskBusy())) return null;
-    const near = notes.filter(n => !n.done && n.by === currentUser.uid && n.atMs > Date.now() - 30 * 60000 && !/^closed:/.test(n.about || '') && hasAmount(n.text, a)), n = near.filter(x => isNote(x) && !x.about && oneAmount(x.text) === a).pop(); if(!n) return null;
+    const near = notes.filter(n => !n.done && n.by === currentUser.uid && n.atMs > Date.now() - 30 * 60000 && !/^(closed|remind|msg):/.test(n.about || '') && hasAmount(n.text, a)), n = near.filter(x => isNote(x) && !x.about && oneAmount(x.text) === a).pop(); if(!n) return null;
     const line = noteTidy(q.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase())); if(NOTE_SECRET.test(line) || n.text.length + line.length > 590) return null;
     near.forEach(x =>{ noteDrop(x.id); x.done = true; saveNote(`${x.text} ${line}`, x.to, x.about); }); pad().noteJust = true;
     return { text: 'Added to your note.', tag: 'Handover', lines: [`“${n.text} ${line}”`], next: ['Leave another note', 'Remove that note'] };
@@ -9102,6 +9125,322 @@
     }
     return null;
   }
+  // ---------- Reminders for staff ----------
+  // "Remind Joy at 5pm to charge the terminals", "remind staff every morning to check the generator": the owner says it in the
+  // chat, and it's kept as a note whose `about` says when it's due. It shows over every page until that person taps Done,
+  // which is their mark on the note, with the server's time. One that repeats comes back at its next time.
+  const PASS_LEAD = /^(?:(?:good (?:morning|afternoon|evening)|hello|hi|hey|gm|ledger|please|pls|abeg|biko|oya|ok|okay|so|and|also|now|then|just|kindly|can you|could you|will you|would you|help me(?: to)?|i want you to|i need you to|i want to|i would like to|you should|let'?s)\b[\s,.!]*)+/i;
+  const REMIND_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], REMIND_AT = { morning: '0700', afternoon: '1200', evening: '1800', night: '2100' };
+  const isRemind = n => /^remind:/.test(n.about || '');
+  const remindClock = t => logTimeFormat.format(new Date(2026, 0, 1, +t.slice(0, 2), +t.slice(2)));
+  // When it was last due: 0 if that's still to come. A daily one isn't carried into the next day, nor a weekly one past its day.
+  function remindDue(n, now = Date.now()){
+    const [, kind, at] = n.about.split(':'); if(kind === 'once') return +at <= now ? +at : 0;
+    const d = new Date(now), due = new Date(d.getFullYear(), d.getMonth(), d.getDate(), +at.slice(0, 2), +at.slice(2)).getTime();
+    return (kind === 'day' || +kind.slice(1) === d.getDay()) && due <= now && due >= n.atMs - 60000 ? due : 0;
+  }
+  // Told once: any Done counts, even where the two phones' clocks differ.
+  const remindOk = (n, uid) =>{ const s = remindSeen(n, uid); return !!s && (/^remind:once/.test(n.about) || s >= remindDue(n) - 120000); };
+  const remindSeen = (n, uid) =>{ const s = (n.seen || {})[uid]; return !s ? 0 : s.toMillis ? s.toMillis() : +s || Date.now(); };
+  const remindersDue = () => role === 'owner' ? [] : notes.filter(n =>{ if(n.done || !isRemind(n) || n.by === currentUser.uid || (n.to && n.to !== currentUser.uid)) return false; const due = remindDue(n); return due && !remindOk(n, currentUser.uid); }).sort((a, b)=> remindDue(a) - remindDue(b));
+  function remindDone(ids){ noteSeen(ids); notes.forEach(n =>{ if(ids.includes(n.id)) n.seen = { ...(n.seen || {}), [currentUser.uid]: Date.now() }; }); renderReminders(); bellSoon(); }
+  function remindWhen(n){
+    const [, kind, at] = n.about.split(':'); if(kind === 'day') return `every day from ${remindClock(at)}`;
+    if(kind !== 'once') return `every ${REMIND_DAYS[+kind.slice(1)].replace(/^./, c => c.toUpperCase())} from ${remindClock(at)}`;
+    const ms = +at, day = dayKey(new Date(ms)), today = new Date(), next = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+    return ms <= n.atMs + 60000 ? 'now' : `${day === dayKey(today) ? 'today' : day === next ? 'tomorrow' : 'on ' + dayText(day)} at ${logTimeFormat.format(new Date(ms))}`;
+  }
+  const remindTeam = () => Object.keys(teamNames).filter(u => u !== currentUser.uid && u !== ownerId() && (teamMembers[u] || {}).active !== false);
+  // Who is meant, at the start of what follows "remind": { to: [uids] or null for everyone, rest }. ask: a name that fits nobody, or several.
+  function remindWho(text){
+    const all = text.match(/^\s*(?:all (?:of )?)?(?:the |my |our )?(?:staffs?(?: members?)?|every ?(?:one|body)|them(?: all)?|(?:whole |entire )?team|workers?|employees|cashiers|attendants|girls|boys|trainees)(?![a-z0-9])/i);
+    if(all) return { to: null, rest: text.slice(all[0].length) };
+    const team = remindTeam(), to = []; let rest = text, ask = null;
+    for(let first = true; ; first = false){
+      const m = rest.match(first ? /^\s*(?:my |our |the )?([a-z][a-z'’-]*)/i : /^\s*(?:,|and\b|&)\s*(?:and )?([a-z][a-z'’-]*)/i); if(!m) break;
+      const w = m[1].toLowerCase().replace(/['’]s$/, ''); if(/^(to|about|that|of|for|on|at|by|in|every|me|us|him|her|the|a|an|not|before|after|when|tomorrow|today|tonight|daily|please|again|if|she|he|they|also)$/.test(w)) break;
+      const words = u => teamNames[u].toLowerCase().split(/\s+/), exact = team.filter(u => words(u).includes(w)), near = exact.length ? exact : w.length < 3 ? [] : team.filter(u => words(u).some(x => x.startsWith(w) || (x.length > w.length && x.includes(w))));
+      const fit = near.length ? near : w.length < 5 ? [] : team.filter(u => words(u).some(x => x.length > 3 && lettersApart(w, x) <= 1));
+      if(!fit.length || fit.length > 1){ if(!first) break; ask = { word: m[1], fit }; rest = rest.slice(m[0].length); break; }
+      rest = rest.slice(m[0].length); if(!to.includes(fit[0])) to.push(fit[0]);
+      for(let more; (more = rest.match(/^\s+([a-z][a-z'’-]*)/i)) && words(fit[0]).includes(more[1].toLowerCase()); ) rest = rest.slice(more[0].length);
+    }
+    return { to: to.length ? to : undefined, rest, ask };
+  }
+  // The time in a piece of text: { about, left } with the time taken out of it, or { no } for one that can't be kept.
+  function remindTime(s, tail){
+    const now = new Date(), end = tail ? '\\s*[.!]*\\s*$' : '(?![a-z0-9])', cut = m => (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(), find = re => s.match(new RegExp(re + end, 'i'));
+    const CLOCK = '(?:(?:at|by|from|around|for)\\s+)?(?:(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?\\s*m\\.?|(\\d{1,2}):(\\d{2})|(\\d{1,2})\\s*o.?clock)', DAYS = REMIND_DAYS.join('|');
+    const clock = (m, i) =>{ let h = +(m[i] || m[i + 3] || m[i + 5]), min = +(m[i + 1] || m[i + 4] || 0); if(m[i + 2]) h = h % 12 + (/p/i.test(m[i + 2]) ? 12 : 0); return h > 23 || min > 59 ? null : String(h).padStart(2, '0') + String(min).padStart(2, '0'); };
+    const at = (days, t) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, +t.slice(0, 2), +t.slice(2)).getTime(), once = ms => `remind:once:${ms}`;
+    let m = find('\\b(?:every (?:hour|week|month|year|weekend|\\d+|other|two|few)[a-z ]*?|hourly|weekly|monthly|yearly)'); if(m) return { no: true };
+    const part = '(?:\\s+(morning|afternoon|evening|night))?', then = `(?:[\\s,]+${CLOCK})?`, before = `(?:${CLOCK}[\\s,]+)?`;
+    // 1-6 a clock before, then the words, then a clock after.
+    m = find(`\\b${before}(?:every ?day|daily|each day|every single day|(?:every|each) (morning|afternoon|evening|night)|(?:every|each|on) (${DAYS})s?${part})${then}`);
+    if(m && (!/^on\b/i.test(m[0].replace(/^.*?\b(?=on )/i, '')) || /days\b/i.test(m[0]))){
+      const t = m[1] || m[4] || m[6] ? clock(m, 1) : m[10] || m[13] || m[15] ? clock(m, 10) : REMIND_AT[(m[7] || m[9] || 'morning').toLowerCase()]; if(!t) return { no: true };
+      return { about: m[8] ? `remind:w${REMIND_DAYS.indexOf(m[8].toLowerCase())}:${t}` : `remind:day:${t}`, left: cut(m) };
+    }
+    m = find('\\b(?:in|after)\\s+(half an|an?|\\d{1,3})\\s*(minutes?|mins?|hours?|hrs?)(?:\\s+time)?');
+    if(m) return { about: once(Date.now() + (/^half/i.test(m[1]) ? 30 : (/^an?$/i.test(m[1]) ? 1 : +m[1]) * (/^h/i.test(m[2]) ? 60 : 1)) * 60000), left: cut(m) };
+    m = find(`\\b${before}(tomorrow|today|tonight|this (?:morning|afternoon|evening|night)|(?:on |next |this )?(?:${DAYS}))${part}${then}`);
+    if(m){
+      const word = m[7].toLowerCase(), dayNo = REMIND_DAYS.findIndex(d => word.endsWith(d)), has = m[1] || m[4] || m[6] ? 1 : m[9] || m[12] || m[14] ? 9 : 0, days = word === 'tomorrow' ? 1 : dayNo >= 0 ? ((dayNo - now.getDay() + 7) % 7 || 7) : 0;
+      if(tail && !has && !m[8] && !/tonight|^this /.test(word)) return null; // "to buy paper tomorrow": told now, with the day in it
+      const bit = (m[8] || (word.match(/morning|afternoon|evening|night/) || [])[0] || '').toLowerCase(), t = has ? clock(m, has) : bit ? REMIND_AT[bit] : days ? '0700' : null; if(has && !t) return { no: true };
+      return { about: once(t ? Math.max(at(days, t), Date.now()) : Date.now()), left: cut(m) };
+    }
+    m = find(`\\b${tail ? CLOCK.replace('at|by|from|around|for', 'at|around') : CLOCK}`);
+    if(m && !(tail && /^\d/.test(m[0]))){ const t = clock(m, 1); if(!t) return { no: true }; const ms = at(0, t); return { about: once(ms > Date.now() ? ms : at(1, t)), left: cut(m) }; }
+    m = find('\\b(?:before|when|at|while|after) (?:they |she |he |we |you )?(?:are |is )?open(?:s|ing)?(?: (?:time|tomorrow|the shop))?');
+    if(m && !tail){ const ms = at(0, REMIND_AT.morning); return { about: once(ms > Date.now() ? ms : at(1, REMIND_AT.morning)), left: cut(m) }; }
+    m = find('\\b(?:before|when|at) (?:they |she |he |we |you )?(?:clos(?:e|es|ing)|go(?:es)? home)(?: (?:time|today|tonight|the shop))?');
+    if(m && !tail){ return { about: once(Math.max(at(0, REMIND_AT.night), Date.now())), left: cut(m) }; }
+    return null;
+  }
+  // The owner's words, turned to the person they're for: "the 2,000 she gave me, she should add it to pending" becomes
+  // "Remember the ₦2,000 you gave me. Please add it to Pending." Left alone where "she" may be a customer.
+  function remindWords(text, form, many){
+    let s = text.trim().replace(/\s+/g, ' ').replace(/\s*(?:\.{2,}|…)\s*/g, '. ').replace(/\bi\b/g, 'I').replace(/\bu\b/gi, 'you').replace(/\bur\b/gi, 'your').replace(/\b(pls|plz|abeg)\b/gi, 'please').replace(/\b(dont|doesnt|didnt|cant|wont|isnt|hasnt|havent|shouldnt|mustnt)\b/gi, w => w.slice(0, -1) + "'" + w.slice(-1)).replace(/\bim\b/gi, "I'm");
+    const said = ` ${s.toLowerCase()} `, other = /\b(customers?|wom[ae]n|m[ae]n|lady|guy|somebody|someone|person|people|police|landlord|wife|husband|brother|sister|mother|father|mama|papa|mr|mrs|boss)\b/.test(said) || askNames(askWords(s), allPending(true), p => p.name).length > 0 || remindTeam().some(u => teamNames[u].toLowerCase().split(' ').some(w => w.length > 2 && said.includes(` ${w} `)));
+    const plain = v => ({ goes: 'go', does: 'do', has: 'have', is: 'are', was: 'were' })[v.toLowerCase()] || (/(sh|ch|x|ss|zz)es$/i.test(v) ? v.slice(0, -2) : /[^s]s$/i.test(v) && !/^(always|this|sometimes|perhaps|us)$/i.test(v) ? v.slice(0, -1) : v), subject = '(?:she|he|they)', told = /\b(she|he|they)\b/i.test(s);
+    // "She should..." at the start is always the person it's for.
+    if(other) s = s.replace(new RegExp(`^${subject}\\s+([a-z]+)`, 'i'), (all, v) => `you ${plain(v)}`);
+    else {
+      s = s.replace(new RegExp(`\\b${subject}['’]s\\b`, 'gi'), "you're").replace(/\bthey['’]re\b/gi, "you're").replace(new RegExp(`\\b${subject}['’]ll\\b`, 'gi'), "you'll").replace(new RegExp(`\\b${subject}\\s+((?:always|still|never|also|just|only)\\s+)?([a-z]+)(n['’]t)?`, 'gi'), (all, adv, v, not) => `you ${adv || ''}${not ? ({ does: "don't", has: "haven't", is: "aren't", was: "weren't" })[v.toLowerCase()] || v + "n't" : plain(v)}`).replace(/\bdoesn't\b/gi, "don't")
+        .replace(/\b(himself|herself|themselves)\b/gi, many ? 'yourselves' : 'yourself').replace(/\b(his|their)\b/gi, 'your').replace(/\b(him|them)\b/gi, w => !told || w.toLowerCase() === 'them' && /\b\w+s\b.*\bthem\b/i.test(s) ? w : 'you').replace(/\b(gave|give|told|tell|asked|ask|owe|owes|lent) her\b/gi, '$1 you').replace(/\bher(?=\s+[a-z])(?!\s+(?:to|that|about|if|when|the|a|an|and|for|in|at|on|not)\b)/gi, 'your').replace(/\bher\b/gi, w => told ? 'you' : w);
+    }
+    const cap = t => t.replace(/^./, c => c.toUpperCase()), polite = t => t.replace(/^(?:and |so |then |but )?you (?:should|must|needs? to|have to|ought to|are to)\s+(also |always |please )?(not |never )?/i, (all, adv, not) => `Please ${not ? (/never/i.test(not) ? 'never ' : 'do not ') : ''}${adv && !/please/i.test(adv) ? adv.toLowerCase() : ''}`).replace(/^(?:and |so |then |but )?you (?:shouldn't|mustn't)\s+/i, 'Please do not ');
+    const said1 = s.split(/(?<=[.!?])\s+|,?\s+(?:and |so |then )?(?=you (?:should|must|needs? to|have to|shouldn't|mustn't|are to)\b)/i).map(t => t.trim().replace(/[,;]+$/, '')).filter(Boolean);
+    const list = said1.map((t, i) =>{
+      if(i) return cap(polite(t));
+      if(form === 'to') return `Please ${t.replace(/^please\s+/i, '').replace(/^(not to|not|never to)\s+/i, m => /^never/i.test(m) ? 'never ' : 'do not ').replace(/^don't\s+/i, 'do not ')}`;
+      if(form === 'about') return /^(you|I)\b/i.test(t) ? cap(polite(t)) : /\s(you|I|we)\s/i.test(t) ? `Remember ${t}` : `This is about ${t}`;
+      return cap(polite(t));
+    }).map(t => t.replace(/([^.!?])$/, '$1.'));
+    const named = [...allPending(true).map(p => p.name), ...countTerminals().map(t => t.name)].filter(n => n && n.length > 3).reduce((t, n) => t.replace(new RegExp(`(^|[^a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), (all, a) => a + n), list.join(' '));
+    return noteTidy(named).replace(/\b(to|in|into|from|on) (the )?pending\b/g, '$1 $2Pending').replace(new RegExp(`\\b(${REMIND_DAYS.join('|')})\\b`, 'g'), c => c[0].toUpperCase() + c.slice(1)).replace(/\bdaily reports?\b/gi, m => /s$/i.test(m) ? 'Daily Reports' : 'Daily Report').replace(/\s+/g, ' ').trim();
+  }
+  const remindNames = to => !to ? 'your staff' : to.map(nameFor).join(' and ');
+  function remindKeep(to, about, text, raw){
+    if(NOTE_SECRET.test(text)) return { text: "I won't pass on a PIN or a password.", tag: 'Reminder', lines: ['Never write one down for others. Share access safely, in person.'], next: [] };
+    const p = pad(); p.remindWait = null; (to || [null]).forEach(u => saveNote(text, u, about)); p.remindLast = { to, about, text, raw: raw && noteTidy(raw.replace(/^./, c => c.toUpperCase())), at: Date.now() }; padSave();
+    const when = remindWhen({ about, atMs: Date.now() }), again = !/^remind:once/.test(about), many = shopList().length > 1;
+    return { text: when === 'now' ? `Done. I am reminding ${remindNames(to)} now.` : `Done. I will remind ${remindNames(to)} ${when}.`, tag: 'Reminder', lines: [`“${text}”`, `${to && to.length === 1 ? 'They see it' : 'Each of them sees it'} on top of every page in Ledger until they tap Done${again ? ', and it comes back the next time' : ''}. You will see when they do.`, many ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean), next: [...(p.remindLast.raw && p.remindLast.raw !== text ? ['Use my exact words'] : []), 'Show my reminders', 'Remove that reminder'] };
+  }
+  const remindMine = () => notes.filter(n => !n.done && isRemind(n) && n.by === currentUser.uid).sort((a, b)=> a.atMs - b.atMs);
+  function remindLine(n){
+    const due = remindDue(n), who = n.to ? [n.to] : remindTeam(), done = who.filter(u => due && remindOk(n, u)), left = who.filter(u => !done.includes(u)), state = !due ? 'Not due yet.' : [done.length ? `Done by ${done.map(u => `${nameFor(u)} (${handAt(remindSeen(n, u))})`).join(', ')}.` : '', left.length ? `Not done yet${n.to ? '' : ` by ${left.map(nameFor).join(', ')}`}.` : ''].filter(Boolean).join(' ');
+    return `For ${n.to ? nameFor(n.to) : 'all staff'}, ${remindWhen(n) === 'now' ? handAt(n.atMs) : remindWhen(n)}:\n“${n.text}” ${state}`;
+  }
+  function remindDrop(l){ l.forEach(n =>{ noteDrop(n.id); n.done = true; }); }
+  // ---------- Messages between the owner and staff ----------
+  // "Tell Joy to call me", "ask Joy if the generator is on", and from staff "tell the owner that...". Kept as a note whose
+  // `about` is msg:, with the note it answers. Only who it's for sees it here, until they reply or tap Got it.
+  const isPass = n => /^msg:/.test(n.about || ''), passMine = n => n.to === currentUser.uid || (!n.to && role !== 'owner' && n.by !== currentUser.uid);
+  const passedOn = () => notes.filter(n => !n.done && isPass(n) && n.by !== currentUser.uid && passMine(n) && !(n.seen || {})[currentUser.uid]).sort((a, b)=> a.atMs - b.atMs);
+  const passTitle = n => n.about.length > 4 ? `${nameFor(n.by)} replied` : `Message from ${nameFor(n.by)}`;
+  const passOf = n =>{ const was = n.about.length > 4 && notes.find(x => x.id === n.about.slice(4)); return was ? `To “${was.text.length > 70 ? was.text.slice(0, 68).trim() + '…' : was.text}”` : ''; };
+  // Those not yet said in the chat are said there too, so an answer arrives while the chat is open.
+  function passChat(){
+    const l = passedOn().filter(n => !askLog.some(m => m.msg === n.id));
+    l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, passOf(n), handAt(n.atMs)].filter(Boolean), next: [`Reply to ${nameFor(n.by)}`, 'Got it'], msg: n.id })); return l.length > 0;
+  }
+  function drawAskEnd(){ if(sheet !== 'ask' || !$('#askForm')) return; drawAsk(); const l = $('#askLog').querySelectorAll('.ask-it'), last = l[l.length - 1]; if(last) last.scrollIntoView({ block: 'nearest' }); }
+  function passReply(n){ const p = pad(); p.replyTo = { id: n.id, to: n.by, at: Date.now() }; padSave(); return { text: `What should I tell ${nameFor(n.by)}?`, tag: 'Message', lines: [`You are answering: “${n.text}”`, 'Your next message goes to them.'], next: ['Never mind'] }; }
+  function passKeep(to, text, raw, reply){
+    if(NOTE_SECRET.test(text)) return { text: "I won't pass on a PIN or a password.", tag: 'Message', lines: ['Never write one down for others.'], next: [] };
+    const p = pad(), about = `msg:${reply || ''}`; (to || [null]).forEach(u => saveNote(text, u, about)); p.remindLast = { to, about, text, raw: raw && noteTidy(raw.trim().replace(/^./, c => c.toUpperCase())), at: Date.now() }; padSave();
+    // Money a customer has not collected is asked about until it's settled, as it is for a note.
+    const one = role !== 'owner' && manyOne(text, dayKey(new Date())); if(one && one.open && [0, 1, 2, 4].some(i => REASONS[i].re.test(` ${askWords(text).join(' ')} `))) caseKeep([{ a: one.a, text: one.fact, open: 1 }]);
+    return { text: `Sent to ${remindNames(to)}.`, tag: 'Message', lines: [`“${text}”`, 'They see it when Ledger is open on their phone, and can reply. The reply comes back to you here.', role === 'owner' && shopList().length > 1 ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean), next: [...(p.remindLast.raw && p.remindLast.raw !== text ? ['Use my exact words'] : []), 'Show my messages'] };
+  }
+  function passAsk(q){
+    const own = role === 'owner', p = pad(), clean = q.trim().replace(/\s+/g, ' '), said = ` ${askWords(clean).join(' ')} `, say = (text, lines, next) => ({ text, tag: 'Message', lines: lines || [], next: next || [] });
+    if(p.passTo){ const to = p.passTo; p.passTo = null; padSave(); if(to.at > Date.now() - 10 * 60000) return /^ (never mind|nevermind|cancel|leave it|forget it) $/.test(said) ? say('No problem. Nothing was sent.') : passKeep(to.to, noteTidy(clean.replace(/^./, c => c.toUpperCase())), null); }
+    const back = p.replyTo && p.replyTo.at > Date.now() - 10 * 60000 ? p.replyTo : null;
+    if(back){
+      p.replyTo = null; padSave(); if(/^ (never mind|nevermind|cancel|leave it|forget it) $/.test(said)) return say('No problem. Nothing was sent.');
+      const n = notes.find(x => x.id === back.id); if(n && isPass(n)) remindDone([n.id]);
+      return passKeep([back.to], noteTidy(clean.replace(/^./, c => c.toUpperCase())), null, back.id);
+    }
+    const talk = notes.filter(n => !n.done && isPass(n) && (n.by === currentUser.uid || passMine(n))).sort((a, b)=> a.atMs - b.atMs), wait = passedOn();
+    if(wait.length && /^ (got it|noted|seen|understood|ok got it|okay got it|i have seen it) $/.test(said) && askLog.some(m => wait.some(n => n.id === m.msg))){ remindDone(wait.map(n => n.id)); return say('Good. They can see that you have read it.'); }
+    const to = clean.match(/^reply(?: to)?(?: (.+?))?(?:\s*[:,]\s*(.+))?$/i);
+    if(to){ const w = (to[1] || '').toLowerCase(), l = talk.filter(n => n.by !== currentUser.uid && (!w || nameFor(n.by).toLowerCase() === w || nameFor(n.by).toLowerCase().split(' ').includes(w) || (n.by === ownerId() && /^(the |my )?(owner|boss|oga)$/.test(w)))); if(l.length){ const n = l[l.length - 1], ask = passReply(n); return to[2] ? passAsk(to[2]) : ask; } }
+    if(talk.length && /^ ((please|can you|could you) )?(show|see|read|check|open|list|any|my|what|which|are there|is there|do i have|have i|did i get) .*messages? |^ (new )?messages? $/.test(said) && !/ (customers?|write|send|whatsapp|leave|sms|alerts?) /.test(said)) return say('Your messages:', talk.slice(-8).map(n =>{ const mine = n.by === currentUser.uid, who = n.to ? [n.to] : own ? remindTeam() : [], seen = who.filter(u => remindSeen(n, u)); return `${mine ? `You to ${n.to ? nameFor(n.to) : 'all staff'}` : nameFor(n.by)} (${handAt(n.atMs)}):\n“${n.text}”${mine ? seen.length ? ` Read${n.to ? '' : ` by ${seen.map(nameFor).join(', ')}`}.` : ' Not read yet.' : ''}`; }), wait.length ? [`Reply to ${nameFor(wait[wait.length - 1].by)}`, 'Got it'] : []);
+    const lead = clean.replace(PASS_LEAD, ''), m = lead.match(/^(?:(tell|inform|notify|message|text|ask|let)|(?:send|pass|give|write)(?: (?:a|this|the|my))? (?:message|msg|word|information|info)(?: across)?(?: (?:to|for))?)(?![a-z])/i); if(!m) return null;
+    const verb = (m[1] || 'message').toLowerCase(); let rest = lead.slice(m[0].length).replace(/^\s*(?:to|across to)\s+/i, ' '), who;
+    if(/^\s*(?:the |my |our )?(?:next|incoming|other|morning|afternoon|evening|night) (?:staff|person|shift|one|cashier|attendant)/i.test(rest)) return null;
+    if(own){ const w = remindWho(rest); if(w.ask && w.ask.fit.length > 1) return say(`Which ${w.ask.word} do you mean?`, ['Say it again with the full name.'], []); if(w.to === undefined) return null; who = w.to; rest = w.rest; }
+    else { const boss = nameFor(ownerId()).toLowerCase().split(' ').filter(w => w.length > 2 && !/^(the|and|enterprise|enterprises|ventures|ltd|limited|shop|store)$/.test(w)).map(w => w.replace(/[^a-z0-9]/g, '')).filter(Boolean), w = rest.match(new RegExp(`^\\s*(?:the |my |our )?(?:owner|boss|oga|madam${boss.map(x => '|' + x).join('')})(?![a-z0-9])`, 'i')); if(!w) return null; who = [ownerId()]; rest = rest.slice(w[0].length); }
+    // What was worked out in the chat is passed on as a handover note, as before.
+    if(!own && /^\s*(?:about |of )?(?:(?:all |of )*(?:your|the|this|these|my|our|what|everything|it|that)\b.*\b(?:findings?|calculation|worked out|shortage|difference|report|draft)\b.*|it|this|that|everything|(?:the |this )?₦?[\d,]+)$/i.test(rest)) return null;
+    if(verb === 'let') rest = rest.replace(/^\s*know\b/i, ''); rest = rest.replace(/^[\s:,.–-]+/, '').replace(/^(?:that|saying|say)\s+/i, '');
+    if(!rest.replace(/[^a-z0-9]/gi, '')){ if(verb === 'ask' || verb === 'let') return null; p.passTo = { to: who, at: Date.now() }; padSave(); return say(`What should I tell ${remindNames(who)}?`, ['Your next message goes to them.'], ['Never mind']); }
+    // "Tell Joy tomorrow to...": with a day or time before what to say, it's a reminder.
+    const f = rest.match(/^(.+?)\s+(?:to|that)\s+/i), t = own && f && remindTime(f[1], false); if(t && !t.no && !t.left.replace(/[\s,]/g, '')) return remindAsk(`remind ${who ? who.map(nameFor).join(' and ') : 'staff'} ${rest}`);
+    const form = /^(?:not )?to\s/i.test(rest) ? 'to' : /^about\s/i.test(rest) ? 'about' : 'that', asks = verb === 'ask' && /^(if|whether|why|what|whats|where|wheres|when|how|who|whos|which|did|does|do|is|are|has|have|was|were|can|will)\b/i.test(rest), body = asks ? rest : rest.replace(/^to\s+/i, '').replace(/^not to\s+/i, 'not ').replace(/^about\s+/i, '');
+    const text = asks && /^(did|does|do|is|are|has|have|was|were|can|will)\b/i.test(rest) ? remindWords(rest.replace(/\?+\s*$/, ''), 'that', !who).replace(/\.$/, '?') : asks ? remindWords('tell me ' + rest.replace(/\?+\s*$/, ''), 'to', !who) : form === 'about' ? remindWords(body, 'that', !who).replace(/^./, c => 'This is about ' + c.toLowerCase()) : verb === 'ask' && /^for\s/i.test(body) ? remindWords('I am asking ' + body, 'that', !who) : remindWords(body.replace(/\?+\s*$/, '?'), form, !who);
+    return passKeep(who, text, body);
+  }
+  // Whether a message is about a reminder, and the answer. null: it's for the rest of the mind.
+  function remindAsk(q){
+    const own = role === 'owner', p = pad(), clean = q.trim().replace(/\s+/g, ' '), said = ` ${askWords(clean).join(' ')} `, say = (text, lines, next) => ({ text, tag: 'Reminder', lines: lines || [], next: next || [] });
+    if(!own){
+      const due = remindersDue();
+      if(due.length && /^ (done|i have done it|i did it|i don do am|its done|it is done|finished) $/.test(said)){ remindDone(due.map(n => n.id)); return say('Well done. I will let the owner know.', due.map(n => `“${n.text}”`)); }
+      if(/ reminders? /.test(said) && !/ (customers?|how|send|set|remind) /.test(said)) return say(due.length ? `You have ${due.length === 1 ? 'a reminder' : `${due.length} reminders`}.` : 'You have no reminders now.', due.map(n => `${nameFor(n.by)}, ${handAt(remindDue(n))}:\n“${n.text}”`), due.length ? ['Done'] : []);
+      return null;
+    }
+    if(/^ (how|where) .*(remind|send|message|tell|talk to|chat with|reach) .*(staffs?|team|workers?) /.test(said) && !/ (whatsapp|customers?) /.test(said)) return say('Tell me here, in your own words.', ['Remind staff every morning to check the generator.', 'Remind Joy at 5 pm to charge the terminals.'.replace('Joy', nameFor(remindTeam()[0] || currentUser.uid)), 'Tell staff we are closing early today.', 'They see it on top of every page in Ledger. They can reply, and you see when they tap Done.']);
+    const wait = p.remindWait && p.remindWait.at > Date.now() - 10 * 60000 ? p.remindWait : null;
+    if(wait && /^ (never mind|nevermind|cancel|no|nothing|stop|leave it|forget it) $/.test(said)){ p.remindWait = null; padSave(); return say('No problem. Nobody was reminded.'); }
+    const last = p.remindLast && p.remindLast.at > Date.now() - 30 * 60000 ? p.remindLast : null;
+    if(last && last.raw && /^ (use|send|keep) (my|the) (exact |own )+words $/.test(said)){ remindDrop(notes.filter(n => !n.done && n.by === currentUser.uid && n.text === last.text && n.about === last.about)); if(/^msg:/.test(last.about)) return passKeep(last.to, last.raw, null, last.about.slice(4)); const now = /:once:/.test(last.about) && +last.about.split(':')[2] <= Date.now(); return remindKeep(last.to, now ? `remind:once:${Date.now()}` : last.about, last.raw, null); }
+    if(/ (remove|delete|cancel|stop|clear|end) .*(reminders?|reminding) /.test(said)){
+      const l = remindMine(); if(!l.length) return say('You have no reminders set.', [], []);
+      if(/ all .*reminders | (delete|remove|cancel|stop|clear) (my |the )?reminders /.test(said)){ remindDrop(l); return say(l.length === 1 ? 'That reminder is stopped.' : `All ${l.length} reminders are stopped.`, l.map(n => `“${n.text}”`)); }
+      const words = said.split(' ').filter(w => w.length > 2 && !/^(remove|delete|cancel|stop|clear|end|the|that|this|reminders?|reminding|about|for|staff|last|please|them|her|him)$/.test(w)), score = n => words.filter(w => ` ${askWords(n.text + ' ' + (n.to ? nameFor(n.to) : '')).join(' ')} `.includes(` ${w} `)).length;
+      const best = words.length ? Math.max(...l.map(score)) : 0, hit = words.length ? best ? l.filter(n => score(n) === best) : [] : [l[l.length - 1]];
+      if(!hit.length || (hit.length > 1 && new Set(hit.map(n => n.text)).size > 1)) return say('Which one should I stop?', [], (hit.length ? hit : l).slice(-6).map(n => `Stop the reminder: ${n.text.slice(0, 80)}`));
+      remindDrop(hit); return say('That reminder is stopped.', [...new Set(hit.map(n => `“${n.text}”`))], ['Show my reminders']);
+    }
+    if(!/^ ?.*(remind |set (a |up a )?reminder|send (a )?reminder)/.test(said) && / reminders? /.test(said) && !/ (customers?|how|whatsapp|owes?|owing|pending) /.test(said)){
+      const l = remindMine().filter(n => !/:once:/.test(n.about) || n.atMs > Date.now() - 7 * 86400e3 || !remindDue(n)).slice(-8);
+      return say(l.length ? `You have ${l.length} ${l.length === 1 ? 'reminder' : 'reminders'}:` : 'You have no reminders set.', l.length ? l.map(remindLine) : ['Say, for instance: remind staff every morning to check the generator.'], l.length ? ['Remove the last reminder'] : []);
+    }
+    const lead = clean.replace(PASS_LEAD, '');
+    const m = lead.match(/^(.{0,45}?)\b(?:remind|(?:set|create|add|make|send)(?: up)?(?: a| another)? reminder(?: for| to(?= (?:my |the |all |our )?(?:staff|every|team))| to(?= [A-Z]))?)(?![a-z])/i);
+    let to, rest, head = '', ask = null;
+    if(wait && wait.need === 'who' && !m){ const w = remindWho(clean.replace(/^(?:remind|for|to|only|just)\s+/i, '')); if((w.to === undefined || w.ask) || w.rest.trim()){ if(askWords(clean).length > 4) { p.remindWait = null; return null; } return say('I don\'t know that name. Who should I remind?', [], remindPick()); } to = w.to; rest = wait.rest; head = wait.head; }
+    else if(wait && wait.need === 'what' && !m){ if(/\?\s*$/.test(clean)) return null; to = wait.to === undefined ? null : wait.to; head = wait.head; rest = /^(?:to|about|that|not to)\b/i.test(clean) ? clean : (/^(the|a|an|my|our|we|i|you|she|he|they|it|this|there|no|all|some|customers?|if|when)\b/i.test(clean) || /^\S+(?: \S+){0,3} (is|are|was|were|will|has|have)\b/i.test(clean) ? 'that ' : 'to ') + clean; }
+    else {
+      if(!m || /\?\s*$/.test(clean) && !/^(can|could|will|would|please)/i.test(clean)) return null;
+      head = m[1]; const t = head.trim() ? remindTime(head.replace(/[,\s]+$/, ''), false) : null; if(head.trim() && (!t || (t.left && t.left.replace(/[\s,]/g, '')))) return null;
+      rest = lead.slice(m[0].length); if(/^\s*(?:me|us|myself)\b/i.test(rest) || new RegExp(`^\\s*(?:the |my |our )?(?:next|incoming|other|morning|afternoon|evening|night) (?:staff|person|shift|one|cashier|attendant)`, 'i').test(rest)) return null;
+      const w = remindWho(rest); to = w.to; ask = w.ask; rest = w.rest;
+      // A customer's name: that is Remind, in Pending.
+      if(ask && !ask.fit.length && askNames(askWords(ask.word + ' ' + rest.split(' ').slice(0, 4).join(' ')), allPending(true), x => x.name).length) return null;
+    }
+    if(!remindTeam().length) return say('You have no staff to remind yet.', ['Add them in Settings, under Team.']);
+    // The time may come before "to", or end the message.
+    const f = rest.match(/^(.*?)(?:^|[\s,])(to|about|that|not to|of)\s+(?=\S)/i), early = f && f[1].trim(), hTime = head.trim() ? remindTime(head.replace(/[,\s]+$/, ''), false) : null, eTime = early ? remindTime(early, false) : null, clearHead = !early || (eTime && (eTime.no || !eTime.left.replace(/[\s,]/g, '')));
+    let form = f && clearHead ? f[2].toLowerCase() : 'that', body = f && clearHead ? rest.slice(f[0].length) : rest.replace(/^[\s,:.-]+/, ''); if(form === 'not to'){ form = 'to'; body = 'not ' + body; } if(form === 'of') form = 'about';
+    if(form === 'that' && !(f && clearHead) && body && !/^(she|he|they|you|i|the|my|we|our)\b/i.test(body)) form = 'to';
+    if(f && !clearHead && f[2].toLowerCase() === 'to' && /^(when|before|after|if|once|while|whenever|any ?time)\b/i.test(early)){ form = 'to'; body = `${rest.slice(f[0].length).replace(/[.!\s]+$/, '')} ${early}`; }
+    let time = hTime || (clearHead ? eTime : null); const tail = !time && body && form === 'to' ? remindTime(body, true) : null; if(tail){ time = tail; if(!tail.no) body = tail.left; }
+    if(!body.trim() || /^(it|this|that|them|her|him)?[.!]?$/i.test(body.trim())){ if(to === undefined && !ask) to = null; p.remindWait = { need: 'what', to, head: head || early || '', at: Date.now() }; padSave(); return say(`What should I remind ${ask ? 'them' : remindNames(to)} about?`, ['Type it in your own words. For instance: charge the terminals before closing.'], ['Never mind']); }
+    if(to === undefined && (ask || !/^\s*(?:$|to|about|that|not to|of|every|at|by|on|in|tomorrow|today|tonight|daily)/i.test(rest))){ p.remindWait = { need: 'who', rest, head, at: Date.now() }; padSave(); return say(ask && ask.fit.length > 1 ? `Which ${ask.word} should I remind?` : ask ? `I don't know anyone called ${ask.word}. Who should I remind?` : 'Who should I remind?', [], remindPick(ask && ask.fit.length > 1 ? ask.fit : null)); }
+    if(to === undefined) to = null;
+    if(time && time.no) return say('I can remind them once, every day, or on a day of the week.', ['Say, for instance: every Friday at 5 pm, or every day at 7 am.'], []);
+    const now = new Date(), dated = (d, w) =>{ const x = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d); return `on ${REMIND_DAYS[x.getDay()].replace(/^./, c => c.toUpperCase())}, ${dayText(dayKey(x)).replace(/ \d{4}$/, '')}`; };
+    const text = remindWords(body.replace(/\b(?:by |on )?tomorrow\b/gi, ()=> dated(1)), form, !to || to.length > 1);
+    if(text.length > 590) return say('That is too long to keep. Say it in fewer words.');
+    return remindKeep(to, time ? time.about : `remind:once:${Date.now()}`, text, body.replace(/\s*\.{2,}\s*/g, '. '));
+  }
+  const remindPick = l => [...(l || remindTeam()).slice(0, 5).map(nameFor), ...(l ? [] : ['All staff']), 'Never mind'];
+
+  // ---------- Who did what, and when: the Transaction Log, Pending, Daily Reports and Activity ----------
+  // "Who logged these pending transactions?", "who edited the evening report?", "show me transactions after 4 pm above 10,000",
+  // "what did Joy do today?": read from the records themselves, entry by entry. Staff are told of their own transactions, and
+  // of who added to Pending and who saved a report, which they can already see; the rest is the owner's.
+  const LOG_CHANGES = ['pending_edited', 'pending_removed', 'report_changed', 'delete', 'clear', 'restore', 'settings', 'profile', 'staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'];
+  // The part of a day that was asked for: after 4 pm, before noon, between 2 and 4 pm, in the last hour.
+  function logSpan(q, when){
+    const at = (h, m, ap) => (+h % 12 + (/p/i.test(ap) ? 12 : 0)) * 60 + +(m || 0), T = '(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])?\\.?m?\\.?', now = Date.now();
+    let m = q.match(/\b(?:last|past) (?:(\d{1,2}|few|two|three) )?(hour|hr|minute|min)s?\b/i);
+    if(m){ const k = /^\d/.test(m[1] || '') ? +m[1] : ({ two: 2, three: 3, few: 3 })[(m[1] || '').toLowerCase()] || 1, w = /^h/i.test(m[2]) ? 'hour' : 'minute'; return { from: now - k * (w === 'hour' ? 3600e3 : 60e3), to: now + 1, label: `in the last ${k === 1 ? '' : k + ' '}${w}${k === 1 ? '' : 's'}`, clock: true }; }
+    const day = when && when.day ? midnightOf(when.day) : midnightOf(dayKey(new Date())), on = when && when.day && when.day !== dayKey(new Date()) ? ' ' + when.label : ' today', say = min => logTimeFormat.format(new Date(day + min * 60e3));
+    m = q.match(new RegExp(`\\b(?:between|from)\\s+${T}\\s*(?:and|to|till|until|-)\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?m`, 'i'));
+    if(m){ const b = at(m[4], m[5], m[6]); let a = at(m[1], m[2], m[3] || m[6]); if(a > b) a = at(m[1], m[2], 'a'); return { from: day + a * 60e3, to: day + b * 60e3, label: `between ${say(a)} and ${say(b)}${on}`, clock: true }; }
+    m = q.match(/\b(after|since|from|before|by|until|till|around|at)\s+(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b/i);
+    if(!m) return when; const t = at(m[2], m[3], m[4]), w = m[1].toLowerCase();
+    return /after|since|from/.test(w) ? { from: day + t * 60e3, to: day + 86400e3, label: `after ${say(t)}${on}`, clock: true } : /around|at/.test(w) ? { from: day + (t - 30) * 60e3, to: day + (t + 30) * 60e3, label: `around ${say(t)}${on}`, clock: true } : { from: day, to: day + t * 60e3, label: `before ${say(t)}${on}`, clock: true };
+  }
+  function logAsk(q){
+    const own = role === 'owner', me = currentUser.uid, parts = Object.values(teamNames).flatMap(n => n.toLowerCase().split(/\s+/)), words = askWords(askLong(q).replace(/\b(i|we) (just |really |only )*(want|need|would like|wish) to (know|find out|see|check)\b/gi, ' ')).map(w => /s$/.test(w) && !parts.includes(w) && parts.includes(w.slice(0, -1)) ? w.slice(0, -1) : w), said = ` ${words.join(' ')} `, any = re => re.test(said);
+    if(words.length > 26 || any(/ (how (do|can|to|should|does)|why|should i|can i|want to|need to|if|charge|salary|scams?|fake) /) || /^ (i|we|she|he|they) (?!.*\b(who|what|when)\b)/.test(said)) return null;
+    const who = any(/ (who|whos|whose|which (staff|person|of them)|by whom) /), when0 = askWhen(words), when = logSpan(q, when0), cust = askNames(words, allPending(true), p => p.name);
+    let staff = askNames(words, Object.keys(teamNames), u => teamNames[u]); if(!staff.length) staff = Object.keys(teamNames).filter(u => teamNames[u].toLowerCase().split(/\s+/).some(n => n.length > 4 && words.some(w => w.length > 3 && n.includes(w) && !/^(pending|today|report|evening|morning|manager|enterprise|store|shop)$/.test(w))));
+    if(any(/ (did|have|had) i | (my|i) (own )?(transactions?|activity|entries|logged) /)) staff = [me];
+    const by = u => u === me ? 'you' : nameFor(u), By = u => by(u).replace(/^y/, 'Y'), today = dayKey(new Date()), at = ms => `${dayKey(new Date(ms)) === today ? 'today' : dayText(dayKey(new Date(ms)))} at ${logTimeFormat.format(new Date(ms))}`, many = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : /y$/.test(w) ? '' : 's'}`;
+    const say = (text, lines, next, more) => ({ text, lines: (lines || []).filter(Boolean), next: next || [], needs: true, ...more }), within = (ms, w) => !w || (ms >= +w.from && ms < +w.to), tally = l => { const c = {}; l.forEach(u => c[u] = (c[u] || 0) + 1); return Object.keys(c).sort((a, b)=> c[b] - c[a]).map(u => [u, c[u]]); };
+    const cut = (l, max) => l.length > max ? [...l.slice(0, max), `And ${l.length - max} more.`] : l;
+    const DID = '(log|logs|logged|logging|adding|entering|recording|putting|add|adds|added|enter|entered|put|record|recorded|wrote|write|input|created|registered)', aboutPending = any(/ (pending|pendings|debts?|debtors?|owe|owes|owed|owing|credit) /), report = any(/ (reports?|count|counts|counted) /), change = any(/ (edit|edits|edited|editing|changed|changes|change|corrected|adjusted|altered|modified|updated|tampered|removed) /) || (any(/ capital /) && any(/ (add|added|raised|raise|increased|reduced|set) /) && any(/ (who|when) /)), tx = any(/ (transactions?|withdrawals?|transfers?|bills?|airtime|entry|entries|logs?) /);
+    const amounts = (mathPlain(q.replace(/\b\d{1,2}([:.]\d{2})?\s*[ap]\.?m\b|\b\d{1,2}:\d{2}\b/gi, ' ')).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50), part = askPart(words);
+
+    // Someone signing in or out.
+    if(own && (any(/ (who|when|what time|did|has|show|list) .*(signed|sign|signs|logged|log|logs) (in|out|into|on|off)( |$)/) || any(/ who .*(used|using|opened|entered|accessed) (the )?(ledger|app) /) || any(/ (sign ins?|logins?|logouts?|sign outs?) /))){
+      const out = any(/ (out|off|logouts?) /), l = activityEvents.filter(e => (out ? e.type === 'logout' : any(/ (used|using|opened|accessed) /) ? ['login', 'logout'].includes(e.type) : e.type === 'login') && within(e.atMs, when) && (!staff.length || staff.includes(e.uid))).sort((a, b)=> b.atMs - a.atMs), word = out ? 'signed out' : 'signed in', label = when ? when.label : 'in the last 7 days';
+      const quiet = (staff.length ? staff : remindTeam()).map(u => (presence[u] || {}).lastSeenMs ? `${nameFor(u)}: ${isLive(u) ? 'online now' : `last seen ${at(presence[u].lastSeenMs)}`}.` : '').filter(Boolean);
+      if(!l.length) return say(`${staff.length ? staff.map(nameFor).join(' and ') : 'Nobody'} ${staff.length ? `has not ${word}` : word} ${label}.`, [out ? 'Closing Ledger without signing out is not noted.' : 'Someone who stays signed in does not sign in again.', ...quiet], ['What is my staff doing now?']);
+      return say(`${By(l[0].uid)} ${word === 'signed out' || l[0].type === 'logout' ? 'signed out' : 'signed in'} ${at(l[0].atMs)}.`, [...cut(l.slice(1).map(e => `${By(e.uid)} ${e.type === 'logout' ? 'signed out' : 'signed in'} ${at(e.atMs)}.`), 8), ...quiet], ['What is my staff doing now?', 'Show me recent activity']);
+    }
+
+    // Pending: who added it, who took the money back, who changed it. "Who gave Papa Obi money?" is who added him.
+    const payWord = any(/ (collected|collect|received|receive|took|marked|mark|settled|cleared|confirmed|payments?|paid back) /), addWord = new RegExp(` (${DID.slice(1, -1)}|gave|give|given|lent|approved|allowed|authori[sz]ed) `).test(said);
+    if((who || any(/ (when|what time) /)) && !change && (cust.length ? addWord || payWord : (aboutPending && (addWord || payWord) || any(/ payments? /) && payWord && !tx))){
+      const pays = payWord && !(addWord && !any(/ (payments?|paid) /)) || (payWord && cust.length && !addWord);
+      if(pays){
+        const l = allPending(true).filter(p => !cust.length || cust.includes(p)).flatMap(p => (p.payments || []).map(x => ({ p, x }))).filter(o => within(o.x.atMs, when) && (!amounts.length || amounts.includes(o.x.amount) || !cust.length)).sort((a, b)=> b.x.atMs - a.x.atMs);
+        if(!l.length) return say(cust.length ? `Nothing has been paid back by ${cust.map(p => p.name).join(' or ')}${when ? ' ' + when.label : ''}.` : `No payment was recorded ${when ? when.label : 'lately'}.`, [], ['Who owes me?'.replace('me', own ? 'me' : 'us')]);
+        const line = o => `${fmt(o.x.amount)} from ${o.p.name}, recorded by ${by(o.x.by)} ${at(o.x.atMs)}${o.x.old ? ' as an old payment' : ''}.`;
+        return say(l.length === 1 ? `${By(l[0].x.by)} recorded ${fmt(l[0].x.amount)} from ${l[0].p.name}, ${at(l[0].x.atMs)}.` : `${many(l.length, 'payment')} recorded${when ? ' ' + when.label : ''}:`, l.length === 1 ? [l[0].p.settled ? 'Nothing is left to pay.' : `${fmt(owedLeft(l[0].p))} is left.`] : cut(l.map(line), 10), ['What is the pending balance?', 'Who logged the pending?']);
+      }
+      const l = (cust.length ? cust : allPending().filter(p => when ? true : !p.settled)).filter(p => !p.deleted || cust.length).filter(p => cust.length || !staff.length || staff.includes(p.loggedBy)).filter(p => cust.length || within(p.createdAt ? p.createdAt.toMillis() : 0, when)).sort((a, b)=> (b.createdAt ? b.createdAt.toMillis() : 0) - (a.createdAt ? a.createdAt.toMillis() : 0));
+      if(!l.length) return say(staff.length ? `${staff.map(By).join(' and ')} added nobody ${when ? `to Pending ${when.label}` : 'who is still pending'}.` : `Nobody was added to Pending ${when ? when.label : 'yet'}.`, [], when ? ['Who logged the pending?', 'What is the pending balance?'] : ['What is the pending balance?']);
+      const first = p => (p.edits && p.edits.length ? p.edits[0].from : p.amount), line = p => `${p.name}, ${fmt(first(p))}: ${by(p.loggedBy)}, ${p.createdAt ? at(p.createdAt.toMillis()) : 'just now'}.${p.edits && p.edits.length ? ` Edited by ${by(p.edits[p.edits.length - 1].by)}, ${at(p.edits[p.edits.length - 1].atMs)}.` : ''}${p.deleted ? ` Removed${p.removedBy ? ` by ${by(p.removedBy)}` : ''}.` : p.settled ? ' Paid in full.' : first(p) !== owedLeft(p) ? ` ${fmt(owedLeft(p))} left.` : ''}`;
+      if(l.length === 1) return say(`${By(l[0].loggedBy)} added ${l[0].name}, ${fmt(first(l[0]))}, ${l[0].createdAt ? at(l[0].createdAt.toMillis()) : 'just now'}.`, [`Given on ${dayText(l[0].givenDay)}.`, ...(l[0].edits || []).slice(-3).map(e => `Edited by ${by(e.by)}, ${at(e.atMs)}: ${e.what}`), ...(l[0].payments || []).slice(-4).map(x => `${fmt(x.amount)} paid back, recorded by ${by(x.by)} ${at(x.atMs)}.`), l[0].deleted ? 'It has been removed.' : l[0].settled ? 'Paid in full.' : `${fmt(owedLeft(l[0]))} is left.`], ['What is the pending balance?']);
+      const t = tally(l.map(p => p.loggedBy)); return say(t.length === 1 ? `${By(t[0][0])} added all ${l.length}${when ? ' ' + when.label : ' that are still pending'}.` : `${t.map(([u, n], i) => `${By(u)} added ${n}`).join(', ').replace(/, ([^,]*)$/, ' and $1')}${when ? ' ' + when.label : ', of those still pending'}.`, cut(l.map(line), 12), ['What is the pending balance?', 'Who paid back today?']);
+    }
+
+    // What was changed, and by whom.
+    if((who || any(/ (what|which|any|anyone|anybody|someone|show|list|when) /)) && (change || any(/ (deleted|restored) .*(edited|changed) /)) && !any(/ (my mind|password|customers? change|phone|price of|give change|change for|enough change|no change) /) && !any(/ who .*removed .*(money|cash|funds) /)){
+      const kinds = any(/ (settings?|fees?|charges?|capital|limits?|rates?|deductions?) /) ? ['settings'] : aboutPending || cust.length ? ['pending_edited', 'pending_removed'] : report || part ? ['report_changed'] : any(/ (staffs?|team|access) /) && any(/ (removed|added) /) ? ['staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'] : tx ? ['delete', 'clear', 'restore'] : LOG_CHANGES;
+      if(!own && !kinds.every(k => /^(pending|report)/.test(k))) return null;
+      const span = when || (kinds === LOG_CHANGES ? askWhen(['today']) : null), l = recordActivity().concat(own ? activityEvents : []).filter(e => kinds.includes(e.type) && within(e.atMs, span) && (kinds[0] !== 'settings' || !any(/ capital /) || /capital|money added/i.test(e.detail || '')) && (!staff.length || staff.includes(e.uid)) && (!cust.length || cust.some(p => (e.detail || '').includes(p.name))) && (!part || kinds !== LOG_CHANGES && (e.detail || '').startsWith(PART_NAMES[part]))).sort((a, b)=> b.atMs - a.atMs);
+      const line = e => `${By(e.uid)} ${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}, ${at(e.atMs)}${own || !/^report/.test(e.type) ? `: ${e.detail}` : ''}.`.replace(/\.\.$/, '.'), thing = kinds === LOG_CHANGES ? 'anything' : kinds[0] === 'settings' ? any(/ capital /) ? 'the capital' : 'the settings' : kinds[0] === 'pending_edited' ? 'Pending' : kinds[0] === 'report_changed' ? `the ${part ? PART_NAMES[part] + ' report' : 'reports'}` : kinds[0] === 'staff_changed' ? 'the team' : kinds[0] === 'delete' ? 'a transaction' : 'anything', label = span ? span.label : kinds.some(k => ['settings', 'delete', 'staff_added'].includes(k)) ? 'in the last 7 days' : 'in the records I have open';
+      const note = kinds[0] === 'delete' ? 'A saved transaction cannot be edited in Ledger, only deleted or restored.' : '';
+      if(!l.length) return say(`${staff.length ? staff.map(By).join(' and ') + ' has not' : 'Nobody has'} changed ${thing} ${label}.`, [note], own ? ['Show me recent activity', 'What was deleted today?'] : []);
+      return say(l.length === 1 ? line(l[0]) : `${many(l.length, 'change')} ${label}:`, [...(l.length === 1 ? [] : cut(l.map(line), 10)), note], own ? ['Show me recent activity'] : []);
+    }
+
+    // Who saved the reports.
+    if((who || any(/ (when|what time) /)) && (report || (part && any(/ (saved|logged|entered|counted) /) && !tx)) && any(/ (log|logged|saved|save|entered|did|made|submitted|wrote|counted|recorded|took over) /) && !any(/ (short|over|balanced?|missing|last|profit) /)){
+      const l = Object.keys(counts).flatMap(day => partsIn(counts[day]).map(p => ({ day, p, x: counts[day][p] }))).filter(o => (!part || reportOf(o.p) === part || o.p === part) && within(midnightOf(o.day), when0 || (when ? null : askWhen(['today']))) && (!staff.length || staff.includes(loggerOf(o.x)))).sort((a, b)=> firstAt(b.x) - firstAt(a.x));
+      const line = o => `${By(loggerOf(o.x))} ${isHandover(o.p) ? 'took over at' : 'saved'} ${PART_NAMES[reportOf(o.p)]}${dayKey(new Date(firstAt(o.x))) === o.day ? '' : ` for ${dayText(o.day)}`}, ${at(firstAt(o.x))}.${o.x.firstBy ? ` Edited by ${by(o.x.by)}, ${at(o.x.atMs)}.` : ''}`, label = (when0 || askWhen(['today'])).label;
+      if(!l.length) return say(`No ${part ? PART_NAMES[part] + ' ' : ''}report was saved ${label}.`, [], ['Who logged the last report?']);
+      return say(line(l[0]), cut(l.slice(1).map(line), 9), own ? ['Were we short?', 'Who edited the reports?'] : []);
+    }
+
+    // The transactions themselves, by amount, time, person, terminal or type.
+    const over = said.match(/ (above|over|more than|higher than|bigger than|up to|from) /) && amounts.length, under = said.match(/ (below|under|less than|lower than|smaller than) /) && amounts.length, listed = (tx && (over || under || (when && when.clock) || (staff.length && any(/ (which|what) .*(did|has|by) /)))) || any(/ (show|list|see|view|display|give) .*(transactions?|withdrawals?|transfers?|bills|entries) /) || any(/ (what|which|any|every|all) .*(transactions?|withdrawals?|transfers?|bills|entries) /) && (over || under || (when && when.clock)) || any(/ what .*(logged|entered|recorded) /) && !!(when && when.clock);
+    const whoTx = who && any(new RegExp(` ${DID}( |$)| (did|made|handled|processed) `)) && (tx || amounts.length) && !aboutPending && !any(/ (most|best|least|highest|lowest|last|first|biggest|smallest|profit) /);
+    if((whoTx || listed) && !cust.length && !any(/ (how many|how much|profit|lost|lose|deleted|failed|reversed|pending|last \d+|biggest|smallest|best|worst|format|example|types?|kinds?|mean) /)){
+      if(!own && staff.some(u => u !== me)) return null;
+      const span = when || (amounts.length && !over && !under ? null : any(/ (these|those|them|this|that) /) && askLast && askLast.when || askWhen(['today'])); if(span && new Date(+span.from).toISOString() < recentSinceISO()) return null;
+      const term = PROVIDERS.filter(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase())), kind = any(/ withdrawals? /) ? /Withdraw/ : any(/ transfers? /) ? /Transfer/ : any(/ (bills?|airtime) /) ? /Bill/ : null;
+      const all = transactions.filter(t => !t.deleted && (own || t.loggedBy === me) && within(Date.parse(t.date), span)), l = all.filter(t => (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!kind || kind.test(t.type)) && (!amounts.length || (over && under ? t.amount >= Math.min(...amounts) && t.amount <= Math.max(...amounts) : over ? t.amount >= amounts[0] : under ? t.amount <= amounts[0] : amounts.includes(t.amount)))).sort((a, b)=> Date.parse(b.date) - Date.parse(a.date));
+      const bit = [amounts.length ? over ? `of ${fmt(amounts[0])} or more` : under ? `of ${fmt(amounts[0])} or less` : `of ${amounts.map(fmt).join(' or ')}` : '', term.length ? `on ${term.map(providerDisplay).join(' and ')}` : '', staff.length ? `by ${staff.map(by).join(' and ')}` : '', span ? span.label : 'in the records I have open'].filter(Boolean).join(' '), word = any(/ withdrawals? /) ? 'withdrawal' : any(/ transfers? /) ? 'transfer' : any(/ bills? /) ? 'bill' : 'transaction';
+      const line = t => `${By(t.loggedBy)}: ${typeLabel(t)} ${fmt(t.amount || 0)} on ${providerDisplay(t.provider)}, ${at(Date.parse(t.date))}.`;
+      if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.'], []);
+      const t = tally(l.map(x => x.loggedBy)); if(l.length === 1) return say(`${By(l[0].loggedBy)} logged it: ${typeLabel(l[0])} ${fmt(l[0].amount || 0)} on ${providerDisplay(l[0].provider)}, ${at(Date.parse(l[0].date))}.`, [`Service fee: ${fmt(l[0].customerFee || 0)}`], []);
+      return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [t.length > 1 ? `${t.map(([u, n]) => `${By(u)} logged ${n}`).join(', ')}.` : staff.length ? '' : `${By(t[0][0])} logged all of them.`, ...cut(l.map(line), 12), l.length > 12 ? 'See them all in the Transaction Log.' : ''], own ? ['Biggest transaction today', 'What was deleted today?'] : []);
+    }
+
+    // Everything, in the order it happened.
+    if(any(/ (recent|latest|all|todays|show|see|the|yesterdays) .*(activity|activities) | (activity|activities) (log|today|yesterday|this|so far) |^ (activity|activities) $| who did what | what (happened|was done|has happened) .*(last|past) .*(hours?|minutes?|mins?) | (what|everything|all) .*(did|done) .*(do|did|done|today|yesterday) /) && !any(/ (customers? do|best|wrong|right|good|bad|profit) /) && (any(/ (activity|activities|who did what|last|past) /) || staff.length)){
+      if(!own && staff.some(u => u !== me)) return null;
+      const gone = new Set(transactions.filter(t => t.deleted && t.id).map(t => t.id)), span = when || askWhen(['today']), l = recordActivity().concat(own ? activityEvents : []).filter(e => e.type !== 'asked' && !gone.has(e.id) && within(e.atMs, span) && (own ? !staff.length || staff.includes(e.uid) : e.uid === me)).sort((a, b)=> b.atMs - a.atMs), whose = staff.length ? staff.map(By).join(' and ') : own ? '' : 'You';
+      if(!l.length) return say(`${whose || 'Nobody'} ${whose ? 'recorded nothing' : 'recorded anything'} ${span.label}.`, [], own ? ['What is my staff doing now?'] : []);
+      const count = (k, w) =>{ const n = l.filter(e => k.includes(e.type)).length; return n ? many(n, w) : ''; }, sum = [count(['tx'], 'transaction'), count(['report', 'handover'], 'report'), count(['pending_added'], 'customer') && `${count(['pending_added'], 'customer')} added to Pending`, count(['pending_paid'], 'payment'), count(LOG_CHANGES, 'change')].filter(Boolean);
+      const line = e => `${logTimeFormat.format(new Date(e.atMs))}${dayKey(new Date(e.atMs)) === today || (span.day && span.day === dayKey(new Date(e.atMs))) ? '' : `, ${dayText(dayKey(new Date(e.atMs)))}`}: ${whose && staff.length < 2 ? '' : By(e.uid) + ' '}${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}${e.detail && (own || !/^(report|handover)/.test(e.type)) ? ` (${e.detail})` : ''}.`;
+      return say(`${whose || 'Your team'} ${span.label}: ${sum.length ? sum.join(', ') : many(l.length, 'thing') + ' recorded'}.`, [...cut(l.map(line), 12), l.length > 12 && own ? 'The full list is in Activity, in Control Center.' : ''], own ? ['What is my staff doing now?', 'What was deleted today?'] : []);
+    }
+    return null;
+  }
+
   // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
   function draftFix(d){
     const items = draftItems(d), left = items.filter(x => x.v === undefined), own = role === 'owner', lines = [], c = counts[d.day] || {};
@@ -10442,7 +10781,7 @@
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
-    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
+    return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
@@ -10454,6 +10793,7 @@
       body._html = 'ask';
       body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><input type="text" id="askBox" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question" /><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
       const brief = !askBusy && handBrief(); if(brief && !askLog.some(m => m.hand === brief.hand)) askLog.push(brief);
+      if(!askBusy) passChat();
       $('#askBox').addEventListener('input', askTyped);
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; ask(q); } });
     }
@@ -10716,6 +11056,7 @@
   // What the desk says to a message. "Ada paid 2,000" and "received 2,000 from Ada" are payments when Ada owes, even in the
   // middle of a report; the desk would take them for cash spent, or for a transfer.
   function deskSay(q){
+    const kept = passAsk(q) || remindAsk(q) || logAsk(q); if(kept){ formOn = null; return kept; }
     const back = /^(i |we )?(received|got|collected) .*\bfrom\b|^.+ (paid|pay|returned|brought|refunded|settled)\b/i.test(q) && !FORM_ASKING.test(q.replace(/^(i |we )?collected/i, '')) && askNames(askWords(q), allPending().filter(p => !p.settled), p => p.name).length;
     const tale = longAsk(q) ? null : longTale(q), told = tale && !formOn && formAsk(tale); if(told && (told.form || told.needs)) return told;
     const a = formMore(q) || (back && formAsk(q)) || padAsk(q);
@@ -10896,6 +11237,8 @@
     if(key.startsWith('deleted:')) return `${where}${a} deleted ${x.title.startsWith('Transactions') ? 'transactions' : 'a transaction'}: ${String(x.sub).slice(a.length + 3)}.`;
     if(key.startsWith('hand:')) return handShort(b, x.title, a);
     if(key.startsWith('note:')) return `${a} left a note: “${String(x.sub).slice(a.length + 3)}”`;
+    if(key.startsWith('remind:')) return `${a} reminds you: “${String(x.sub).slice(a.length + 3)}”`;
+    if(key.startsWith('msg:') || key.startsWith('reminded:')) return `${x.title}: “${x.sub}”`;
     if(key.startsWith('case:')) return /settled\?$/.test(x.title) ? `${x.sub}. Has this been settled?` : `${x.title}. Have they been settled?`;
     if(key.startsWith('odd:')) return `${where}${x.sub}`;
     if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
