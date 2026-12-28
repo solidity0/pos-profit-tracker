@@ -286,10 +286,28 @@ check("another person's sums are not shown", /haven't calculated/.test(say('show
 // ---------- A report worked out first ----------
 const keptCounts = JSON.stringify(counts);
 talk(undefined, [['I want to prepare my report for today', /Night report\. How much is in Moniepoint 1\?/], ['250,000', /^How much is in OPay\?/, /So far ₦250,000/], ['who owes me', /^3 customers/], ['put it in daily reports', /^Not yet, something is missing/], ['opay 90,000', /^How much cash is at hand\?/], ['50,000 + 20,000 + 4,500', /^Night: Short by/, /Cash at hand ₦74,500 \| Pending ₦26,000 \| Total ₦440,500[\s\S]*draft/], ['change cash to 60,000', /^Night/, /Total ₦426,000/], ['change opay', /^How much is in OPay/], ['none', /^Night/, /Total ₦336,000/], ["let's finish yesterday's report", /already saved/], ['show me where we stopped', /^Let's go on/, /Total ₦336,000/]]);
+// A reason given for the difference is weighed, whichever way it pulls. (Short by 663,362 with cash of 60,000 and no OPay.)
+{ const short = () =>{ say('change cash to 60,000'); say('opay 0'); return say('moniepoint 1 250,000'); }, was = short(), d = Number((was.text.match(/Short by ₦([\d,.]+)/) || [])[1].replace(/,/g, '')), n = x => x.toLocaleString('en-US'), all = a => [a.text, ...(a.rows || []).map(x => x.slice(0, 2).join(' ')), ...a.lines].join(' | ');
+  const told = (q, want, more) =>{ short(); const a = say(q); check(`a reason: “${q}”`, want.test(a.text) && more.test(all(a)) && !/NaN|undefined/.test(all(a)), all(a)); };
+  told(`i think someone sent ${n(d + 30)} and hasn't collected cash.`, /^No, that doesn't explain it\. It would mean you are really short by/, new RegExp(`Really short by ₦${n(d + d + 30)}[\\s\\S]*other way round[\\s\\S]*all but ₦30[\\s\\S]*not the shop's money`));
+  const after = say(`so this make's the total of ₦336,000 correct?`); check('...then whether the total is right', /^The adding is right, but the Night count is not\. It is short by/.test(after.text) && /doesn't explain it/.test(all(after)) && new RegExp(`Then short by ₦${n(d + d + 30)}`).test(all(after)), all(after));
+  told(`I gave a customer cash of ${n(d)} but the transfer has not entered`, /^Yes, that would explain all of it/, /terminal's own history/);
+  told(`someone sent ${n(d + 30)} but it has not reflected, i already gave the cash`, /^That would explain nearly all of it\. ₦30 is left/, /₦30/);
+  told(`i gave cash ${n(d + 500000)} but alert never came`, /^That is more than the difference\. You would then be over by ₦500,000/, /Then over by ₦500,000/);
+  told('we bought fuel 5,000 from the cash', /^That explains only part of it\. You would still be short by/, /not written down/);
+  told('I forgot to count 5,000 in the other drawer', /^That explains only part/, /not counted/);
+  check('...and the uncounted cash can be added', /^Night/.test(say('Add 5,000 to cash').text));
+  told('i gave Tunde 5,000 on credit and did not add it to pending', /^That explains only part/, /Pending/);
+  told('Papa Obi paid back 5,000 and i forgot to record it', /^No, that doesn't explain it/, /Record it in Pending/);
+  told('is the total 400,000 correct', /^No\. Your figures add up to ₦336,000, not ₦400,000/, /./);
+  told('is the total correct?', /^The adding is right, but the Night count is not/, /Should have/);
+  for(const q of ['who owes me', 'how much did we make today', 'how much do i charge for 5000']){ short(); check(`“${q}” is still its own question`, !say(q).draft, say(q).text); }
+  short(); }
 const put = say('Put it in Daily Reports'); check('it only fills in the form, and says to tap Save', put.put && put.put.part === 'closing' && put.put.fill.cash[0] === 60000 && /tap Save/.test(put.text), JSON.stringify(put));
 check('...and no record was changed by any of it', JSON.stringify(counts) === keptCounts);
 // Staff aren't told what a report is off by, or what it's measured against, before it's saved.
 for(const cash of ['600,000', '300,000', '1,000,000']){ say('start the report again', 'joy'); say('moniepoint 1 300,000 and opay 90,000', 'joy'); const a = say(cash, 'joy'), all = [a.text, ...(a.rows || []).map(x => x.join(' ')), ...a.lines, a.say].join(' | '); check(`staff: a draft with ${cash} says nothing of short, over or the total before`, /comes to ₦/.test(a.text) && !/short|over by|in profit|999,362|973,362|Should have|total before|Evening total/i.test(all), all); }
+for(const q of ['someone sent 5,100 and has not collected cash', 'i gave cash of 5,100 but the transfer has not entered', 'is the total correct?']){ say('start the report again', 'joy'); say('moniepoint 1 300,000 and opay 90,000', 'joy'); say('300,000', 'joy'); const a = say(q, 'joy'), all = [a.text, ...(a.rows || []).map(x => x.join(' ')), ...a.lines, a.say].join(' | '); check(`staff: “${q}” is answered without saying how far off it is`, !!a.draft && !/short|over by|Should have|explain/i.test(all), all); }
 check('staff: a report already saved is not started again', /already saved/.test(say('prepare my evening report', 'joy').text));
 // ---------- A rough sheet, however it's said ----------
 const savedToday = counts['2026-12-27']; delete counts['2026-12-27'];
