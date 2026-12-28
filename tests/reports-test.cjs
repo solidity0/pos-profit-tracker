@@ -15,18 +15,43 @@ function take(name){
 }
 const NAMES = ['money2', 'allPending', 'owedLeft', 'pendingOn', 'balances', 'PARTS', 'isHandover', 'loggerOf', 'partsIn', 'partBefore', 'partAfter', 'lastReportBefore', 'handedFrom', 'profitSince', 'reportRank', 'profitTakenAt', 'hadIt', 'movedTx', 'movedProfit',
   'handedProfit', 'noLoan', 'partNo', 'loanFor', 'loanIn', 'loanBetween', 'movedBetween', 'tookBetween', 'handedMoved', 'dayProfit', 'reportBase', 'reportPending', 'OLD_PAID_WITHIN', 'oldPaid', 'pendingFixed', 'oldPaidBetween', 'savedPending', 'keepsMoment', 'pendingToSave', 'fillReport', 'comparedWith', 'countCompare', 'diffOf', 'broughtUp',
-  'lettersApart', 'terminalStem', 'terminalKind', 'cashPartsOf', 'firstAt', 'PART_NAMES', 'countSlips', 'countUnmoved', 'measuredFrom', 'whyOff', 'countDoubts'];
+  'lettersApart', 'terminalStem', 'terminalKind', 'cashPartsOf', 'firstAt', 'PART_NAMES', 'countSlips', 'countUnmoved', 'measuredFrom', 'whyOff', 'countDoubts', 'reportFor', 'lateHtml'];
 const code = [...new Set(NAMES.map(take))].join('\n');
 let NOW = 0;
 class Clock extends Date { constructor(...a){ if(a.length) super(...a); else super(NOW); } static now(){ return NOW; } }
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const app = new Function('Date', 'dayKey', 'toDateInputValue', 'fmt', 'dayText', 'stampText', 'providerDisplay', `let pendingOpen = [], pendingRecent = [], counts = {}, transactions = [], settings = {}, currentUser = null, movedFrom = null, moved = [];
+const role = 'owner', signedFmt = fmt;
 const countTerminals = () => [], PROVIDERS = [];  // what a transfer costs is checked in ask-test.cjs
 ${code}
-return { set: o =>{ counts = o.counts; transactions = o.tx.slice(); settings = o.settings; currentUser = { uid: o.user }; pendingOpen = o.pending; }, fillReport, diffOf, countCompare, partBefore, comparedWith, oldPaid, whyOff, countDoubts };`)(Clock, dayKey, dayKey, n => '₦' + n.toLocaleString('en-US'), d => d, ms => dayKey(new Date(ms)) + ' · ' + new Date(ms).toTimeString().slice(0, 5), p => p === 'Opay' ? 'OPay' : p);
+return { set: o =>{ counts = o.counts; transactions = o.tx.slice(); settings = o.settings; currentUser = { uid: o.user }; pendingOpen = o.pending; }, fillReport, diffOf, countCompare, partBefore, comparedWith, oldPaid, whyOff, countDoubts, lateHtml, reportFor, isHandover, PARTS, partsIn };`)(Clock, dayKey, dayKey, n => '₦' + n.toLocaleString('en-US'), d => d, ms => dayKey(new Date(ms)) + ' · ' + new Date(ms).toTimeString().slice(0, 5), p => p === 'Opay' ? 'OPay' : p);
 
 function rng(seed){ return ()=>{ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const ORDER = [['opening', 6.5], ['openingTo', 8], ['afternoon', 12], ['afternoonTo', 13], ['evening', 17.5], ['eveningTo', 19], ['closing', 22]];
+let once = null, moves = false, looked = 0;
+// Every transaction counts in one report and no more: what the reports say they made is what is listed under them in
+// Transactions in Reports, and whatever no report has yet is pointed out under the newest one alone.
+function countedOnce(s){
+  const out = [], sum = l => Math.round(l.reduce((a, t)=> a + t.netProfit, 0) * 100) / 100, day0 = Object.keys(s.counts).sort()[0], days = Object.keys(s.counts).sort(), last = days[days.length - 1];
+  for(const day of days){
+    const parts = app.partsIn(s.counts[day]), own = parts.filter(p => !app.isHandover(p)), at = s.tx.map(t => app.reportFor(t));
+    let before = 0;
+    for(const p of parts){
+      const c = app.countCompare(day, p); looked++;
+      if(p === 'opening'){ continue; }
+      before += c.base ? c.profit : 0;
+      if(app.isHandover(p)) continue;
+      const listed = sum(s.tx.filter((t, i) => at[i] && at[i].day === day && at[i].part === p));
+      if(c.base && parts[0] === 'opening' && !s.tx.some(t => t.countIn && t.countIn.day === day && t.countIn.part === 'opening') && Math.abs(before - listed) > .01) out.push(`${p} says ${before} but lists ${listed}`);
+      before = 0;
+    }
+    for(const p of own){
+      const n = Number((app.lateHtml(day, p).match(/>(\d+) logged since/) || [])[1] || 0), newest = day === last && p === own[own.length - 1], left = s.tx.filter((t, i) => !at[i] && dayKey(new Date(t.date)) === day).length;
+      if(n !== (newest ? left : 0)) out.push(`${p} points out ${n}, not ${newest ? left : 0}`);
+    }
+  }
+  return out;
+}
 function shop(seed, only){
   const r = rng(seed), pick = l => l[Math.floor(r() * l.length)], n = (a, b) => Math.round(a + r() * (b - a)) * 50, log = [];
   const s = { counts: {}, tx: [], pending: [], user: 'a', settings: { capital: 0, takeOuts: [], addIns: [], loanRepayments: r() < .4 ? [{ from: '2026-12-01', to: null, amount: 8000, name: 'Savings', part: 'closing' }] : [] } };
@@ -59,6 +84,8 @@ function shop(seed, only){
     app.set(s); const diff = app.diffOf(d, part);
     if(diff !== null && Math.abs(diff) > .01) bad.push(`seed ${seed} ${d} ${part}: ${diff} after ${log.slice(-9).join(', ')}`);
     log.push(`[${part}]`);
+    if(moves && r() < .2){ const saved = app.partsIn(s.counts[d]).filter(p => !app.isHandover(p)); s.tx = s.tx.map(t => dayKey(new Date(t.date)) === d && r() < .15 ? { ...t, countIn: { day: d, part: pick(saved) } } : t); app.set(s); }
+    if(once) once.push(...countedOnce(s).map(x => `seed ${seed} ${d} ${part}: ${x} after ${log.slice(-9).join(', ')}`));
   };
   const happen = many =>{ for(let i = Math.floor(r() * many); i > 0; i--){ const e = pick(names); NOW += 120e3 + Math.floor(r() * 600e3); EVENTS[e](); log.push(e); } };
   NOW = new Date('2026-12-20T05:30:00').getTime(); for(let i = 0; i < 3; i++) add(n(50, 300), before(3 + i));
@@ -76,6 +103,26 @@ function shop(seed, only){
     }
   }
   return bad;
+}
+{ // What came after a report is only pointed out until the next one has counted it, moved or not.
+  const t = h => new Date(`2026-12-28T${h}:00`).getTime(), sale = h => ({ date: new Date(t(h)).toISOString(), netProfit: 100, deleted: false }), rep = (h, profit, txCount) => ({ cash: 1000, cashParts: [1000], terminals: [], pending: 0, by: 'a', atMs: t(h), profit, txCount });
+  const day = '2026-12-28', tx = [...Array.from({ length: 5 }, () => sale('09:00')), ...Array.from({ length: 38 }, () => sale('15:00'))], c = { opening: rep('06:40', 0, 0), afternoon: rep('12:40', 500, 5) }, set = (counts, l = tx) => app.set({ counts, tx: l, pending: [], settings: { takeOuts: [], addIns: [], loanRepayments: [] }, user: 'a' });
+  set({ [day]: c }); check('what was logged after the last report is for the next one', /38 logged since, for the next report/.test(app.lateHtml(day, 'afternoon')) && app.lateHtml(day, 'opening') === '', app.lateHtml(day, 'afternoon'));
+  set({ [day]: { ...c, evening: rep('17:00', 4300, 43) } }); check('...and once that is saved, the earlier report says nothing of them', ['opening', 'afternoon', 'evening'].every(p => app.lateHtml(day, p) === ''), app.lateHtml(day, 'afternoon'));
+  set({ [day]: { ...c, evening: rep('17:00', 4300, 43) } }, tx.concat(sale('18:00'))); check('...while the next ones show under the newest report only', app.lateHtml(day, 'afternoon') === '' && /1 logged since/.test(app.lateHtml(day, 'evening')));
+  set({ [day]: c, '2026-12-29': { opening: rep('06:40', 0, 0) } }); check('...or the next morning, when it is the next report', app.lateHtml(day, 'afternoon') === '');
+}
+for(const [name, only, move] of [['sales', ['sale'], false], ['sales, some moved', ['sale'], true], ['everything', null, false], ['everything, some moved', null, true]]){
+  once = []; looked = 0; moves = move; for(let i = 0; i < 120; i++) shop(i * 7 + 1, only);
+  check(`every transaction counts in one report, and no more: ${name}`, looked > 10000 && !once.length, `${once.length} of ${looked} reports ${once.slice(0, 3).join(' | ')}`);
+}
+moves = false; once = null;
+{ // Later transactions are offered as the reason only when the next report agrees: it would be short without them.
+  const t = h => new Date(`2026-12-28T${h}:00`).getTime(), rep = (h, cash, profit, txCount, base) => ({ cash, cashParts: [cash], terminals: [], pending: 0, by: 'a', atMs: t(h), profit, txCount, ...(base ? { basePart: base[0], basePending: 0, baseProfit: base[1], corrected: 0, oldPaid: 0 } : {}) }), day = '2026-12-28';
+  const tx = Array.from({ length: 5 }, () => ({ date: new Date(t('15:00')).toISOString(), netProfit: 100, deleted: false })), said = evening =>{ app.set({ counts: { [day]: { opening: rep('06:40', 1000, 0, 0), afternoon: rep('12:40', 1400, 0, 0, ['opening', 0]), ...(evening ? { evening: rep('17:00', evening, 500, 5, ['afternoon', 0]) } : {}) } }, tx, pending: [], settings: { takeOuts: [], addIns: [], loanRepayments: [] }, user: 'a' }); return app.whyOff(day, 'afternoon').map(f => f.text).join(' '); };
+  check('later transactions may explain a report that is over, until the next one is in', /5 transactions were logged after this report/.test(said()), said());
+  check('...and after it, if that one is short', /5 transactions were logged after this report/.test(said(1500)), said(1500));
+  check('...but not when it balanced or was over', !/logged after this report/.test(said(1900)) && !/logged after this report/.test(said(2100)), said(1900));
 }
 const RUNS = 1500, kinds = [['only sales', ['sale']], ['money given and paid back', ['sale', 'lend', 'paidBack']], ['debts corrected', ['sale', 'correct']], ['older debts added', ['sale', 'addOld', 'addOldPartPaid']],
   ['old payments written down', ['sale', 'raiseWithOldPayment', 'paidBack']], ['debts removed as mistakes, some part paid', ['sale', 'removeMistake', 'paidBack', 'addOld']], ['the owner taking out and adding money', ['sale', 'takeOut', 'putIn']], ['everything at once', null]];
