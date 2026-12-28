@@ -211,6 +211,23 @@ console.log('--- notes (the team leaves them for whoever takes over; nobody rewo
   await expect("a stranger leaves one in A", false, ()=>setDoc(at('X','x1'), note(X)));
 }
 
+console.log("--- calculations (each person's own, on all their devices)");
+{
+  const at = (who, uid, biz=A) => doc(db[who], 'businesses', biz, 'pads', uid), items = { s1:{ q:'2 + 2', text:'4', atMs:1 } };
+  await expect('staff keeps their own', true, ()=>setDoc(at('SA',SA), { items }, { merge:true }));
+  await expect('staff reads their own', true, ()=>getDoc(at('SA',SA)));
+  await expect('the owner reads a staff member\'s', false, ()=>getDoc(at('A',SA)));
+  await expect('the owner lists them all', false, ()=>getDocs(collection(db.A,'businesses',A,'pads')));
+  await expect('the owner writes in a staff member\'s', false, ()=>setDoc(at('A',SA), { items }));
+  await expect("staff reads the owner's", false, ()=>getDoc(at('SA',A)));
+  await expect('staff keeps something else there', false, ()=>setDoc(at('SA',SA), { items, x:1 }));
+  await expect('staff keeps far too many', false, ()=>setDoc(at('SA',SA), { items:Object.fromEntries([...Array(201)].map((_, i)=>['s'+i, { atMs:i }])) }));
+  await expect('a stranger keeps some in A', false, ()=>setDoc(at('X',X), { items }));
+  await expect('another owner reads them', false, ()=>getDoc(at('B',SA)));
+  await expect('the owner keeps their own', true, ()=>setDoc(at('A',A), { items }));
+  await expect("the owner deletes a staff member's with their login", true, ()=>deleteDoc(at('A',SA)));
+}
+
 console.log('--- pending (the team adds and records payments; corrections leave a record; only the owner removes)');
 {
   const owed = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'pending', id);

@@ -328,6 +328,16 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // A person's own calculations, so they follow them to every device they sign in on. Nobody
+      // else can read them, the owner included. The owner can only delete them, when removing a login.
+      match /pads/{uid} {
+        allow read: if signedIn() && request.auth.uid == uid && isMemberOf(b);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(b)
+          && request.resource.data.keys().hasOnly(['items'])
+          && request.resource.data.items is map && request.resource.data.items.size() <= 200;
+        allow delete: if isMemberOf(b) && (request.auth.uid == uid || isOwnerOf(b));
+      }
+
       // Fee rates and tips: the team reads, only the owner changes.
       match /settings/{doc} {
         allow read: if isMemberOf(b);
