@@ -4267,6 +4267,14 @@
     if(detail) data.detail = String(detail).slice(0, 200);
     return fb.setDoc(bdoc('activity', id), data).catch(()=>{});
   }
+  // A note for whoever takes over next. True once this phone has it; one the server refuses is said in the chat.
+  function saveNote(text, to, about){
+    if(!fb || !bizId || !currentUser) return;
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    fb.setDoc(bdoc('notes', id), { text: text.slice(0, 600), by: currentUser.uid, at: fb.serverTimestamp(), to: to || null, about: about || null, seen: {}, done: false }).catch(()=>{ askLog.push({ text: 'That note was not saved. Send it again.', lines: [`“${text}”`], next: ['Leave a note'] }); if(sheet === 'ask') drawAsk(); });
+  }
+  function noteSeen(ids){ ids.forEach(id => fb.updateDoc(bdoc('notes', id), { [`seen.${currentUser.uid}`]: fb.serverTimestamp() }).catch(()=>{})); }
+  function noteDrop(id){ fb.updateDoc(bdoc('notes', id), { done: true }).catch(()=>{}); }
   function txSummary(t){
     if(!t) return 'an entry';
     return `${typeLabel(t)} ${fmt(t.amount || 0)} · ${providerDisplay(t.provider)} · logged by ${nameFor(t.loggedBy, t.loggedByName)}`;
@@ -4461,7 +4469,7 @@
   // has auto-save taken off, which leaves the terminal the same way.
   const money2 = n => Math.round((Number(n) || 0) * 100) / 100;
   const PENDING_PAID_DAYS = 30, COUNT_DAYS_BACK = 7;
-  let pendingOpen = [], pendingRecent = [], counts = {};
+  let pendingOpen = [], pendingRecent = [], counts = {}, notes = []; // notes: left for whoever takes over next
   let cashUnsubs = [], pendingReady = false, countsReady = false, cashError = false;
   let pendingEditId = null;      // the entry whose Edit boxes are open
   let pendingPartId = null;      // the entry whose "Part payment" box is open
@@ -4472,7 +4480,7 @@
 
   function stopCashListeners(){
     cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
-    pendingOpen = []; pendingRecent = []; counts = {};
+    pendingOpen = []; pendingRecent = []; counts = {}; notes = [];
     pendingReady = countsReady = cashError = false;
     pendingPartId = pendingEditId = pendingRemindId = pendingAsk = null; countFormKey = ''; countEditing = false;
   }
@@ -4491,7 +4499,10 @@
         counts = {};
         snap.docs.forEach(d => { counts[d.id] = d.data({ serverTimestamps: 'estimate' }); });
         countsReady = true; renderCount(); renderActivity(); bellSoon();
-      }, failed)
+      }, failed),
+      fb.onSnapshot(fb.query(bcol('notes'), fb.where('at', '>=', fb.Timestamp.fromMillis(Date.now() - 7 * 86400e3))), snap =>{
+        notes = snap.docs.map(row).map(n => ({ ...n, atMs: n.at ? n.at.toMillis() : Date.now() })); renderCount(); bellSoon();
+      }, ()=>{ notes = []; })
     ];
     $('#pendingGiven').value = lastToday;
     $('#countDay').value = lastToday;
@@ -5667,14 +5678,20 @@
     // Not on a report another one has followed: that shift is over.
     const over = !!c[countPart] && countPart !== last;
     const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing && !over;
+    // What was left for this person, over the report they are about to count.
+    const brief = latest && !over && !countEditing && (offer || !c[countPart]) ? handBrief() : null, mine = latest && last && countPart === last && loggerOf(c[last]) === currentUser.uid && !countEditing;
+    const briefHtml = brief ? `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(brief.text)}</b>${brief.lines.map(l => `<small>${escapeHtml(l)}</small>`).join('')}<button type="button" id="handGotBtn">Got it</button></div></div>` : '';
     // Right under the report being taken over; above the boxes of any other.
-    if(offer && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
+    if((offer || mine) && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
     else if($('#countHint').previousElementSibling !== root) $('#countHint').before(root);
-    const html = offer ? `<div class="handover"><span>${escapeHtml(nameFor(loggerOf(c[last])))} saved ${PART_NAMES[last]} at ${stampText(c[last].firstAtMs || c[last].atMs).split(' · ')[1]}.</span><button type="button" id="handoverBtn">Taking over? Enter what you have</button></div>`
-      : taking && !c[countPart] ? '<div class="handover"><button type="button" id="handoverCancelBtn">Not taking over</button></div>' : '';
+    const html = (offer ? briefHtml + `<div class="handover"><span>${escapeHtml(nameFor(loggerOf(c[last])))} saved ${PART_NAMES[last]} at ${stampText(c[last].firstAtMs || c[last].atMs).split(' · ')[1]}.</span><button type="button" id="handoverBtn">Taking over? Enter what you have</button></div>`
+      : taking && !c[countPart] ? '<div class="handover"><button type="button" id="handoverCancelBtn">Not taking over</button></div>' : mine ? '<div class="handover"><button type="button" id="handNoteBtn">Leave a note for the next person</button></div>' : '')
+      + (!offer && brief ? briefHtml : '');
     if(root._html === html) return;
     root._html = html; root.innerHTML = html;
-    const go = $('#handoverBtn'), cancel = $('#handoverCancelBtn');
+    const go = $('#handoverBtn'), cancel = $('#handoverCancelBtn'), got = $('#handGotBtn'), leave = $('#handNoteBtn');
+    if(got) got.addEventListener('click', ()=>{ handGot(); renderCount(); bellSoon(); });
+    if(leave) leave.addEventListener('click', ()=>{ openSheet('ask'); ask('Leave a note'); });
     if(go) go.addEventListener('click', ()=>{ const now = dayKey(new Date());
       if(countDay() === now) countPart = partsIn(counts[now]).pop() + 'To'; else { $('#countDay').value = now; countPart = 'opening'; }
       countEditing = false; cashStatus('#countStatus', ''); renderCount(); $('#countHint').scrollIntoView({ block: 'center' }); const box = document.querySelector('#countFields input'); if(box) box.focus({ preventScroll: true }); });
@@ -5783,6 +5800,12 @@
       const seen = {}, twice = [];
       b.used.slice().sort((a, c)=> Date.parse(a.date) - Date.parse(c.date)).forEach(t =>{ const k = [t.provider, t.type, t.amount, t.customerFee].join('|'), at = Date.parse(t.date); if(at - seen[k] <= 120000) twice.push(t); seen[k] = at; });
       same(twice, t => t.netProfit, (t, at) => `${aTerm(t)} ${fmt(t.amount)} was logged twice within 2 minutes${at}. Was it one customer?`);
+    }
+    // A round amount and its charges: money sent from a terminal and never paid for leaves exactly that gap.
+    if(short && !found.some(f => Math.abs(f.rest) < 2)){
+      const gap = -diff, tried = [...new Set(countTerminals().map(t => PROVIDERS.find(p => p.toLowerCase() === terminalKind(t.name))).filter(p => p && settings.rates[p]))];
+      for(const p of tried){ let hit = null; for(let n = Math.floor(gap / 500) * 500; n >= 500 && n > gap - 500; n -= 500){ const cost = money2(n + computeBreakdown(p, 'Transfer', n).total); if(Math.abs(cost - gap) < 2) hit = { n, cost }; }
+        if(hit){ found.push({ rest: money2(diff + hit.cost), text: `${aTerm({ provider: p })} transfer of ${fmt(hit.n)} costs ${fmt(hit.cost)} with its charges, which fits. Was one sent out and the cash not collected? Check its history.` }); break; } }
     }
     // One thing explaining it all, best fit first.
     found.sort((a, c)=> Math.abs(a.rest) - Math.abs(c.rest));
@@ -5948,8 +5971,9 @@
       fb.setDoc(bdoc('counts', day), { day, [part]: data, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { mergeFields: ['day', part, 'updatedBy', 'updatedAt'] })
         .then(()=>{ if(part === 'closing') sendDueSummary(); sendDueAlerts(); })
         .catch(err => fail('Not saved: ' + err.message));
+      const passed = noteWhy(day, part);
       countEditing = false; showDoubt(''); doubts = []; doubted = '';
-      cashStatus('#countStatus', name + ' saved ✓', 'deepgreen');
+      cashStatus('#countStatus', name + ' saved ✓' + (passed ? ' What you told Ledger about it is passed on too.' : ''), 'deepgreen');
       renderCount();
     });
   });
@@ -7490,7 +7514,9 @@
   // entered and customers due. What has been seen is remembered on this phone.
   let bellItems = [], bellTimer = null, bellFresh = null;
   const BELL_ICONS = { warn: '<path d="M12 8v5"/><path d="M12 16.500h.01"/><circle cx="12" cy="12" r="9"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>',
-    ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', cash: '<rect x="3" y="6.500" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.500"/>' };
+    ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', note: '<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5M8.500 9h7M8.500 12.500h4"/>', cash: '<rect x="3" y="6.500" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.500"/>' };
+  // The shop that is open: the others are looked at one by one, with only its own notes here.
+  let hereShop = null; const noticeShop = () => hereShop;
   const midnightOf = day => new Date(day + 'T00:00:00').getTime();
   // The reports this shop usually enters (most of its last 7 days), and an hour after the time it usually does.
   function usualReports(today){
@@ -7516,6 +7542,11 @@
     if(owner) Object.keys(counts).filter(d => midnightOf(d) >= since - 86400e3).forEach(day => partsIn(counts[day]).forEach(part => (counts[day][part].asked || []).forEach((a, i) =>{
       if(a.atMs >= since && a.by !== me && !a.changed) add(`asked:${day}:${part}:${i}`, a.atMs, 'warn', '', 'Saved without a change', `${nameFor(a.by)} · ${a.text}`, { card: 'count', day, part });
     })));
+    // Left for them by whoever had the shop before: a shortage (the owner has it above), and notes.
+    if(bizId === noticeShop()){
+      const h = !owner && handFacts(); if(h) add(h.key, h.x.atMs, 'warn', 'red', h.v.text, `${PART_NAMES[h.part]} · ${h.who}`, { sheet: 'ask' });
+      noteOpen().forEach(n => { if(n.atMs >= since) add(`note:${n.id}`, n.atMs, 'note', '', 'Note for you', `${nameFor(n.by)} · ${n.text}`, { sheet: 'ask' }); });
+    }
     const usual = usualReports(today);
     [yesterday, today].forEach(day =>{
       const c = counts[day] || {}, missed = usual.filter(u => !c[u.part] && now > midnightOf(day) + u.due && midnightOf(day) + u.due >= since);
@@ -7540,7 +7571,7 @@
   }
   function allNotices(){
     if(!role || !currentUser || !countsReady || !pendingReady || cashError) return [];
-    const list = noticesHere(activityEvents);
+    hereShop = bizId; const list = noticesHere(activityEvents); hereShop = null;
     if(role === 'owner') Object.values(others).filter(o => o.ready).forEach(o => list.push(...inShop(o.id, ()=> noticesHere(o.activity))));
     return list.sort((a, b)=> b.at - a.at);
   }
@@ -8702,12 +8733,18 @@
   }
   const draftItems = d => countTerminals().map(t => ({ id: 't:' + (t.id || t.name), name: t.name })).concat({ id: 'cash', name: 'Cash at hand' }).map(x => ({ ...x, v: d.got[x.id] }));
   const draftSum = v => money2([].concat(v).reduce((a, n)=> a + n, 0));
+  // The report this one is measured from: when it was taken, and how it came out itself.
+  function sinceOf(day, part){
+    const b = measuredFrom(day, part), x = counts[day][part]; if(!b) return null;
+    const c = counts[day], base = comparedWith(c, part), at = base ? { day, part: base } : x.from;
+    return { from: b.from, name: b.name, day: at.day, part: at.part, off: diffOf(at.day, at.part) };
+  }
   function draftCheck(d){
     const terminals = countTerminals().map(t => ({ id: t.id || t.name, name: t.name, amount: d.got['t:' + (t.id || t.name)] })), c = counts[d.day], data = { cash: draftSum(d.got.cash), cashParts: [].concat(d.got.cash), terminals, by: currentUser.uid, atMs: Date.now() };
     fillReport(data, d.day, d.part, c || {}, partBefore(c || {}, d.part));
     const doubt = countDoubts(d.day, d.part, data), out = { doubt, pending: data.pending || 0 };
     counts[d.day] = Object.assign({}, c, { [d.part]: data });
-    try{ const x = countCompare(d.day, d.part); Object.assign(out, { total: x.total, base: x.base, before: x.base ? balances(c[x.base]) + (savedPending(c[x.base]) || 0) : null, profit: x.profit, corrected: x.corrected, putIn: x.putIn || 0, took: x.took || 0, loan: x.loan, expected: x.expected, diff: diffOf(d.day, d.part), v: verdictOf(d.day, d.part), why: whyOff(d.day, d.part) }); }
+    try{ const x = countCompare(d.day, d.part); Object.assign(out, { total: x.total, base: x.base, before: x.base ? balances(c[x.base]) + (savedPending(c[x.base]) || 0) : null, profit: x.profit, corrected: x.corrected, putIn: x.putIn || 0, took: x.took || 0, loan: x.loan, expected: x.expected, diff: diffOf(d.day, d.part), v: verdictOf(d.day, d.part), why: whyOff(d.day, d.part), m: sinceOf(d.day, d.part) }); }
     finally{ if(c) counts[d.day] = c; else delete counts[d.day]; }
     return out;
   }
@@ -8764,13 +8801,16 @@
   // "I think someone sent 5,100 and hasn't collected cash": what that would do to the count, weighed against how far
   // off it is. `by` is what it adds to the count: cash still here is more than there should be, cash gone is less.
   const REASONS = [
-    { up: 1, re: / (sent|send|paid|transfer(red)?|deposited|withdrew|withdrawn?|pos) .*(hasnt|havent|not|didnt|did not|never|yet to|without|forgot( to)?) .*(collect\w*|take|taken|taking|pick\w*|come for|given|give|got|get|receive\w*) .*(cash|money|it|change) | (hasnt|havent|not|didnt|never|yet to) .*(collect\w*|pick\w*|come for) .*(cash|money) | (i|we) (havent|have not|didnt|did not|never|yet to|forgot to) .*(give|given|gave|pay|paid) .*(him|her|them|customer|cash) /, what: a => `A customer who sent ${a} and has not collected it leaves that cash with you`, keep: a => `Put ${a} apart for the customer, with their name and the time. It is not the shop's money.` },
-    { up: -1, re: / (transfer|alert|payment|money|it|he|she|they|customer|person) .*(hasnt|havent|not|didnt|did not|never|yet to|still) .*(enter\w*|land\w*|comes?|came|coming|drop\w*|reflect\w*|arriv\w*|show\w*|sent|send|transfer\w*) | (gave|given|collected|took) .*(cash|money) .*(hasnt|havent|not|didnt|never|yet to|before|without) .*(paid|pay|sent|send|transfer\w*|enter\w*|land\w*) | (terminal|history|moniepoint|opay|alert) .*(no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there|inside) | (no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there) .*(terminal|history|moniepoint|opay|alert) /, what: a => `Cash of ${a} given out before the money came in`, keep: () => "Check the terminal's own history. If it has still not come in, call the customer." },
-    { up: 1, re: / (paid|pays|pay) (me |us )?(back|their debt|his debt|her debt|what (he|she|they) owes?) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|writ\w*|log\w*|mark\w*|add\w*) | (not|didnt|havent|forgot( to)?|never) .*(record\w*|enter\w*|mark\w*|log\w*|writ\w*) .*(paid back|payment|debt) /, what: a => `A debt of ${a} paid back and not recorded`, keep: () => 'Record it in Pending, then the count and Pending agree.' },
-    { up: -1, count: 1, re: / (forgot|didnt|did not|havent|not) .*(to )?(count|counted|add|added|include|included) .*(cash|drawer|bag|box|purse|safe|pocket|envelope|coins?) | (more|another|other|extra) .*(in|inside|at) (the |my |another |other )*(drawer|bag|box|purse|safe|pocket|envelope|house|home) /, what: a => `Cash of ${a} that was not counted`, keep: () => 'Add it to the count.' },
-    { up: -1, re: / (credit|owes?|owing|pending|lent|loaned) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|add\w*|writ\w*|log\w*|pending) | (not|didnt|havent|forgot( to)?|never) .*(add|put|enter|record|write|log)\w* .*(pending|credit) /, what: a => `${a} given on credit and not added to Pending`, keep: () => 'Add the customer to Pending, with the amount and the date.' },
-    { up: -1, re: / (bought|buy|spent|spend|used|removed|took|take|taken|gave|given|paid) .*(fuel|diesel|petrol|light|nepa|food|transport|data|water|from (the )?(cash|drawer|money|shop)|out of|for (the )?(shop|rent|repairs?)|owner|boss|oga|madam|expenses?) /, what: a => `${a} taken from the cash and not written down`, keep: () => 'Write down who took it and what it was for. Money the owner took out goes in Capital.' }
+    { up: 1, re: / (sent|send|paid|transfer(red)?|deposited|withdrew|withdrawn?|pos) .*(hasnt|havent|not|didnt|did not|wasnt|isnt|werent|never|yet to|without|forgot( to)?) .*(collect\w*|take|taken|taking|pick\w*|come for|given|give|got|get|receive\w*) .*(cash|money|it|change) | (hasnt|havent|not|didnt|wasnt|never|yet to) .*(collect\w*|pick\w*|come for) .*(cash|money) | (i|we) (havent|have not|didnt|did not|never|yet to|forgot to) .*(give|given|gave|pay|paid) .*(him|her|them|customer|cash) | (cash|money) .*(hasnt|havent|not|didnt|wasnt|isnt|never|yet to) .*(given|collected|taken|picked) /, fact: a => `A customer is owed ${a} in cash. They sent the money and have not collected it.`, what: a => `A customer who sent ${a} and has not collected it leaves that cash with you`, keep: a => `Put ${a} apart for the customer, with their name and the time. It is not the shop's money.` },
+    { up: -1, re: / (transfer|alert|payment|money|it|he|she|they|customer|person) .*(hasnt|havent|not|didnt|did not|never|yet to|still) .*(enter\w*|land\w*|comes?|came|coming|drop\w*|reflect\w*|arriv\w*|show\w*|sent|send|transfer\w*) | (gave|given|collected|took) .*(cash|money) .*(hasnt|havent|not|didnt|never|yet to|before|without) .*(paid|pay|sent|send|transfer\w*|enter\w*|land\w*) | (terminal|history|moniepoint|opay|alert) .*(no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there|inside) | (no|not|didnt|cant|dont|never) .*(see|seen|find|found|came|come|enter\w*|land\w*|there) .*(terminal|history|moniepoint|opay|alert) /, fact: a => `${a} in cash was given out before the money came in. Check that it arrives.`, what: a => `Cash of ${a} given out before the money came in`, keep: () => "Check the terminal's own history. If it has still not come in, call the customer." },
+    { up: 1, re: / (paid|pays|pay) (me |us )?(back|their debt|his debt|her debt|what (he|she|they) owes?) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|writ\w*|log\w*|mark\w*|add\w*) | (not|didnt|havent|forgot( to)?|never) .*(record\w*|enter\w*|mark\w*|log\w*|writ\w*) .*(paid back|payment|debt) /, fact: a => `A debt of ${a} was paid back and is not recorded in Pending yet.`, what: a => `A debt of ${a} paid back and not recorded`, keep: () => 'Record it in Pending, then the count and Pending agree.' },
+    { up: -1, count: 1, re: / (forgot|didnt|did not|havent|not) .*(to )?(count|counted|add|added|include|included) .*(cash|drawer|bag|box|purse|safe|pocket|envelope|coins?) | (more|another|other|extra) .*(in|inside|at) (the |my |another |other )*(drawer|bag|box|purse|safe|pocket|envelope|house|home) /, fact: a => `${a} in cash was left out of the count.`, what: a => `Cash of ${a} that was not counted`, keep: () => 'Add it to the count.' },
+    { up: -1, re: / (credit|owes?|owing|pending|lent|loaned) .*(not|didnt|havent|forgot|never) .*(record\w*|enter\w*|add\w*|writ\w*|log\w*|pending) | (not|didnt|havent|forgot( to)?|never) .*(add|put|enter|record|write|log)\w* .*(pending|credit) /, fact: a => `${a} was given on credit and is not in Pending yet.`, what: a => `${a} given on credit and not added to Pending`, keep: () => 'Add the customer to Pending, with the amount and the date.' },
+    { up: -1, re: / (bought|buy|spent|spend|used|removed|took|take|taken|gave|given|paid) .*(fuel|diesel|petrol|light|nepa|food|transport|data|water|from (the )?(cash|drawer|money|shop)|out of|for (the )?(shop|rent|repairs?)|owner|boss|oga|madam|expenses?) /, fact: a => `${a} was taken from the cash and not written down.`, what: a => `${a} taken from the cash and not written down`, keep: () => 'Write down who took it and what it was for. Money the owner took out goes in Capital.' }
   ];
+  // What the conversation has settled, one sentence for each amount: it goes to the next person with the report.
+  function fact(d, a, text){ d.facts = (d.facts || []).filter(f => f.a !== a).concat({ a, text }).slice(-4); padSave(); }
+  const factsSay = d => (d.facts || []).map(f => f.text).join(' ');
   function draftWhy(d, q, said){
     if(!d.seen || d.seen < Date.now() - 45 * 60000 || draftItems(d).some(x => x.v === undefined)) return null;
     const own = role === 'owner', nums = (mathPlain(q).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50), name = `${draftName(d)} report`;
@@ -8782,12 +8822,13 @@
       const text = !sum ? `No. Your figures add up to ${fmt(x.total)}, not ${fmt(asked)}.` : off ? `The adding is right, but the ${draftName(d)} count is not. It is ${x.diff < 0 ? 'short' : 'over'} by ${fmt(Math.abs(x.diff))}.` : own && x.diff !== null ? 'Yes, the adding is right and it balances.' : `Yes, your figures add up to ${fmt(x.total)}.`;
       const lines = off && why && !why.fits ? [`The ${fmt(why.a)} you mentioned doesn't explain it.`] : off && why ? [`The ${fmt(why.a)} you mentioned would explain ${Math.abs(money2(x.diff - why.by)) < 1 ? 'all of it' : 'most of it'}. Check that it really happened.`] : [];
       if(!own) lines.push('Whether it balances is shown once it is saved.');
-      return { text, draft: name, rows, lines, say: 'This is a draft. It is not in Daily Reports yet.', next: ['What should I check?', 'Change cash at hand', 'Put it in Daily Reports'] };
+      return { total: true, text, draft: name, rows, lines, say: 'This is a draft. It is not in Daily Reports yet.', next: ['What should I check?', 'Change cash at hand', 'Put it in Daily Reports'] };
     }
     if(nums.length !== 1 || /^ (how|what|who|when|where|which|did|do|does|show|tell) /.test(said)) return null;
     const why = REASONS.find(x => x.re.test(said)); if(!why) return null;
     const a = nums[0], by = why.up * a, amt = fmt(a), x = draftCheck(d), diff = x.diff, up = by > 0 ? 'higher' : 'lower', does = `${why.what(amt)}, so the count comes out ${amt} ${up}.`, next = [...(why.count ? [`Add ${a.toLocaleString('en-US')} to cash`] : []), 'What should I check?', 'Change cash at hand'];
     const out = (text, lines, rows) => ({ text, draft: name, rows: rows || [], lines, say: 'This is a draft. It is not in Daily Reports yet.', next });
+    fact(d, a, why.fact(amt));
     // Staff aren't told before saving how far off it is, so only which way it pulls.
     if(!own || diff === null) return out(`That would make the count ${amt} ${up} than it should be.`, [does, why.keep(amt), ...(own ? [] : ['Tell the owner. Whether it balances is shown once it is saved.'])]);
     const rest = money2(diff - by), near = Math.abs(rest) <= Math.max(100, Math.abs(diff) * .1), same = diff * by > 0, side = n => n < 0 ? `short by ${fmt(-n)}` : `over by ${fmt(n)}`;
@@ -8805,18 +8846,85 @@
   // cash was given, so that is asked, after looking for it in the log (as the amount, or the amount and its fee).
   const SENT_IN = / (sent|sends|send|transferred|deposited|credited|received|came|entered|landed|dropped|reflected|alert) /, SENT_NOT = / (hasnt|havent|didnt|did not|not|never|no|without|if|how|what|who|when|where|why|which|can|should|remind|call|fake|yesterday|(i|we|owner|boss|oga|madam) (just |have |already )?(sent|send|transferred|deposited)|(sent|send) (it |money )?(out|to)) /;
   const SENT_NEXT = ['The cash was given', 'They have not collected it'];
-  function sentLogged(a){
-    const from = Date.now() - 18 * 3600e3, t = transactions.filter(x => !x.deleted && /Withdraw/.test(x.type) && Date.parse(x.date) > from && (role === 'owner' || x.loggedBy === currentUser.uid) && (Math.abs(x.amount - a) < .01 || Math.abs(x.amount + (x.customerFee || 0) - a) < .01)).pop();
-    return t ? { yes: true, text: `A withdrawal of ${fmt(t.amount)} with a service fee of ${fmt(t.customerFee || 0)} was logged at ${logTimeFormat.format(new Date(t.date))}. Check that it is this one.` } : { yes: false, text: role === 'owner' ? `No withdrawal of ${fmt(a)} is logged today.` : `You have not logged a withdrawal of ${fmt(a)}.` };
+  function sentLogged(a, since){
+    const from = since || Date.now() - 18 * 3600e3, t = transactions.filter(x => !x.deleted && /Withdraw/.test(x.type) && Date.parse(x.date) > from && (role === 'owner' || x.loggedBy === currentUser.uid) && (Math.abs(x.amount - a) < .01 || Math.abs(x.amount + (x.customerFee || 0) - a) < .01)).pop();
+    return t ? { yes: true, text: `A withdrawal of ${fmt(t.amount)} with a service fee of ${fmt(t.customerFee || 0)} was logged ${dayKey(new Date(t.date)) === dayKey(new Date()) ? 'at' : 'on'} ${handAt(Date.parse(t.date))}. Check that it is this one.` } : { yes: false, text: role === 'owner' ? `No withdrawal of ${fmt(a)} is logged since.` : `You have not logged a withdrawal of ${fmt(a)}.` };
+  }
+  // When something happened, from "yesterday at 10:06pm", "last night", "this morning at 7". at: null when only the day is known.
+  function saidWhen(q, said){
+    const m = q.toLowerCase().replace(/(\d)\.(\d\d) ?(?=[ap]m)/, '$1:$2').match(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b|\b(\d{1,2}):(\d{2})\b/), night = / (last night|yesterday night|yesternight) /.test(said), back = night || / (yesterday|yday|yestaday) /.test(said) ? 1 : 0;
+    if(!m && !back) return null;
+    const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - back);
+    if(!m) return { day: dayKey(day), at: null, text: night ? 'last night' : 'yesterday' };
+    let h = Number(m[1] || m[4]); const min = Number(m[2] || m[5] || 0); if(h > 23 || min > 59) return null;
+    if(m[3]) h = h % 12 + (m[3] === 'p' ? 12 : 0); else if(night && h < 12 && h > 4) h += 12;
+    day.setHours(h, min); let at = day.getTime(); if(at > Date.now() + 60000 && !back) at -= 86400e3;
+    return { day: dayKey(new Date(at)), at, text: `${dayKey(new Date(at)) === dayKey(new Date()) ? '' : 'yesterday '}at ${logTimeFormat.format(new Date(at))}` };
+  }
+  // "Someone sent 5,100 yesterday at 10:06pm, which was counted in our total, but the cash wasn't given": the money of a
+  // customer that was already inside the report this one is measured from. That total was too high by it, so once the
+  // cash is gone the next count comes out short by exactly that much, though nothing is lost.
+  const BEFORE_GONE = 'No, it was given or kept apart', BEFORE_HERE = 'Yes, it is still there';
+  function draftBefore(d, q, said){
+    const p = pad(), full = d && !draftItems(d).some(x => x.v === undefined); if(!full) return null;
+    const own = role === 'owner', done = a => ({ lines: [], next: ['What should I check?', 'Change cash at hand', 'Put it in Daily Reports'], draft: `${draftName(d)} report`, say: 'This is a draft. It is not in Daily Reports yet.', ...a });
+    const nums = (mathPlain(q.replace(/\b\d{1,2}([:.]\d{2})?\s*[ap]\.?m\b|\b\d{1,2}:\d{2}\b/gi, ' ')).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50);
+    // The money already spoken of: an answer to the question just asked, or any time later when its amount is named.
+    const open = p.sent && p.sent.before && p.sent.atMs > Date.now() - 15 * 60000 ? p.sent : null, was = open || (d.known && nums[0] === d.known.a ? d.known : null), named = was && nums.length === 1 && nums[0] === was.a;
+    if(was && (named || !nums.length) && !(named && saidWhen(q, said)) && said.trim().split(' ').length < (named ? 26 : 12) && !/ (what|how|why|when|where|which|much|many|note) /.test(said)){
+      const gone = / (given|gave|kept apart|keep apart|apart|removed|took it out|took out|left (it|them) out|collected|gone|not there|not in|separate\w*|aside) /.test(said) && !/ (not|hasnt|havent|never|wasnt) (been |yet )?(given|collected|gave|collect) /.test(said) || /^ (no|nope) /.test(said), here = askYes(q) || / (still|inside|there|in the box\w*|counted|not collected|hasnt|havent|wasnt) /.test(said);
+      if(!gone && !here) return null;
+      const x = draftCheck(d), diff = own ? x.diff : null, a = was.a, amt = fmt(a), of = `the ${was.before} total`; p.sent = null; d.known = was; const term = (draftItems(d).find(i => i.id !== 'cash' && said.includes(' ' + askWords(i.name).join(' ') + ' ')) || {}).name;
+      if(!gone){
+        fact(d, a, `A customer is still owed ${amt}, sent ${was.when}. The money is in ${term || 'the terminal'} and their cash has not been given. When they collect it the count drops by ${amt}, and that is not a shortage.`);
+        if(diff) return done({ text: diff < 0 ? `Then the ${fmt(-diff)} is still missing, and ${amt} of what you have belongs to the customer.` : `Then you are still over by ${fmt(diff)}, and ${amt} of what you have belongs to the customer.`,
+          rows: [['Your total', fmt(x.total)], ["The customer's", '−' + amt], ["The shop's own", fmt(money2(x.total - a)), 1], ['Should have, without it', fmt(money2(x.total - diff - a))], [diff < 0 ? 'Still short by' : 'Still over by', fmt(Math.abs(diff)), 1]],
+          lines: [`The ${amt}${term ? ` in ${term}` : ''} is in ${of} and in this count, so it explains nothing.`, ...(was.really ? [was.really] : []), ...x.why.filter(w => w.rest !== undefined).slice(0, 2).map(w => w.text), 'When the customer collects, the count drops by the same amount. That is not a loss.'], next: [FIND_NOTE, 'What should I check?', 'Change cash at hand'] });
+        return done({ text: `Then it changes nothing here. ${amt} of what you have belongs to the customer.`, lines: [`The ${amt} is in ${of} and in this count, so the two agree.`, 'Put it apart, with their name and the time.'], next: [FIND_NOTE, 'What should I check?', 'Change cash at hand'] });
+      }
+      const rest = diff === null ? null : money2(diff + a), near = rest !== null && Math.abs(rest) <= Math.max(100, Math.abs(diff) * .1);
+      fact(d, a, `${amt} in ${of} was a customer's money, sent ${was.when}. It has since been given out or kept apart, so this count is ${amt} lower. It is not lost.`);
+      const log = `If the cash was given to them, check that the withdrawal is logged, so its service fee is counted.`;
+      if(diff === null) return done({ text: `Then this count is ${amt} lower because of it, and nothing is lost.`, lines: [`That ${amt} was the customer's, never the shop's.`, log, 'Whether it balances is shown once it is saved.'] });
+      return done({ text: near ? Math.abs(rest) < 1 ? 'Then nothing is missing. That explains all of it.' : `Then nothing much is missing. Only ${fmt(Math.abs(rest))} is left to explain.` : diff < 0 && rest < 0 ? `That explains ${amt} of it. You are still short by ${fmt(-rest)}.` : `Then you are really over by ${fmt(rest)}.`,
+        rows: [[diff < 0 ? 'Short by' : 'Over by', fmt(Math.abs(diff))], [`Customer's money in ${of}`, fmt(a)], [Math.abs(rest) < 1 ? 'Left' : rest < 0 ? 'Really short by' : 'Really over by', fmt(Math.abs(rest)), 1]], lines: [...(was.really ? [was.really] : []), log], next: [FIND_NOTE, 'Put it in Daily Reports', 'What should I check?'] });
+    }
+    if(nums.length !== 1 || !/ (sent|sends|send|paid|transferred|transfer|deposited|withdrew|came|entered|landed|dropped|received|alert) /.test(said) || /^ (how|what|who|when|where|which|did|do|does|show|tell|why|i sent|we sent) /.test(said) || /\?\s*$/.test(q)) return null;
+    const x = draftCheck(d), m = x.m, when = saidWhen(q, said), a = nums[0], amt = fmt(a); if(!m) return null;
+    const counted = / (counted|included|added|inside|part of|in) .*(total|report|balance|count|account|figure|capital) /.test(said), before = when ? when.at ? when.at < m.from : when.day < dayKey(new Date(m.from)) || (when.day === dayKey(new Date(m.from)) && dayKey(new Date()) !== when.day) : counted && / (before|last|previous|earlier) /.test(said);
+    if(!before) return null;
+    const uncollected = REASONS[0].re.test(said), diff = own ? x.diff : null, rest = diff === null ? null : money2(diff + a), at = when ? when.text : `before the ${m.name} report`;
+    // Their money came in during that report's own time, so it made that one look better than it was.
+    const prior = own && m.off !== null && uncollected && when && when.at && handOffAt(m) < when.at ? money2(m.off - a) : null, side = n => Math.abs(n) < 1 ? 'balanced' : `${n < 0 ? 'short' : 'over'} by ${fmt(Math.abs(n))}`;
+    p.sent = { a, atMs: Date.now(), before: m.name, when: at, really: prior === null ? '' : `${m.name} was really ${side(prior)}, not ${side(m.off)}, because the ${amt} was not the shop's.` };
+    fact(d, a, `A customer sent ${amt} ${at}, and it was counted in the ${m.name} total${uncollected ? ' before their cash was given' : ''}.`);
+    return done({ text: `So ${amt} of the ${m.name} total was the customer's. Is that cash still in the boxes you counted?`,
+      lines: [`${m.name} was taken at ${handAt(m.from)}, after the money came in, so it was counted as the shop's.`, ...(diff !== null && diff < 0 && Math.abs(rest) <= Math.max(100, Math.abs(diff) * .1) ? [`If it has been given out or kept apart since, that explains ${Math.abs(rest) < 1 ? 'all' : `all but ${fmt(Math.abs(rest))}`} of the ${fmt(-diff)}.`] : ['If it has been given out or kept apart since, this count is lower by that much.']), 'If it is still in the boxes, it explains nothing.'], next: [BEFORE_GONE, BEFORE_HERE] });
+  }
+  // When the report before that one was taken.
+  function handOffAt(m){ const c = counts[m.day], b = c && comparedWith(c, m.part), f = c && c[m.part].from, was = b ? c[b] : f && (counts[f.day] || {})[f.part]; return was ? profitTakenAt(was) : Infinity; }
+  // "Leave a note about your findings": what was worked out here, in a few sentences.
+  function findSay(d){
+    if(!d || draftItems(d).some(x => x.v === undefined)) return '';
+    const x = role === 'owner' ? draftCheck(d) : null, off = x && x.v && x.v.cls !== 'ok' && x.diff !== null && Math.abs(x.diff) >= 1 ? `The ${draftName(d)} count came out ${x.v.text[0].toLowerCase() + x.v.text.slice(1).replace('+', '')}.` : '', lead = off && x.diff < 0 ? x.why.find(w => w.rest !== undefined && !(d.facts || []).some(f => Math.abs(Math.abs(x.diff) - f.a) < 100 && /not lost/.test(f.text))) : null;
+    return [off, factsSay(d) || (off && !lead ? 'Nothing found yet explains it.' : ''), lead ? `To check: ${lead.text}` : ''].filter(Boolean).join(' ');
+  }
+  const FIND_NOTE = 'Leave a note about your findings';
+  // "What have we found so far?": the conversation, summed up.
+  function draftSoFar(d, said){
+    if(!/ (what (have|did) (we|you|i) (found|find|got|get|work\w* out|understand)|(your|the|our) findings|summar\w+|sum it up|recap|where are we|so far|what do you think|what happened (here|then|to it)|whats (left|missing|remaining)|what is (left|missing|remaining)|explain (it|this|the (shortage|difference))) /.test(said) || draftItems(d).some(x => x.v === undefined)) return null;
+    const x = draftCheck(d), own = role === 'owner', facts = (d.facts || []).map(f => f.text), leads = own ? (x.why || []).filter(w => w.rest !== undefined).slice(0, 2).map(w => w.text) : [];
+    return { text: own && x.v ? `${draftName(d)}: ${x.v.text.replace(' ✓', '')}. Here is what we have so far:` : facts.length ? 'Here is what we have so far:' : 'Nothing is noted yet.', draft: `${draftName(d)} report`, rows: [['Total', fmt(x.total)], ...(own && x.diff !== null ? [['Should have', fmt(money2(x.total - x.diff))]] : [])], lines: [...facts, ...leads, ...(facts.length || leads.length ? [] : ['Tell me anything you remember: money sent, cash given out, or something not written down.'])], say: 'This is a draft. It is not in Daily Reports yet.', next: [...(facts.length || (own && x.v) ? [FIND_NOTE] : []), 'What should I check?', 'Change cash at hand'] };
   }
   function draftSent(d, q, said){
     const p = pad(), full = d && !draftItems(d).some(x => x.v === undefined) ? d : null, done = a => ({ lines: [], next: full ? ['What should I check?', 'Change cash at hand'] : d ? ['Continue my report'] : ['Work out my report'], ...a, ...(full ? { draft: `${draftName(d)} report`, say: 'This is a draft. It is not in Daily Reports yet.' } : {}) });
     const x = full && role === 'owner' ? draftCheck(full) : null, diff = x && x.diff !== null ? x.diff : null;
-    if(p.sent && p.sent.atMs > Date.now() - 15 * 60000 && !/\d/.test(q) && said.trim().split(' ').length < 11 && !/ (who|what|how|why|when|where|which|much|many) /.test(said)){
+    if(p.sent && !p.sent.before && p.sent.atMs > Date.now() - 15 * 60000 && !/\d/.test(q) && said.trim().split(' ').length < 11 && !/ (who|what|how|why|when|where|which|much|many) /.test(said)){
       const a = p.sent.a, amt = fmt(a), no = /^ (no|not yet|nope|not) | (not|hasnt|havent|didnt|never|yet to|still) .*(collect\w*|given|give|gave|take|taken|pick\w*|come|came|get|got)/.test(said), yes = askYes(q) || / (cash|money|it|them|him|her) .*(given|collected|gave|paid)|(gave|given|collected|took|paid) .*(cash|money|it|them|him|her) |^ (given|collected) /.test(said);
       if(no || yes){ p.sent = null; padSave(); }
       if(no) return (full && draftWhy(full, `someone sent ${a} and has not collected cash`, ` someone sent ${a} and has not collected cash `)) || done({ text: `Then ${amt} of the cash with you is theirs.`, lines: ["Put it apart, with their name and the time. It is not the shop's money.", 'Call them if you have their number.'] });
       if(yes){
+        if(full) fact(full, a, `${amt} came in and the cash was given.`);
         const log = sentLogged(a), lines = [log.text, ...(log.yes ? [] : ['If it is not in the log under another amount, log it, so its service fee is counted.'])];
         // Typed before it landed, the terminal's balance is short by all of it.
         const old = 'If a terminal\'s balance was typed before the money came in, check it and type it again.', fits = diff !== null && diff < 0 && Math.abs(diff + a) <= Math.max(100, Math.abs(diff) * .1);
@@ -8826,9 +8934,87 @@
     }
     const nums = (mathPlain(q).match(/\d+(\.\d+)?/g) || []).map(Number).filter(n => n >= 50);
     if(nums.length !== 1 || !SENT_IN.test(said) || SENT_NOT.test(said) || /\?\s*$/.test(q)) return null;
-    const a = nums[0], amt = fmt(a), log = sentLogged(a), short = diff !== null && diff < 0;
+    const a = nums[0], amt = fmt(a), log = sentLogged(a, x && x.m && x.m.from), short = diff !== null && diff < 0;
     p.sent = { a, atMs: Date.now() }; padSave();
     return done({ text: `So ${amt} came in. Was their cash given?`, lines: [log.text, `Not collected: ${amt} of the cash with you is theirs${short ? ', and the shortage is bigger than it looks' : ''}.`, `Given: the money in the terminal replaces the cash${short ? ', unless you typed that balance before it came in' : ''}.`], next: SENT_NEXT });
+  }
+  // ---------- Handing over: what the next person should know ----------
+  // Two things are passed on: how the last report came out, worked out from the report itself, and the notes people
+  // leave. Each is shown until it's answered with "Got it".
+  const NOTE_KEEP_MS = 48 * 3600e3;
+  const noteOpen = (all) => notes.filter(n => !n.done && n.by !== currentUser.uid && (!n.to || n.to === currentUser.uid || role === 'owner') && (all || !(n.seen || {})[currentUser.uid]) && n.atMs > Date.now() - NOTE_KEEP_MS).sort((a, b)=> a.atMs - b.atMs);
+  const handShort = text => /less than handed over/.test(text) ? 'short by ' + text.replace(' less than handed over', '') : text[0].toLowerCase() + text.slice(1);
+  const handAt = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? logTimeFormat.format(new Date(ms)) : stampText(ms);
+  // The last report, if someone else saved it and it came out short.
+  function handFacts(all){
+    const today = dayKey(new Date()), was = partsIn(counts[today]).length ? { day: today, part: partsIn(counts[today]).pop() } : lastReportBefore(today);
+    if(!was) return null;
+    const x = counts[was.day][was.part], v = verdictOf(was.day, was.part), at = firstAt(x);
+    if(loggerOf(x) === currentUser.uid || x.by === currentUser.uid || at < Date.now() - NOTE_KEEP_MS || !v || v.cls !== 'short') return null;
+    const key = `hand:${was.day}:${was.part}:${v.text}`;
+    return !all && (pad().got || []).includes(key) ? null : { day: was.day, part: was.part, x, v, at, key, who: nameFor(loggerOf(x)) };
+  }
+  function handBrief(all){
+    if(!countsReady || !pendingReady) return null;
+    const h = handFacts(all), l = noteOpen(all); if(!h && !l.length) return null;
+    const who = [...new Set(l.map(n => nameFor(n.by)))], own = n => `${nameFor(n.by)}, ${handAt(n.atMs)}${n.to && n.to !== currentUser.uid ? `, for ${nameFor(n.to)}` : ''}: “${n.text}”`;
+    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: 'Handover', text: h ? `${h.who} was ${handShort(h.v.text)} in the ${PART_NAMES[h.part]} report.` : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
+      lines: [...(h ? [`It was saved at ${handAt(h.at)}, before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Count every box and check each terminal before you start, so your own report starts from what is really there.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
+  }
+  function handGot(){
+    const h = handFacts(), l = noteOpen(), p = pad(); if(!h && !l.length) return false;
+    if(h){ p.got = (p.got || []).concat(h.key).slice(-20); padSave(); }
+    const mine = l.filter(n => !n.to || n.to === currentUser.uid || role === 'owner'); if(mine.length){ noteSeen(mine.map(n => n.id)); mine.forEach(n =>{ n.seen = { ...(n.seen || {}), [currentUser.uid]: true }; }); }
+    return true;
+  }
+  // What was said about the difference while the report was worked out here goes with it.
+  function noteWhy(day, part){
+    const d = pad().draft; if(!d || d.day !== day || d.part !== part || !factsSay(d)) return false;
+    saveNote(`About the ${PART_NAMES[part]} count: ${factsSay(d)}`, null, `${day}:${part}`); return true;
+  }
+  const noteWho = () => Object.keys(teamNames).filter(u => u !== currentUser.uid && (u === ownerId() || (teamMembers[u] || {}).active !== false)).flatMap(u =>{ const n = teamNames[u].toLowerCase(), first = n.split(' ')[0]; return first !== n && first.length > 2 ? [[n, u], [first, u]] : [[n, u]]; }).concat([['owner', ownerId()], ['boss', ownerId()], ['oga', ownerId()]].filter(x => x[1] !== currentUser.uid)).sort((a, b)=> b[0].length - a[0].length);
+  const NOTE_NEXT = '(?:(?:next|incoming|other|morning|afternoon|evening|night)(?: (?:shift|staff|person|one|cashier|attendant|team|worker))*|(?:staff|person|whoever|anyone|who) (?:that |who |is )*(?:takes?|taking|comes?|coming|resum\\w*)(?: over)?(?: next| in| after me)?|everyone|everybody|staffs?|all staffs?)';
+  function noteLeave(text, to){
+    const p = pad(); p.noteOn = 0; p.noteTo = null; padSave();
+    text = text.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase());
+    if(/\b(pin|password|passcode|otp|cvv)\b[^\d]{0,20}\d{3,}/i.test(text)) return { text: "I won't pass on a PIN or a password.", lines: ['Never write one down for others. The owner can share access safely.'], next: ['Leave a note'] };
+    saveNote(text, to, null);
+    return { text: `Kept. I will tell ${to ? nameFor(to) : 'the next person'}.`, tag: 'Handover', lines: [`“${text}”`, 'They will see it when they open Ledger, with your name and the time.', ...(role === 'owner' ? [] : ['The owner can see it too.'])], next: ['Leave another note', 'Remove that note'] };
+  }
+  function noteAsk(q, words, said){
+    const p = pad(), any = re => re.test(said), s = q.trim().replace(/^(?:(?:please|pls|abeg|can you|could you|i want to|i wan|i need to|help me|let me|also|and|ok|okay|now|then|so|just|you should|you can)\s+)+/i, '');
+    if(any(/^ (got it|noted|seen|understood|i have seen it|i saw it|ok got it|okay got it) $/) && handGot()) return { text: `Good${chatName()}.`, lines: ['Count what you have before you start.'], next: ['Work out my report', 'Leave a note'] };
+    if(any(/^ (remove|delete|cancel|take down|take off) (that|this|my|the|my last|the last) (note|message) $/)){ const n = notes.filter(x => x.by === currentUser.uid && !x.done).sort((a, b)=> a.atMs - b.atMs).pop(); if(!n) return { text: 'You have no note waiting.', lines: [], next: ['Leave a note'] }; noteDrop(n.id); n.done = true; return { text: 'That note is removed.', lines: [`“${n.text}”`], next: ['Leave a note'] }; }
+    const lead = s.match(/^(?:leave|drop|write|add|make|pass|send|keep)(?: a| an| the| this| my| one| another)? (?:notes?|message|info|information)\b/i), tell = !lead && s.match(/^(?:tell|inform|remind|notify|warn|let)\b/i);
+    if(lead || tell){
+      let rest = s.slice((lead || tell)[0].length), to = null, found = false;
+      const names = noteWho(), who = rest.match(new RegExp(`^\\s*(?:for |to |on to |across to )?(?:the |my |our )?(?:(${names.map(n => n[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '\\0'})|${NOTE_NEXT})(?![a-z0-9])`, 'i'));
+      if(who){ found = true; rest = rest.slice(who[0].length); if(who[1]) to = names.find(n => n[0] === who[1].toLowerCase())[1]; }
+      const open = /^\s*($|[:,\-–]|(that|about|saying|say)\b)/i.test(rest), text = rest.replace(/^(?:\s*(?:[:,\-–]|(?:taking over|know|that|about|saying|say|to)\b))+/i, '').trim();
+      if(tell ? found && text && !/^(me|us)\b/i.test(text) && !/\?$/.test(text) : found || open){
+        // "...about your findings", "...about this": what was worked out here.
+        if(/^(?:(?:all |of )*(?:your|the|this|these|my|our|what|everything|it|that)\b.*\b(?:findings?|found|calculation|discover\w*|worked out|shortage|difference|report|draft|mistake|issue|problem)\b.*|it|this|that|everything|(?:the |this )?₦?[\d,]+)$/i.test(text)){
+          const f = findSay(padDraft()); if(f) return noteLeave(f, to);
+          if(!/\d/.test(text)) return { text: 'I have nothing worked out to pass on yet.', tag: 'Handover', lines: ['Work out your report with me first, or type the note yourself.'], next: ['Work out my report', 'Leave a note'] };
+        }
+        if(text) return noteLeave(text, to);
+        p.noteOn = Date.now(); p.noteTo = to; padSave();
+        return { text: `What should I tell ${to ? nameFor(to) : 'the next person'}?`, tag: 'Handover', lines: ['Type it in your own words. For instance: a customer has not collected ₦5,100, or there is little change left.'], next: ['Never mind'] };
+      }
+    }
+    if(p.noteOn > Date.now() - 10 * 60000){
+      const to = p.noteTo; p.noteOn = 0; p.noteTo = null; padSave();
+      if(any(/^ (never mind|nevermind|cancel|no|nothing|stop|leave it|forget it) $/)) return { text: 'No problem. Nothing was left.', lines: [], next: ['Work out my report'] };
+      if(!/\?\s*$/.test(q) && words.length > 1) return noteLeave(q, to);
+    }
+    // "Any note for me?", "was the last staff short?", "what should I know before I take over?"
+    if(any(/ (fake|torn|naira|old|new|dirty|count|counting|paper|bank) /)) return null;
+    if(any(/ (any|show|see|read|check|open|what|whats|is there|are there|my|todays) (me )?(the |my |all |other )*(handover |handing over )?(notes?|messages?) |^ (handover )?notes? $| (what|anything) .*(should|must|need to|to) (i )?know .*(tak(e|ing) over|start\w*|open\w*|resum\w*|shift) | (was|were|is|did|what|did) .*(last|previous|other|before me|pervious) .*(staff|person|shift|cashier|attendant) .*(short|balance\w*|say|said|leave|left|tell|write) /)){
+      const b = handBrief(true); if(b) return { ...b, kept: false, hand: b.hand };
+      const today = dayKey(new Date()), was = partsIn(counts[today]).length ? { day: today, part: partsIn(counts[today]).pop() } : lastReportBefore(today), x = was && counts[was.day][was.part], v = x && verdictOf(was.day, was.part);
+      return { text: 'Nothing was left for you.', lines: x ? [`The last report is ${PART_NAMES[was.part]}, by ${nameFor(loggerOf(x))} at ${handAt(firstAt(x))}${v ? `: ${v.text.replace(' ✓', '')}` : ''}.`] : [], next: ['Leave a note', 'Work out my report'] };
+    }
+    return null;
   }
   // What to look at before saving. It's the same list whether the count is over or short: only the owner is told that here.
   function draftFix(d){
@@ -8910,6 +9096,7 @@
   function padAsk(q){
     const words = askWords(q), said = ' ' + words.join(' ') + ' ', p = pad(), d = padDraft(), any = re => re.test(said), how = any(/ (how (do|can|to|should|would)|what (do|should)) /);
     if(!words.length && !/\d/.test(q)) return null;
+    const note = noteAsk(q, words, said); if(note) return note;
     const plain = mathPlain(q).trim();
     if(/^(put it in|open|send it to|submit (it|this)?( to| in)?|fill in|put this in|take me to|save it (in|to))( the| my)? daily reports?$/.test(words.join(' ')) || (d && any(/^ (submit|save|put|send) (it|this|the report|my report)( now| please| in| there)? $/))) return !d ? null : draftItems(d).some(x => x.v === undefined) ? draftSay(d, 'Not yet, something is missing. ') : { text: `I've filled in the ${draftName(d)} report. Check it, then tap Save.`, lines: [], next: [], put: { card: 'count', day: d.day, part: d.part, fill: d.got } };
     if(any(/^ (leave it|stop|finish later|leave it for later|later|pause)( for later| for now| now)? $/) && d && d.ask){ d.ask = null; padSave(); return { text: `Kept. Say "continue my report" when you are ready.`, lines: [], next: ['Continue my report'] }; }
@@ -8941,7 +9128,12 @@
           d.got[at.ask] = at.ask === 'cash' ? (up && [].concat(was || []).length < CASH_BOXES_MAX ? [].concat(was || [], +move[2]) : [to]) : to; padSave(); return draftSay(d);
         }
       }
-      const why = draftWhy(d, q, said) || draftSent(d, q, said); if(why) return why;
+      const had = JSON.stringify(d.facts || []), why = draftBefore(d, q, said) || draftWhy(d, q, said) || draftSent(d, q, said) || draftSoFar(d, said);
+      if(why){
+        // Something was settled: it goes to the next person with the report.
+        if(JSON.stringify(d.facts || []) !== had) why.say = 'Noted. When you save this in Daily Reports, I will pass it on to the next person.';
+        return why;
+      }
       const named = padNamed(q, d);
       if(named){
         if(named.which) return { text: `Which ${named.which}?`, lines: draftItems(d).filter(x => x.name.toLowerCase().startsWith(named.which)).map(x => x.name), next: [] };
@@ -9514,6 +9706,7 @@
     if(!$('#askForm')){
       body._html = 'ask';
       body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><input type="text" id="askBox" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question" /><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
+      const brief = !askBusy && handBrief(); if(brief && !askLog.some(m => m.hand === brief.hand)) askLog.push(brief);
       $('#askBox').addEventListener('input', askTyped);
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; ask(q); } });
     }
@@ -9673,6 +9866,8 @@
     if(key.startsWith('none:')) return `${where}No reports were entered ${low(x.sub)}.`;
     if(key.startsWith('report:')) return b ? `${where}The ${a} report is ${low(x.title).replace('+', '')}. ${b} saved it.` : `${where}The ${x.title.replace(/ (report saved|balanced)$/, '')} report ${/balanced$/.test(x.title) ? 'balanced' : 'is in'}. ${x.sub} saved it.`;
     if(key.startsWith('deleted:')) return `${where}${a} deleted ${x.title.startsWith('Transactions') ? 'transactions' : 'a transaction'}: ${String(x.sub).slice(a.length + 3)}.`;
+    if(key.startsWith('hand:')) return `${b} was ${handShort(x.title)} in the ${a} report, before you.`;
+    if(key.startsWith('note:')) return `${a} left a note: “${String(x.sub).slice(a.length + 3)}”`;
     if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
     return `${where}${x.who ? x.who + ' ' : ''}${x.title}${x.sub ? `. ${x.sub}` : ''}.`;
   }
@@ -9698,7 +9893,7 @@
   function openMind(){
     const m = mindOn; mindDone(); drawMind();
     openSheet('ask');
-    if(!m) return;
+    if(!m || (m.note && /\|(hand|note):/.test(m.note.key) && askLog.some(x => x.hand))) return;
     const more = m.more ? [`There ${m.more === 1 ? 'is 1 more' : `are ${m.more} more`} in Notifications, at the bell.`] : [];
     askLog.push({ text: m.text, lines: more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     drawAsk();

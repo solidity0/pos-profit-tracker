@@ -482,6 +482,38 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check("the next morning is counted from blank when someone else closed", /Taking over from Boss, who saved Night/.test(await text(sp, '#countHint')) && (await sp.inputValue('#countFields input[data-key="cash:0"]')) === '', await text(sp, '#countHint'));
   await fillCount(sp, { 'cash:0': 700, 't:Opay': 888 }); await zeros(sp); await wait(400); await twice(sp, '#countSaveBtn');
   check('...and compared with what they left', await until(async()=> /(more|less) than handed over[\s\S]*Night, .* total \(Boss\)₦1,665[\s\S]*Helper opened with/.test(await text(sp, '#countResult'))), await text(sp, '#countStatus') + await text(sp, '#countResult'));
+  // ---------- what the next person is told ----------
+  const less = by => emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '1600' }, by: str(by), atMs: { integerValue: String(Date.now() - 3600000) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} },
+    from: { mapValue: { fields: { day: str(ymd(-1)), part: str('evening'), by: str(STAFF), total: { integerValue: '6670' }, profit: { integerValue: '0' } } } } } } } });
+  await less(OWNER);
+  await op.click('#countPart button[data-val="opening"]');
+  check('whoever saved the report can leave a note for the next person', await until(()=> op.isVisible('#handNoteBtn')) && !(await op.$('.hand-brief')) && !(await sp.$('#handNoteBtn')));
+  await op.click('#handNoteBtn');
+  check('...in Ask Ledger, which asks what to say', await until(async()=> /What should I tell the next person\?/.test(await text(op, '#askLog'))), await text(op, '#askLog').catch(String));
+  await op.fill('#askBox', ''); await op.type('#askBox', 'a customer sent 5100 and has not collected'); await op.click('#askForm button');
+  check('...and keeps it', await until(async()=> /Kept\. I will tell the next person\.“A customer sent 5,100 and has not collected”/.test(await text(op, '#askLog'))), await text(op, '#askLog'));
+  await op.locator('#askLog').screenshot({ path: path.join(OUT, 'note-left.png') });
+  await sp.click('#countPart button[data-val="afternoon"]');
+  const toldBrief = /Boss was short by ₦[\d,]+ in the Morning report\.[\s\S]*before you took over[\s\S]*Boss, \d{1,2}:\d{2} [ap]m: “A customer sent 5,100 and has not collected”/;
+  check('the next person is told of the shortage and the note, over the report they are to count', await until(async()=> toldBrief.test(await text(sp, '#countHandover .hand-brief'))), await text(sp, '#countHandover'));
+  await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-report.png') });
+  check('...it speaks first about it, in the corner', await until(async()=> /Boss/.test(await text(sp, '#mindText')) && await sp.isVisible('#mindCard')), await text(sp, '#mindText'));
+  await sp.screenshot({ path: path.join(OUT, 'brief-corner.png') });
+  await sp.click('#mindBtn');
+  check('...and in Ask Ledger, once', await until(async()=> toldBrief.test(await text(sp, '#askLog'))) && (await sp.$$('#askLog .ask-it')).length === 1, await text(sp, '#askLog'));
+  await sp.screenshot({ path: path.join(OUT, 'brief-chat.png') });
+  await sp.click('#askLog [data-ask="Got it"]');
+  check('Got it puts it away', await until(async()=> /Good, Helper/.test(await text(sp, '#askLog'))) && await until(async()=> !(await sp.$('.hand-brief'))));
+  await sp.fill('#askBox', 'now leave a note for the next staff that the gate key is with the guard'); await sp.click('#askForm button');
+  check('staff leave one by asking for it', await until(async()=> /I will tell the next person\.“The gate key is with the guard”/.test(await text(sp, '#askLog'))), await text(sp, '#askLog'));
+  await sp.click('#sheetClose'); await until(async()=> !(await sp.isVisible('#sheet'))); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); await wait(400);
+  await op.click('#countPart button[data-val="afternoon"]');
+  check('...and the owner sees it too, with who left it', await until(async()=> /Helper left you a note\.Helper, .*“The gate key is with the guard”/.test(await text(op, '.hand-brief'))), await text(op, '#countHandover'));
+  await op.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-phone.png') });
+  await op.click('#handGotBtn'); check('...until they tap Got it', await until(async()=> !(await op.$('.hand-brief'))));
+  await sp.reload(); await until(()=> sp.isVisible('#appWrap')); await card(sp, 'count'); await until(async()=> /1,600/.test(await text(sp, '#countHistory')));
+  check('...and it stays away after Ledger is opened again', !(await sp.$('.hand-brief')), await text(sp, '#countHandover'));
+  await op.click('#countPart button[data-val="opening"]');
   // ---------- reports lock: staff after 10 minutes, the owner after 2 hours ----------
   const seedMorning = atMs => emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '4321' }, by: str(STAFF), atMs: { integerValue: String(Math.round(atMs)) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} } } } } });
   await op.click('#countPart button[data-val="opening"]');

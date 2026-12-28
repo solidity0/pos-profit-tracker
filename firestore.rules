@@ -305,6 +305,29 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Notes for whoever takes over next. Anyone on the team leaves one as themselves, with the
+      // server's time. Nobody can reword one: each person only marks that they have read it, and
+      // whoever wrote it (or the owner) can take it down.
+      match /notes/{id} {
+        function note() { return request.resource.data; }
+        allow read: if isMemberOf(b);
+        allow create: if isMemberOf(b)
+          && note().keys().hasOnly(['text', 'by', 'at', 'to', 'about', 'seen', 'done'])
+          && note().by == request.auth.uid
+          && note().at == request.time
+          && note().text is string && note().text.size() > 0 && note().text.size() <= 600
+          && (note().to == null || (note().to is string && note().to.size() <= 128))
+          && (note().about == null || (note().about is string && note().about.size() <= 40))
+          && note().seen == {} && note().done == false;
+        allow update: if isMemberOf(b)
+          && ((note().diff(resource.data).affectedKeys().hasOnly(['seen'])
+                && note().seen.diff(resource.data.seen).affectedKeys().hasOnly([request.auth.uid])
+                && note().seen[request.auth.uid] == request.time)
+            || (note().diff(resource.data).affectedKeys().hasOnly(['done']) && note().done == true
+                && (resource.data.by == request.auth.uid || isOwnerOf(b))));
+        allow delete: if false;
+      }
+
       // Fee rates and tips: the team reads, only the owner changes.
       match /settings/{doc} {
         allow read: if isMemberOf(b);
