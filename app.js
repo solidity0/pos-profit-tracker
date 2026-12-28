@@ -8943,7 +8943,8 @@
   // leave. Each is shown until it's answered with "Got it".
   const NOTE_KEEP_MS = 48 * 3600e3;
   const noteOpen = (all) => notes.filter(n => !n.done && n.by !== currentUser.uid && (!n.to || n.to === currentUser.uid || role === 'owner') && (all || !(n.seen || {})[currentUser.uid]) && n.atMs > Date.now() - NOTE_KEEP_MS).sort((a, b)=> a.atMs - b.atMs);
-  const handShort = (text, part) => `handed over ${(text.match(/₦[\d,.]*\d/) || ['less'])[0]} less than expected in the ${part} report`;
+  // It's less than what was on record before that report, not less than the report itself.
+  const handShort = (who, text, part) => `The amount received from ${who} was ${(text.match(/₦[\d,.]*\d/) || [''])[0]} less than the amount recorded before the ${part} report.`;
   // A note keeps its writer's words; only its amounts, its ending and its full stop are put right.
   const noteTidy = text => text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.');
   // The first line of a note says whose it is.
@@ -8962,8 +8963,8 @@
     if(!countsReady || !pendingReady) return null;
     const h = handFacts(all), l = noteOpen(all); if(!h && !l.length) return null;
     const who = [...new Set(l.map(n => nameFor(n.by)))], own = n => `${nameFor(n.by)}'s note${n.to && n.to !== currentUser.uid ? ` for ${nameFor(n.to)}` : ''} (${handAt(n.atMs)}):\n“${n.text}”`;
-    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: h ? 'Handover alert' : 'Handover', text: h ? `${h.who} ${handShort(h.v.text, PART_NAMES[h.part])}.` : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
-      lines: [...(h ? [`This report was saved at ${handAt(h.at)}, before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Please count all the cash and check each terminal before you start your shift, so that your report begins with the correct balances.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
+    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: h ? 'Handover Alert' : 'Handover', text: h ? handShort(h.who, h.v.text, PART_NAMES[h.part]) : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
+      lines: [...(h ? [`The ${PART_NAMES[h.part]} report was saved at ${handAt(h.at)}, before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Please count all the cash and check each terminal before you start your shift, so that your report begins with the correct balances.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
   }
   function handGot(){
     const h = handFacts(), l = noteOpen(), p = pad(); if(!h && !l.length) return false;
@@ -9870,7 +9871,7 @@
     if(key.startsWith('none:')) return `${where}No reports were entered ${low(x.sub)}.`;
     if(key.startsWith('report:')) return b ? `${where}The ${a} report is ${low(x.title).replace('+', '')}. ${b} saved it.` : `${where}The ${x.title.replace(/ (report saved|balanced)$/, '')} report ${/balanced$/.test(x.title) ? 'balanced' : 'is in'}. ${x.sub} saved it.`;
     if(key.startsWith('deleted:')) return `${where}${a} deleted ${x.title.startsWith('Transactions') ? 'transactions' : 'a transaction'}: ${String(x.sub).slice(a.length + 3)}.`;
-    if(key.startsWith('hand:')) return `${b} ${handShort(x.title, a)}, before you took over.`;
+    if(key.startsWith('hand:')) return handShort(b, x.title, a);
     if(key.startsWith('note:')) return `${a} left a note: “${String(x.sub).slice(a.length + 3)}”`;
     if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
     return `${where}${x.who ? x.who + ' ' : ''}${x.title}${x.sub ? `. ${x.sub}` : ''}.`;
