@@ -9384,25 +9384,36 @@
   // ---------- A message of one's own: a draft, sent, changed or deleted ----------
   // It's one object, shown in the chat. Changing one that was sent takes the old one back and sends the new one.
   let mailLast = null;
+  // A sent message can be changed or deleted for 10 minutes, counted from when it first went.
+  // A reminder can be for as long as it stands, since its time may be hours away.
+  const MAIL_EDIT_MS = 10 * 60000, MAIL_LATE = "It was sent more than 10 minutes ago, so it can't be changed or deleted. You can send a new message.";
+  const mailOpen = x => x.state === 'draft' || isRemind(x) || Date.now() - (x.first || x.at) < MAIL_EDIT_MS;
+  let mailLock = null;
+  function mailTick(){ // Edit and Delete go away on their own
+    clearTimeout(mailLock); const l = askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).filter(x => x.state === 'sent' && !isRemind(x) && mailOpen(x)); if(!l.length) return;
+    const go = ()=>{ if(sheet !== 'ask' || !$('#askLog')) return; if(document.querySelector('#askLog .armed, .mail-box')) mailLock = setTimeout(go, 3000); else drawAsk(); };
+    mailLock = setTimeout(go, Math.max(1000, Math.min(...l.map(x => (x.first || x.at) + MAIL_EDIT_MS)) - Date.now() + 200));
+  }
   const mailNew = x => mailLast = { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: Date.now(), about: 'msg:', state: 'draft', ids: [], ...x };
   const mailNotes = x => notes.filter(n => x.ids.includes(n.id));
   function mailSeen(x){ const l = mailNotes(x), who = x.to || remindTeam(), read = who.filter(u => l.some(n => (!n.to || n.to === u) && (n.seen || {})[u])); return !read.length ? '' : who.length === 1 ? `${nameFor(read[0])} has read it.` : `Read by ${read.map(nameFor).join(', ')}.`; }
   function mailSend(x){
     if(NOTE_SECRET.test(x.text)){ x.warn = "I won't pass on a PIN or a password. Take it out first."; return false; }
-    x.warn = ''; x.ids = (x.to || [null]).map(u => saveNote(x.text, u, x.about)); x.state = 'sent'; x.at = Date.now(); mailLast = x;
+    x.warn = ''; x.ids = (x.to || [null]).map(u => saveNote(x.text, u, x.about)); x.state = 'sent'; x.at = Date.now(); x.first = x.first || x.at; mailLast = x;
     // Money a customer has not collected is asked about until it's settled, as it is for a note.
     const one = role !== 'owner' && manyOne(x.text, dayKey(new Date())); if(one && one.open && [0, 1, 2, 4].some(i => REASONS[i].re.test(` ${askWords(x.text).join(' ')} `))) caseKeep([{ a: one.a, text: one.fact, open: 1 }]);
     return true;
   }
   function mailBack(x){ x.ids.forEach(noteDrop); notes.forEach(n =>{ if(x.ids.includes(n.id)) n.done = true; }); }
   function mailChange(x, text){
+    if(!mailOpen(x)){ x.warn = MAIL_LATE; delete x.edit; return false; }
     text = noteTidy(text.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase()));
     if(!text.replace(/[^a-z0-9]/gi, '')){ x.warn = 'Type the message first.'; return false; }
     if(NOTE_SECRET.test(text)){ x.warn = "I won't pass on a PIN or a password. Take it out first."; return false; }
     if(text !== x.text && x.state === 'sent'){ const read = mailSeen(x); mailBack(x); if(/^remind:once/.test(x.about) && +x.about.split(':')[2] <= Date.now()) x.about = `remind:once:${Date.now()}`; x.text = text; mailSend(x); x.note = read ? 'They had read the old one. The new one shows to them again.' : ''; x.changed = true; }
     x.text = text; x.warn = ''; delete x.edit; return true;
   }
-  function mailDrop(x){ if(x.state === 'sent'){ x.note = mailSeen(x) ? 'They had read it already. It is gone from their Ledger now.' : 'They had not read it.'; mailBack(x); } else x.note = 'It was not sent.'; x.state = 'gone'; delete x.edit; }
+  function mailDrop(x){ if(!mailOpen(x)){ x.warn = MAIL_LATE; return; } if(x.state === 'sent'){ x.note = mailSeen(x) ? 'They had read it already. It is gone from their Ledger now.' : 'They had not read it.'; mailBack(x); } else x.note = 'It was not sent.'; x.state = 'gone'; delete x.edit; }
   function mailTitle(x){
     const who = remindNames(x.to), it = isRemind(x) ? 'Reminder' : 'Message';
     return x.state === 'gone' ? `${it} deleted.` : x.edit !== undefined ? `${it} to ${who}:` : x.state === 'draft' ? `Send this to ${who}?` : x.changed ? `${it} to ${who} changed.` : x.said || `Sent to ${who}.`;
@@ -9412,23 +9423,23 @@
     if(x.state === 'gone') return `<small class="ask-say">${escapeHtml(x.note)}</small>`;
     if(x.edit !== undefined) return `<textarea class="mail-box" data-mailbox="${x.k}" maxlength="590" rows="4" aria-label="Your message">${escapeHtml(x.edit)}</textarea>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}<div class="ask-acts">${act('save', x.state === 'draft' ? 'Save' : 'Save and send', 'main')}${act('cancel', 'Cancel')}</div>`;
     const live = x.state === 'draft' || Date.now() - x.at < 60000 || mailNotes(x).length > 0, more = x.state === 'draft' ? '' : [x.note, isRemind(x) ? x.how : mailSeen(x) || (live ? 'Not read yet.' : ''), shopList().length > 1 && role === 'owner' ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean).join(' ');
-    return `<blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}${more ? `<small class="ask-say">${escapeHtml(more)}</small>` : ''}<div class="ask-acts">${x.state === 'draft' ? act('send', 'Send', 'main') : ''}${act('edit', 'Edit')}${x.state === 'draft' && x.raw && x.raw !== x.text ? act('raw', 'My words') : ''}${act('drop', 'Delete')}</div>`.replace(/<div class="ask-acts">.*<\/div>$/, all => live ? all : '');
+    return `<blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}${more ? `<small class="ask-say">${escapeHtml(more)}</small>` : ''}<div class="ask-acts">${x.state === 'draft' ? act('send', 'Send', 'main') : ''}${act('edit', 'Edit')}${x.state === 'draft' && x.raw && x.raw !== x.text ? act('raw', 'My words') : ''}${act('drop', 'Delete')}</div>`.replace(/<div class="ask-acts">.*<\/div>$/, all => live && mailOpen(x) ? all : '');
   }
   // In a chat, one's own message is a bubble with its state under it.
   function mailMine(x){
     if(x.state === 'gone') return `<div class="ask-mine"><small>Message deleted. ${escapeHtml(x.note)}</small></div>`;
     if(x.edit !== undefined) return `<div class="ask-mine editing">${mailHtml(x)}</div>`;
-    const live = Date.now() - x.at < 60000 || mailNotes(x).length > 0; return `<div class="ask-mine"><div class="ask-me">${escapeHtml(x.text)}</div><small>${mailSeen(x) ? 'Read' : 'Sent'}${x.changed ? ', edited' : ''}${live ? ` <button type="button" data-mail="edit" data-id="${x.k}">Edit</button> <button type="button" data-mail="drop" data-id="${x.k}">Delete</button>` : ''}</small></div>`;
+    const live = Date.now() - x.at < 60000 || mailNotes(x).length > 0; return `<div class="ask-mine"><div class="ask-me">${escapeHtml(x.text)}</div><small>${mailSeen(x) ? 'Read' : 'Sent'}${x.changed ? ', edited' : ''}${live && mailOpen(x) ? ` <button type="button" data-mail="edit" data-id="${x.k}">Edit</button> <button type="button" data-mail="drop" data-id="${x.k}">Delete</button>` : ''}${x.warn ? `<br><span role="alert">${escapeHtml(x.warn)}</span>` : ''}</small></div>`;
   }
   const mailFind = k => askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.k === k);
   function mailTap(b){
     const x = mailFind(b.dataset.id), k = b.dataset.mail; if(!x) return;
     askAt = Date.now();
     if(k === 'drop' && x.state === 'sent') return armTapTwice(b, 'Delete', 'Tap again', ()=>{ mailDrop(x); drawAsk(); });
-    if(k === 'send') mailSend(x); else if(k === 'edit'){ x.edit = x.text; x.warn = ''; } else if(k === 'cancel'){ delete x.edit; x.warn = ''; } else if(k === 'raw'){ x.text = x.raw; x.raw = ''; } else if(k === 'drop') mailDrop(x);
+    if(k === 'send') mailSend(x); else if(k === 'edit'){ if(mailOpen(x)){ x.edit = x.text; x.warn = ''; } else x.warn = MAIL_LATE; } else if(k === 'cancel'){ delete x.edit; x.warn = ''; } else if(k === 'raw'){ x.text = x.raw; x.raw = ''; } else if(k === 'drop') mailDrop(x);
     else if(k === 'save') mailChange(x, x.edit);
     drawAsk(); const one = document.querySelector(`#askLog [data-id="${x.k}"]`); if(one) one.closest('.ask-it, .ask-mine').scrollIntoView({ block: 'nearest' }); // its buttons too
-    if(k === 'edit'){ const box = document.querySelector(`[data-mailbox="${x.k}"]`); box.focus(); box.setSelectionRange(box.value.length, box.value.length); box.scrollIntoView({ block: 'center' }); }
+    const box = k === 'edit' && document.querySelector(`[data-mailbox="${x.k}"]`); if(box){ box.focus(); box.setSelectionRange(box.value.length, box.value.length); box.scrollIntoView({ block: 'center' }); }
   }
   document.addEventListener('click', e =>{
     const b = e.target.closest('[data-mail], #sheet [data-pass], [data-chat-end]'); if(!b || !role) return;
@@ -9475,10 +9486,10 @@
     }
     if(!x){ const n = notes.filter(n => !n.done && isPass(n) && n.by === currentUser.uid).sort((a, b)=> a.atMs - b.atMs).pop(); if(!n) return say('You have no message to change or delete.'); x = mailOf(n); }
     mailLast = x;
-    if(/^(delete|remove|unsend|take)/i.test(m[1])){ if(text) return null; mailDrop(x); } else if(text) mailChange(x, text); else { x.edit = x.text; x.warn = ''; }
+    if(/^(delete|remove|unsend|take)/i.test(m[1])){ if(text) return null; mailDrop(x); } else if(!mailOpen(x)) x.warn = MAIL_LATE; else if(text) mailChange(x, text); else { x.edit = x.text; x.warn = ''; }
     return show(x);
   }
-  const mailOf = n => mailFind2(n.id) || { k: n.id, at: Date.now(), to: n.to ? [n.to] : null, text: n.text, raw: '', about: n.about, state: 'sent', ids: [n.id], said: `To ${n.to ? nameFor(n.to) : 'all staff'}, ${handAt(n.atMs)}:` };
+  const mailOf = n => mailFind2(n.id) || { k: n.id, at: Date.now(), first: n.atMs || Date.now(), to: n.to ? [n.to] : null, text: n.text, raw: '', about: n.about, state: 'sent', ids: [n.id], said: `To ${n.to ? nameFor(n.to) : 'all staff'}, ${handAt(n.atMs)}:` };
   const mailFind2 = id => mailLast && mailLast.ids.includes(id) ? mailLast : askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.ids.includes(id));
   function passAsk(q){
     const own = role === 'owner', p = pad(), clean = q.trim().replace(/\s+/g, ' '), said = ` ${askWords(clean).join(' ')} `, say = (text, lines, next) => ({ text, tag: 'Message', lines: lines || [], next: next || [] });
@@ -11087,7 +11098,7 @@
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; const to = passMode() && passDirect(q); if(!to) return ask(q); askLog.push(...(to.mine ? [to] : [{ me: true, text: q }, to])); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500); drawAskEnd(); } });
     }
     const log = $('#askLog'), was = document.activeElement, box = was && was.dataset && was.dataset.mailbox, at = box && [was.selectionStart, was.selectionEnd], html = askHtml(), mode = passMode();
-    log.innerHTML = log._html = html; log.querySelectorAll('.mail-box').forEach(fitBox); chatSave(); $('#askClear').hidden = !chatKept().length;
+    log.innerHTML = log._html = html; log.querySelectorAll('.mail-box').forEach(fitBox); mailTick(); chatSave(); $('#askClear').hidden = !chatKept().length;
     if(box){ const again = document.querySelector(`[data-mailbox="${box}"]`); if(again){ again.focus({ preventScroll: true }); again.setSelectionRange(...at); } }
     $('#askMode').hidden = !mode; $('#askMode').innerHTML = mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
     $('#askBox').placeholder = mode ? `Message ${mode.who}` : 'Ask a question'; $('#askBox').maxLength = mode ? 500 : 200; $('#askBox').setAttribute('aria-label', mode ? `Message to ${mode.who}` : 'Your question');
