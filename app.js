@@ -4498,7 +4498,7 @@
   let lastToday = dayKey(new Date());
 
   function stopCashListeners(){
-    cashUnsubs.forEach(u => u()); cashUnsubs = []; cashFromPhone = ()=>{};
+    cashUnsubs.forEach(u => u()); cashUnsubs = []; padSeen = null; clearTimeout(padTimer); cashFromPhone = ()=>{};
     pendingOpen = []; pendingRecent = []; counts = {}; notes = [];
     pendingReady = countsReady = cashError = false; renderReminders();
     pendingPartId = pendingEditId = pendingRemindId = pendingAsk = null; countFormKey = ''; countEditing = false;
@@ -4524,7 +4524,9 @@
         noteParts[0] = snap; notesIn();
       }, ()=>{ noteParts[0] = null; notesIn(); }),
       // Reminders are kept until they're stopped, however long ago they were set.
-      fb.onSnapshot(fb.query(bcol('notes'), fb.where('about', '>=', 'remind:'), fb.where('about', '<', 'remind;')), snap =>{ noteParts[1] = snap; notesIn(); }, ()=>{})
+      fb.onSnapshot(fb.query(bcol('notes'), fb.where('about', '>=', 'remind:'), fb.where('about', '<', 'remind;')), snap =>{ noteParts[1] = snap; notesIn(); }, ()=>{}),
+      // This person's own calculations, from their other devices.
+      fb.onSnapshot(bdoc('pads', currentUser.uid), { includeMetadataChanges: true }, padIn.bind(null, padKey()), ()=>{ padSeen = null; })
     ];
     $('#pendingGiven').value = lastToday;
     $('#countDay').value = lastToday;
@@ -6162,7 +6164,7 @@
               if(uname) batch.delete(fb.doc(fb.db, 'usernames', uname));
             }
             return batch.commit();
-          }).then(()=> logActivity('staff_deleted', who)).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
+          }).then(()=>{ logActivity('staff_deleted', who); fb.deleteDoc(bdoc('pads', uid)).catch(()=>{}); }).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
         });
       });
     });
@@ -8761,9 +8763,9 @@
     }catch(e){ return { text: "I couldn't look that up just now. Check your internet connection and ask again.", lines: [], next }; }
   }
   // ---------- The desk: sums kept, and a report worked out before it is saved ----------
-  // Each person's own, on this phone: nobody else sees it, the owner included, and nothing here is a record of the
-  // shop. A draft only fills in the Daily Reports form. Saving it is still done there, by the person who counted.
-  const PAD_SUMS = 60, PAD_DAYS = 30;
+  // Each person's own, on every phone and computer they sign in on: nobody else sees it, the owner included, and nothing
+  // here is a record of the shop. The sums and named figures are shared between them; a draft stays where it was started. A draft only fills in the Daily Reports form. Saving it is still done there, by the person who counted.
+  const PAD_SUMS = 60, PAD_DAYS = 30, PAD_NAMES = 40;
   let padCopy = null, padFor = '';
   const padKey = () => `ledger_pad_${bizId}_${currentUser.uid}`;
   function pad(){
@@ -8772,20 +8774,69 @@
       try{ padCopy = JSON.parse(localStorage.getItem(padFor)); }catch(e){}
       padCopy = Object.assign({ sums: [], names: {}, figures: [], draft: null, on: 0 }, padCopy);
       padCopy.sums = padCopy.sums.filter(x => x.atMs > Date.now() - PAD_DAYS * 86400e3);
+      padCopy.sums.forEach(x =>{ if(!x.id) x.id = padId(padCopy, x.atMs); }); padCopy.gone = padCopy.gone || {};
       const l = padCopy.sums[padCopy.sums.length - 1]; if(l && l.v !== undefined) mathLast = { v: l.v, money: l.money };
     }
     return padCopy;
   }
-  function padSave(){ try{ localStorage.setItem(padFor, JSON.stringify(padCopy)); }catch(e){} }
+  function padSave(){ padStore(); if(padSeen){ clearTimeout(padTimer); padTimer = setTimeout(()=> padSync(false), 250); } }
+  const padStore = ()=>{ try{ localStorage.setItem(padFor, JSON.stringify(padCopy)); }catch(e){} };
+  const padId = (p, atMs) =>{ let i = atMs; while(p.sums.some(x => x.id === 's' + i)) i++; return 's' + i; };
+  // The same sums on this person's other devices. Each one is kept by its own id, so two devices adding or removing at the
+  // same time, or while offline, don't undo each other. up: the server has it. gone: removed here, until the server agrees.
+  let padSeen = null, padTimer = null;
+  function padIn(key, snap){
+    if(key !== padKey()) return;
+    padSeen = (snap.exists() && snap.data().items) || {};
+    padSync(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
+  }
+  function padSync(sure){
+    if(!padSeen || !currentUser) return;
+    const p = pad(), was = padShape(p), send = {}, here = {};
+    p.sums.forEach(x => here[x.id] = x); Object.keys(p.names).forEach(k => here['n:' + k] = p.names[k]);
+    const drop = id =>{ if(id.startsWith('n:')) delete p.names[id.slice(2)]; else p.sums = p.sums.filter(x => x.id !== id); };
+    Object.keys(padSeen).forEach(id =>{
+      const far = padSeen[id], near = here[id];
+      if(p.gone[id] && p.gone[id] >= far.atMs) send[id] = null;
+      else if(!near || far.atMs > (near.atMs || 0)){ drop(id); if(id.startsWith('n:')) p.names[id.slice(2)] = { ...far, up: 1 }; else p.sums.push({ ...far, id, up: 1 }); }
+      else if(far.atMs < near.atMs) send[id] = near;
+      else if(sure) near.up = 1;
+    });
+    Object.keys(here).forEach(id =>{ if(padSeen[id]) return; if(!here[id].up) send[id] = here[id]; else if(sure) drop(id); });
+    if(sure) Object.keys(p.gone).forEach(id =>{ if(!padSeen[id]) delete p.gone[id]; });
+    p.sums.sort((a, b)=> a.atMs - b.atMs);
+    const keep = p.sums.filter(x => x.atMs > Date.now() - PAD_DAYS * 86400e3).slice(-PAD_SUMS), names = Object.keys(p.names).sort((a, b)=> (p.names[a].atMs || 0) - (p.names[b].atMs || 0)).slice(0, -PAD_NAMES);
+    p.sums.filter(x => !keep.includes(x)).map(x => x.id).concat(names.map(k => 'n:' + k)).forEach(id =>{ drop(id); delete send[id]; if(padSeen[id]) send[id] = null; });
+    padStore();
+    if(Object.keys(send).length){
+      const items = {}; Object.keys(send).forEach(id =>{ if(!send[id]){ items[id] = fb.deleteField(); return; } const { up, id: own, ...x } = send[id]; items[id] = JSON.parse(JSON.stringify({ atMs: 1, ...x })); });
+      fb.setDoc(bdoc('pads', currentUser.uid), { items }, { merge: true }).catch(()=>{});
+    }
+    if(padShape(p) !== was){ if(!(p.on > Date.now() - 30 * 60000)) padLastSum(p); padCards(); }
+  }
+  const padShape = p => JSON.stringify([p.sums.map(x => x.id), p.names]);
+  function padLastSum(p){ const l = p.sums[p.sums.length - 1]; mathLast = l && l.v !== undefined ? { v: l.v, money: l.money } : null; }
+  // Takes sums (and named figures) out, here and on the person's other devices.
+  function padDrop(ids){
+    const p = pad();
+    ids.forEach(id =>{ const x = id.startsWith('n:') ? p.names[id.slice(2)] : p.sums.find(s => s.id === id); if(x) p.gone[id] = Math.max(Date.now(), x.atMs || 1); if(id.startsWith('n:')) delete p.names[id.slice(2)]; });
+    p.sums = p.sums.filter(x => !ids.includes(x.id)); padLastSum(p); padSave(); padCards();
+  }
+  // Cards already in the chat follow what is left.
+  function padCards(){
+    if(!askBusy && askLog.every(m => m.kept)) askLog = padRecap();
+    else askLog.forEach(m =>{ if(!m.pads) return; const l = pad().sums.filter(x => m.pads.includes(x.id)); if(l.length !== m.pads.length || m.named) Object.assign(m, l.length ? padShow(l, m.padWhen) : { text: 'No calculations left.', rows: [], lines: [], say: '', pads: [], named: false }); });
+    if(sheet === 'ask' && $('#askLog')) $('#askLog').innerHTML = askHtml();
+  }
   // Every sum answered is kept, with when it was done.
   function padKeep(sum){
     const p = pad(); if(sum.last) mathLast = sum.last;
     if(p.on) p.on = Date.now();
-    p.sums.push({ q: sum.q, text: sum.text, how: sum.lines.find(l => / = /.test(l)) || sum.lines[0] || '', atMs: Date.now(), ...(sum.last || {}) });
+    p.sums.push({ id: padId(p, Date.now()), q: sum.q, text: sum.text, how: sum.lines.find(l => / = /.test(l)) || sum.lines[0] || '', atMs: Date.now(), ...(sum.last || {}) });
     p.sums = p.sums.slice(-PAD_SUMS); padSave();
   }
   const padMoney = (v, money) => money ? (v < 0 ? '−' : '') + fmt(Math.abs(v)) : mathShow(v);
-  const padRow = x => [x.how && x.how.length < 60 ? x.how.replace(/ = .*$/, '') : x.q, x.text.length < 40 ? x.text : padMoney(x.v, x.money)];
+  const padRow = x => [x.how && x.how.length < 60 ? x.how.replace(/ = .*$/, '') : x.q, x.text.length < 40 ? x.text : padMoney(x.v, x.money), 0, x.id];
   const PAD_NEXT = ['Show my calculations', 'Work out my report'];
   // ---- the report draft ----
   const draftName = d => PART_NAMES[d.part];
@@ -9512,8 +9563,11 @@
     const l = p.sums.filter(x => !when || !when.day || (x.atMs >= +when.from && x.atMs < +when.to)), at = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? `at ${logTimeFormat.format(new Date(ms))}` : `on ${stampText(ms)}`;
     if(!l.length) return { text: when && when.day && p.sums.length ? `You calculated nothing ${when.label}.` : "You haven't calculated anything here yet.", lines: ['Type a sum and I will keep it.'], next: ['Let me calculate here first'] };
     if(one){ const x = l[l.length - 1]; if(x.v !== undefined) mathLast = { v: x.v, money: x.money }; return { text: `You got ${x.text.replace(/\.$/, '')} ${at(x.atMs)}.`, lines: [x.how || x.q], next: ['Show my calculations'] }; }
-    const show = l.slice(-12);
-    return { text: `${l.length === 1 ? 'Your calculation' : `Your ${l.length > 12 ? 'last 12' : l.length} calculations`}${when && when.day ? ' ' + when.label : ''}:`, tag: 'Calculations', rows: show.map(padRow), lines: [`The first here was done ${at(show[0].atMs)}, the last ${at(show[show.length - 1].atMs)}.`, ...Object.keys(p.names).slice(-6).map(k => `${k[0].toUpperCase() + k.slice(1)}: ${padMoney(p.names[k].v, p.names[k].money)}`)], say: 'Only you can see these. They are your own sums, not records of the shop.', next: [...(padDraft() ? ['Continue my report'] : ['Work out my report']), 'Clear my calculations'] };
+    return { ...padShow(l, when && when.day ? ' ' + when.label : ''), next: [...(padDraft() ? ['Continue my report'] : ['Work out my report']), 'Clear my calculations'] };
+  }
+  function padShow(l, label){
+    const p = pad(), show = l.slice(-12), at = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? `at ${logTimeFormat.format(new Date(ms))}` : `on ${stampText(ms)}`;
+    return { pads: l.map(x => x.id), padWhen: label, named: Object.keys(p.names).length > 0, text: `${l.length === 1 ? 'Your calculation' : `Your ${l.length > 12 ? 'last 12' : l.length} calculations`}${label || ''}:`, tag: 'Calculations', rows: show.map(padRow), lines: [show.length === 1 ? `Done ${at(show[0].atMs)}.` : `The first here was done ${at(show[0].atMs)}, the last ${at(show[show.length - 1].atMs)}.`, ...Object.keys(p.names).slice(-6).map(k => `${k[0].toUpperCase() + k.slice(1)}: ${padMoney(p.names[k].v, p.names[k].money)}`)], say: 'Only you can see these. They are your own sums, not records of the shop.' };
   }
   // Figures a sum may use by name: the shop's, and the ones this person named.
   const askKnown = () => Object.assign({}, askSums, Object.fromEntries(Object.entries(pad().names).map(([k, x]) => [k, () => x])));
@@ -9525,7 +9579,14 @@
     const plain = mathPlain(q).trim();
     if(/^(put it in|open|send it to|submit (it|this)?( to| in)?|fill in|put this in|take me to|save it (in|to))( the| my)? daily reports?$/.test(words.join(' ')) || (d && any(/^ (submit|save|put|send) (it|this|the report|my report)( now| please| in| there)? $/))) return !d ? null : draftItems(d).some(x => x.v === undefined) ? draftSay(d, 'Not yet, something is missing. ') : { text: `I've filled in the ${draftName(d)} report. Check it, then tap Save.`, lines: [], next: [], put: { card: 'count', day: d.day, part: d.part, fill: d.got } };
     if(any(/^ (leave it|stop|finish later|leave it for later|later|pause)( for later| for now| now)? $/) && d && d.ask){ d.ask = null; padSave(); return { text: `Kept. Say "continue my report" when you are ready.`, lines: [], next: ['Continue my report'] }; }
-    if(any(/ (clear|delete|wipe|remove|forget|erase) (all )?(my |the |these |all )*(calculations?|sums?|workings?|maths?) /)){ p.sums = []; p.names = {}; mathLast = null; padSave(); return { text: 'Your calculations are cleared.', lines: ['Nothing in the shop\'s records was touched.'], next: PAD_NEXT.slice(1) }; }
+    // One of them: the last, the one with this answer, or the sum itself typed again.
+    if(p.sums.length && any(/^ (please |can you |i want to )?(clear|delete|wipe|remove|forget|erase) /)){
+      const flat = t => mathPlain(String(t || '')).replace(/ = .*$/, '').replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/[\s₦]/g, ''), typed = flat(plain.replace(/^.*?\b(clear|delete|wipe|remove|forget|erase)\b/i, '').replace(/[a-z]{2,}/gi, ' ')), named = any(/ calculation /) && !any(/ all /);
+      const same = /\d[-+*/]/.test(typed) && p.sums.slice().reverse().find(x => flat(x.how) === typed || flat(x.q) === typed), n = named && !same && /^\d+(\.\d+)?$/.test(typed) && p.sums.slice().reverse().find(x => x.v === +typed), x = same || n || (named && !typed && (any(/ (last|latest|this|that|previous) /) || p.sums.length === 1) ? p.sums[p.sums.length - 1] : null);
+      if(x){ const [how, got] = padRow(x); padDrop([x.id]); return { text: 'Removed.', tag: 'Calculations', lines: [`${how}: ${got}`, 'It is gone from your other devices too.'], next: p.sums.length ? ['Show my calculations'] : PAD_NEXT.slice(1) }; }
+      if(named) return { text: typed ? "I can't find that calculation." : 'Which one?', lines: ['Tap × beside it, or type the sum again: remove 500,000 − 45,000.'], next: ['Show my calculations', 'Clear my calculations'] };
+    }
+    if(any(/ (clear|delete|wipe|remove|forget|erase) (all )?(my |the |these |all )*(calculations?|sums?|workings?|maths?) /)){ padDrop(p.sums.map(x => x.id).concat(Object.keys(p.names).map(k => 'n:' + k))); mathLast = null; return { text: 'Your calculations are cleared.', lines: ['Nothing in the shop\'s records was touched.'], next: PAD_NEXT.slice(1) }; }
     if(any(/ (clear|delete|wipe|remove|forget) (all )?(my |the |these )*figures /)){ p.figures = []; padSave(); return { text: 'Your figures are cleared.', lines: [], next: PAD_NEXT }; }
     if(!how && any(/ (show|see|list|check|open|what are|whats|remember|recall|bring back) (me )?(all )?(my |the |our |of )*(previous |last |old |earlier )*(calculations?|sums|workings?|maths|calculation history) | what (did|have|had) (i|we) (just )?(calculate|calculated|add|added|work out|worked out) | (total|answer|figure|sum|amount|result) (that )?(i|we) (just |last )?(calculated|got|worked out|had) | (last|previous) (calculation|sum|answer) | remember (what|the|my) .*calculat| (i|we) calculated (earlier|before|yesterday|today|last) |^ my calculations? $/) && !any(/ (add|remove|minus|subtract|divide|times|plus) .*\d/)) return padRecall(words, said);
     if(any(/ (where (did )?(we|i) stop(ped)?|where (we|i) (left off|stopped)|continue (my|the|with|from|where)|lets (continue|finish)|finish (my|the|yesterdays|todays) report|go on with (my|the) report|resume|(show|see) (me )?(my |the )?(report )?draft|use the figures i) /) && !how){
@@ -9579,12 +9640,12 @@
     if(!how){ const f = padFigures(q, words); if(f) return f; }
     if((m = q.toLowerCase().trim().match(/^(?:please )?(?:save|keep|remember|store|name|call) (?:(?:it|that|this|the total|this figure|that figure|the answer|₦?([\d,.]+k?)) )?(?:as )?(?:the |my )?([a-z][a-z ]{1,23})?[.!]?$/)) && (mathLast || m[1]) && !/^(number|sum|staff|customer|figure|this figure|me|it|that|name|owner|my name|to |us|them|you|the|water)/.test(m[2] || 'x')){
       const v = m[1] ? (askMath('0 + ' + m[1], {}) || { last: null }).last : mathLast; if(!v) return null;
-      const val = { v: v.v, money: m[1] ? v.v >= 100 : mathLast.money };
-      if(m[2]){ p.names[m[2].trim()] = val; padSave(); return { text: `Kept: ${m[2].trim()} is ${padMoney(val.v, val.money)}.`, lines: [`You can use it in a sum: ${m[2].trim()} + 5,000.`], next: ['Show my calculations'] }; }
+      const val = { v: v.v, money: m[1] ? v.v >= 100 : mathLast.money, atMs: Date.now() };
+      if(m[2]){ p.names[m[2].trim()] = val; delete p.gone['n:' + m[2].trim()]; padSave(); return { text: `Kept: ${m[2].trim()} is ${padMoney(val.v, val.money)}.`, lines: [`You can use it in a sum: ${m[2].trim()} + 5,000.`], next: ['Show my calculations'] }; }
     }
     if((m = said.match(/^ (?:please )?(?:remember|keep|save|note) (?:this |that |the |my )?(?:figure|amount|number|total|it|this|that)?(?: down)? ?(?:\d.*)?$/))){
       const n = (plain.match(/\d+(\.\d+)?/) || [])[0], v = n ? { v: +n, money: +n >= 100 } : mathLast;
-      if(v){ mathLast = v; p.sums.push({ q: 'A figure to remember', text: padMoney(v.v, v.money), how: 'A figure to remember', atMs: Date.now(), ...v }); padSave(); return { text: `I'll remember ${padMoney(v.v, v.money)}.`, lines: ['Give it a name if you like: call it drawer.'], next: ['Show my calculations'] }; }
+      if(v){ mathLast = v; p.sums.push({ id: padId(p, Date.now()), q: 'A figure to remember', text: padMoney(v.v, v.money), how: 'A figure to remember', atMs: Date.now(), ...v }); padSave(); return { text: `I'll remember ${padMoney(v.v, v.money)}.`, lines: ['Give it a name if you like: call it drawer.'], next: ['Show my calculations'] }; }
     }
     if(any(/^ (undo|remove|take off|cancel) (the |my )*(last|that|previous) (amount|one|figure|number|sum|entry)? ?$|^ undo $/) && p.sums.length){
       const x = p.sums[p.sums.length - 1], t = (x.how || '').replace(/ = .*$/, '').match(/^(.*) [+−×÷] [\d,.]+$/), again = t && askMath(t[1].replace(/−/g, '-'), {}), one = t && !again && askMath('0 + ' + t[1], {});
@@ -9607,7 +9668,7 @@
   function padRecap(){
     const p = pad(), d = padDraft(), today = p.sums.filter(x => dayKey(new Date(x.atMs)) === dayKey(new Date()));
     if(d && Object.keys(d.got).length){ const rows = draftItems(d).filter(x => x.v !== undefined).map(x => [x.name, fmt(draftSum(x.v))]); return [{ kept: true, text: 'You have a report that is not finished.', draft: `${draftName(d)} report`, rows, lines: [], next: ['Continue my report', 'Start the report again', ...(today.length ? ['Show my calculations'] : [])] }]; }
-    return today.length ? [{ kept: true, text: today.length === 1 ? 'Your last calculation:' : `Your last ${Math.min(5, today.length)} calculations today:`, tag: 'Calculations', rows: today.slice(-5).map(padRow), lines: [], next: [...new Set(['Show my calculations', 'Let me calculate here first', 'Work out my report', ...(role === 'owner' ? ASK_START : STAFF_START)])].slice(0, 6) }] : [];
+    return today.length ? [{ kept: true, pads: today.map(x => x.id), text: today.length === 1 ? 'Your last calculation:' : `Your last ${Math.min(5, today.length)} calculations today:`, tag: 'Calculations', rows: today.slice(-5).map(padRow), lines: [], next: [...new Set(['Show my calculations', 'Let me calculate here first', 'Work out my report', ...(role === 'owner' ? ASK_START : STAFF_START)])].slice(0, 6) }] : [];
   }
   // ---------- Several things said at once ----------
   // "Someone sent 5,100, I gave Ada 2,000 and bought fuel 1,500": taken apart, each with what it does to the count (by),
@@ -9699,9 +9760,11 @@
     (facts || []).filter(f => f.open && !now.some(c => !c.short && c.a === f.a)).forEach(f => saveNote(f.text, null, `case:${f.a}`));
   }
   const caseSettle = c => `${fmt(c.a)} is settled`;
+  // What was closed before, and how: a shortage only by the owner.
+  const casesClosed = () => notes.filter(n => !n.done && /^closed:/.test(n.about || '') && (n.by === ownerId() || !/^closed:\d{4}-/.test(n.about)));
   function caseList(first){
     const l = openCases(); if(!l.length) return { text: first || 'Nothing is open. Everything has been settled.', tag: 'Still open', needs: true, lines: [], next: ['Work out my report', 'Who owes me?'] };
-    return { text: `${first ? first + ' ' : ''}${l.length === 1 ? '1 thing is' : `${l.length} things are`} still open.`, tag: 'Still open', needs: true, lines: l.slice(-8).flatMap(c => [`${c.text}.`, ...c.more.slice(-2)]), say: 'Tell me when one is settled, and how.', next: [...new Set(l.slice(-4).map(caseSettle)), 'What was settled?'] };
+    return { text: `${first ? first + ' ' : ''}${l.length === 1 ? '1 thing is' : `${l.length} things are`} still open.`, tag: 'Still open', needs: true, lines: l.slice(-8).flatMap(c => [`${c.text}.`, ...c.more.slice(-2)]), say: `When you find out what happened, tap “${caseSettle(l[l.length - 1])}” and tell me. Until then it stays here.`, next: [...new Set(l.slice(-4).map(caseSettle)), ...(casesClosed().length ? ['What was settled before?'] : [])] };
   }
   function caseClose(c, text){
     text = noteTidy(text.trim().replace(/\s+/g, ' ').replace(/^./, x => x.toUpperCase()));
@@ -9710,7 +9773,7 @@
     saveNote(text, wait ? ownerId() : null, `closed:${c.id}`);
     if(wait) return { text: 'Thank you. I will tell the owner.', tag: 'Still open', needs: true, lines: [`${c.text}.`, `“${text}”`, 'It stays open until the owner settles it.'], next: ['What is still open?'] };
     const left = openCases().filter(x => x.id !== c.id).length;
-    return { text: `Settled. The ${fmt(c.a)} is closed.`, tag: 'Settled', needs: true, lines: [`“${text}”`, left ? `${left} still open.` : 'Nothing else is open.'], next: [left ? 'What is still open?' : 'Work out my report', 'What was settled?'] };
+    return { text: `Settled. The ${fmt(c.a)} is closed.`, tag: 'Settled', needs: true, lines: [`“${text}”`, left ? `${left} still open.` : 'Nothing else is open.'], next: [left ? 'What is still open?' : 'Work out my report', 'What was settled before?'] };
   }
   function caseAsk(q, words, said, d){
     const p = pad(), any = re => re.test(said);
@@ -9724,8 +9787,8 @@
     if(any(/^ not yet $/) && !p.sent && openCases().length) return { text: 'Okay. It stays open.', needs: true, lines: [], next: ['What is still open?', 'Work out my report'] };
     if(any(/ (what|whats|which|anything|show|list|see|any) .*(still open|unsettled|unresolved|not (yet )?(settled|resolved|sorted)|open (cases?|issues?|matters?)) |^ (still open|open (cases?|issues?|matters?)|unsettled( issues?| matters?)?) $/)) return caseList();
     if(any(/ (what|whats|which|show|list) .*(was|has been|been|were|have been|is) (settled|resolved|sorted)( .*)? $/)){
-      const l = notes.filter(n => !n.done && /^closed:/.test(n.about || '') && (n.by === ownerId() || !/^closed:\d{4}-/.test(n.about))).slice(-8);
-      return { text: l.length ? 'Settled in the last 30 days:' : 'Nothing has been settled yet.', tag: 'Settled', needs: true, lines: l.map(n =>{ const id = n.about.slice(7), c = notes.find(x => x.id === id), m = id.match(/^(\d{4}-\d\d-\d\d):(\w+)$/), diff = m && counts[m[1]] && counts[m[1]][m[2]] ? diffOf(m[1], m[2]) : null; return `${c ? c.text : m ? `${diff ? fmt(Math.abs(diff)) + ' missing in the ' : 'The '}${PART_NAMES[m[2]]} report, ${dayText(m[1])}` : 'Settled'}\n${nameFor(n.by)}, ${handAt(n.atMs)}: “${n.text}”`; }), next: ['What is still open?'] };
+      const l = casesClosed().slice(-8), still = openCases();
+      return { text: l.length ? 'Settled in the last 30 days:' : 'Nothing has been settled yet.', tag: 'Settled', needs: true, lines: !l.length ? still.slice(-4).map(c => `Still open: ${c.text}.`) : l.map(n =>{ const id = n.about.slice(7), c = notes.find(x => x.id === id), m = id.match(/^(\d{4}-\d\d-\d\d):(\w+)$/), diff = m && counts[m[1]] && counts[m[1]][m[2]] ? diffOf(m[1], m[2]) : null; return `${c ? c.text : m ? `${diff ? fmt(Math.abs(diff)) + ' missing in the ' : 'The '}${PART_NAMES[m[2]]} report, ${dayText(m[1])}` : 'Settled'}\n${nameFor(n.by)}, ${handAt(n.atMs)}: “${n.text}”`; }), next: ['What is still open?'] };
     }
     const done = any(/ (settled|resolved|sorted|solved|cleared up) /), gone = any(/ (collected|found|given|gave|came for|picked) /);
     if(/\?\s*$/.test(q) || !(done || (gone && !d)) || any(/ (how|what|who|when|why|where|if) /)) return null;
@@ -10779,7 +10842,7 @@
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
@@ -10799,6 +10862,7 @@
     }
     $('#askLog').innerHTML = askHtml();
   }
+  document.addEventListener('click', e =>{ const b = e.target.closest('[data-pad]'); if(b) armTapTwice(b, '×', 'Remove', ()=> padDrop([b.dataset.pad])); });
   // "189499" becomes 189,499 as it's typed, alone, in a sum or in a sentence. Left alone: a year (unless it's said as
   // money), a PIN or code, phone and account numbers (starting with 0, or 10 figures and more), dates and "20k".
   const ASK_MONEY = /(₦|#|\b(sent|send|sends|paid|pay|pays|gave|give|given|add|remove|minus|plus|charge|charged|deposit(ed)?|withdrew|withdraw|transfer(red)?|collected|took|naira|owes?))\s*$/i, ASK_CODE = /(\*|\b(pin|code|otp|digits?|ending|ends|number|no\.?|dial|call|terminal id|ref))( (is|in|with|was))?[\s:]*$/i;

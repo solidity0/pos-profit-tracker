@@ -518,6 +518,20 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#countPart button[data-val="afternoon"]');
   check('...and the owner sees it too, with who left it', await until(async()=> /Helper left you a note\.Helper's note \(.*\):“The gate key is with the guard\.”/.test(await text(op, '.hand-brief'))), await text(op, '#countHandover'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-phone.png') });
+  // ---------- calculations: on every device, and taken out on every device ----------
+  { const other = await open('owner@test.com', 'owner', pc), log = p => p.locator('.ask-it').last(), ask = async (p, q, want) =>{ await p.fill('#askBox', q); await p.click('#askForm button'); return until(async()=> want.test(await log(p).innerText().catch(()=> ''))); }, seen = async p => (await log(p).innerText().catch(()=> '')).replace(/\s+/g, ' ');
+    await op.click('#mindBtn'); await until(()=> op.isVisible('#askForm')); await ask(op, '500,000-45,000', /455,000/); await ask(op, '20,000 + 5,000', /25,000/); await ask(op, '7,000 x 3', /21,000/);
+    await wait(1500); await other.click('#mindBtn'); await until(()=> other.isVisible('#askForm'));
+    check('calculations made on the phone are on the computer', await ask(other, 'show my calculations', /455,000[\s\S]*25,000[\s\S]*21,000/), await seen(other)); await other.screenshot({ path: path.join(OUT, 'calc-pc.png') });
+    await ask(op, 'show my calculations', /455,000[\s\S]*21,000/); await op.screenshot({ path: path.join(OUT, 'calc-list.png') });
+    await log(op).locator('[data-pad]').first().click(); check('one tap on × only asks', /Remove/.test(await seen(op)) && /455,000/.test(await seen(op)), await seen(op)); await op.screenshot({ path: path.join(OUT, 'calc-remove.png') });
+    await wait(450); await log(op).locator('[data-pad]').first().click(); check('the second takes it out', await until(async()=> !/455,000/.test(await seen(op)) && /25,000/.test(await seen(op))), await seen(op));
+    check('...and out of the list open on the computer', await until(async()=> !/455,000/.test(await seen(other)) && /25,000/.test(await seen(other))), await seen(other));
+    await other.context().setOffline(true); await ask(other, 'remove the last calculation', /Removed/); await ask(op, '8,000 + 1', /8,001/); await other.context().setOffline(false);
+    check('removed with no internet: gone from the phone once it is back', await until(async()=>{ await ask(op, 'show my calculations', /8,001/); return !/21,000/.test(await seen(op)) && /25,000/.test(await seen(op)); }, 30000), await seen(op));
+    check('...and what the phone added meanwhile is not lost', await until(async()=>{ await ask(other, 'show my calculations', /calculation/); return /25,000[\s\S]*8,001/.test(await seen(other)) && !/21,000/.test(await seen(other)); }, 30000), await seen(other));
+    await ask(op, 'clear my calculations', /cleared/); check('clearing them clears both', await until(async()=>{ await ask(other, 'show my calculations', /calculat/); return /haven't calculated/.test(await seen(other)); }, 20000), await seen(other));
+    await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); await other.context().close(); }
   // ---------- the mind: several things at once, what is still open, and "did you mean" ----------
   const mind = async (p, q, want) =>{ if(q) { await p.fill('#askBox', q); await p.click('#askForm button'); } return until(async()=> want.test(await p.locator('.ask-it').last().innerText().catch(()=> ''))); }, chat = p => text(p, '#askLog'), shot = async (p, name) =>{ await wait(500); await p.screenshot({ path: path.join(OUT, name) }); };
   await op.click('#mindBtn'); await until(()=> op.isVisible('#askForm'));
