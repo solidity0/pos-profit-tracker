@@ -8228,6 +8228,11 @@
   const askYes = q => /^(yes|yeah|yep|yea|sure|ok|okay|please|of course|alright|why not|oya|go ahead|show me|tell me|i do)( (please|sure|go ahead|show me|tell me|of course|ok|okay|i do))*$/.test(askWords(q).join(' '));
   // "Hi, how much did we make?": the hello is returned before the answer.
   const askHello = q =>{ const s = askWords(askLong(q)).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
+  // A question about a balance: which terminal, which report, and the cash box, if one is named.
+  function askBalance(r, said, words, asked){
+    const any = re => re.test(said);
+    return Object.assign(r, { about: 'balance', how: null, customers: [], staff: [], terminal: PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, ''))), part: ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(p) || words.includes(['morning', 'afternoon', 'evening', 'night'][i])) || null, all: any(/ (terminals?|pos|machines?) /) || (!asked && any(/ (each|every) /)), cash: any(/ (cash|money (at|on|in) hand|drawer|till|cashbox|cashboxes) /), box: +(said.match(/ (?:cash|box|cashbox) (\d{1,2}) /) || [])[1] || 0 });
+  }
   function askPlain(q, was, again){
     const raw = askWords(q); q = askLong(q);
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
@@ -8242,6 +8247,9 @@
     if(taught) return Object.assign(r, { about: 'taught', taught, how: null, customers: [], staff: [] });
     const tale = askTale(q, words, last, r.when);
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
+    // "How much cash do we have at hand?", "break down the cash boxes": the cash alone, asked before anything that only sounds like it.
+    const asksCash = any(/ (cash|money) (that is |thats |is |was )?(at|on|in) hand | (tell me|show me|check|whats?|what is) (the |my |our )?cash (i|we) (have|had) | (each|every) cash ?box(es)? | (how much|whats?|what is|break ?down|show|list) .*cash ?box(es)? | cash ?box(es)? \d+ | (how much|whats?|what is) (is )?in (the |my |our |each |all |all the )?terminals? | how much (is in |in |do (i|we) have in )?(the |my |our )?(cash and (the |my |our )?(terminals?|pos)|(terminals?|pos) and (the |my |our )?cash) | how much (physical |raw )?cash (do |did |is |are |have )?(i|we|you|there|left|in|at|with|now|remaining) | how much is (the |my |our )?cash | (break ?down|breakdown|split|list|show) .*cash | cash (break ?down|breakdown) /) && !any(/ (should|expected|supposed|short|missing|over|gave|give(?! me)|given|withdr[a-z]+|took|taken|take|add|added|customers?|made|make|earn|profit|charges?|fees?|capital|how many|why|not|safe|keep|count|enter|type|save|remove|today so far) /) && !any(/ how (do|can|to|should) /);
+    if(asksCash) return Object.assign(askBalance(r, said, words, true), { sure: true });
     const clear = !again && askClearer(words);
     if(typeof clear === 'string') return Object.assign(askRead(clear, was, true), { sure: true });
     if(clear) return Object.assign(r, { about: 'more', more: clear.more, asked: q, how: null, customers: askNames(words, allPending(true), p => p.name), staff: askNames(words, Object.keys(teamNames), u => teamNames[u]) });
@@ -8263,7 +8271,7 @@
     // "What is the pending balance?", "OPay balance", "closing balance": what there is, not whether a report balanced.
     if((any(/ (balances?|bal) /) || any(/ (how much|whats?|what is) (.* )?(in|inside|on) (the |my |our |each )*(terminals?|pos|drawer|till|cash ?box(es)?|cash) /) || (any(/ how much (.* )?(in|on) /) && PROVIDERS.some(p => said.includes(` in ${p.toLowerCase()} `) || said.includes(` on ${p.toLowerCase()} `)))) && !any(/ (own|short|made|make|did|earn|transactions?|stamp|why|over|not|didnt|doesnt|did|profit|charges?|fees?) /) && !(r.how && any(/ (how|cant|wont|failed) /))){
       if(any(/ (pending|owe|owes|owed|owing|debts?|debtors?|customers?|outstanding|unpaid) /)) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [], recent: true });
-      return Object.assign(r, { about: 'balance', how: null, customers: [], staff: [], terminal: PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, ''))), part: ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(p) || words.includes(['morning', 'afternoon', 'evening', 'night'][i])) || null, all: any(/ (terminals?|pos|machines?|each|every) /), cash: any(/ (cash|drawer|till|cashbox|cashboxes) /) });
+      return askBalance(r, said, words);
     }
     if(any(/ (who|which|how many|list|any) .*(hasnt|havent|has not|have not|not|yet to|still to|didnt|did not|never) (yet )?(paid|pay|paying)( back)? /) || (any(/ how much (is |are |do they |they )*(still )?(left|remaining|outstanding) /) && !any(/ (profit|capital|cash|terminals?|battery) /))) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [] });
     if(any(/ (did|has|have) (anyone|anybody|someone|somebody|any customers?|any customer|they|customers?) .*(pay|paid) /) && !r.how) return Object.assign(r, { about: 'paid', how: null, customers: [], staff: [] });
@@ -10253,12 +10261,19 @@
         const d = day || last.day, at = r.part ? partsIn(counts[d]).find(p => reportOf(p) === r.part || p === r.part) : partsIn(counts[d]).pop();
         if(!at) return say(`No ${r.part ? PART_NAMES[r.part] + ' ' : ''}report was saved ${d === dayKey(new Date()) ? 'today' : 'on ' + dayText(d)}, so I don't know that balance.`, [], ['How much do I have?']);
         const x = counts[d][at], whenAt = `${PART_NAMES[at]} report, ${dayOf(d)} at ${clock(firstAt(x))}`, l = x.terminals || [], note = 'Entered in that report. I can\'t see the balance on the terminal itself.', next = ['How much do I have?', 'What is the pending balance?'];
+        // The cash alone, box by box, as it was entered. With "terminals" in the question, both.
+        if(r.cash && !r.terminal){
+          const parts = cashPartsOf(x).map(v => v || 0), many = parts.length > 1, moved = transactions.some(t => !t.deleted && Date.parse(t.date) > profitTakenAt(x)), boxes = many ? parts.map((v, i) => `Cash ${i + 1}: ${fmt(v)}`) : [];
+          const since = moved && d === last.day && at === last.part ? 'Transactions logged since then have changed it. Count again to be sure.' : 'Entered in that report.';
+          if(r.box) return say(r.box <= parts.length ? `Cash ${r.box}: ${fmt(parts[r.box - 1])} in the ${whenAt}.` : `There ${many ? `were only ${parts.length} cash boxes` : 'was only 1 cash box'} in the ${whenAt}.`, [many ? `All the cash: ${fmt(x.cash || 0)}` : `Cash: ${fmt(x.cash || 0)}`, since], ['Break down the cash', 'How much do I have?']);
+          if(r.all && l.length) return say(`${fmt(money2((x.cash || 0) + sumOf(l, t => t.amount || 0)))} in cash and terminals, in the ${whenAt}.`, [`Cash at hand: ${fmt(x.cash || 0)}`, ...boxes, ...l.map(t => `${t.name}: ${fmt(t.amount || 0)}`), since], next);
+          return say(`${fmt(x.cash || 0)} cash at hand in the ${whenAt}.`, [...boxes, since], ['How much is in the terminals?', 'How much do I have?']);
+        }
         if(r.terminal || r.all){
           const fit = l.filter(t => !r.terminal || terminalStem(t.name).toLowerCase() === terminalStem(providerDisplay(r.terminal)).toLowerCase());
           if(!fit.length) return say(`${r.terminal ? providerDisplay(r.terminal) + ' has' : 'No terminal has'} ${r.terminal ? 'no ' : 'a '}balance in the ${whenAt}.`, [], next);
           return say(`${r.terminal ? providerDisplay(r.terminal) : 'All terminals'}: ${fmt(sumOf(fit, t => t.amount || 0))} in the ${whenAt}.`, (fit.length > 1 ? fit.map(t => `${t.name}: ${fmt(t.amount || 0)}`) : []).concat(note), next);
         }
-        if(r.cash) return say(`Cash: ${fmt(x.cash || 0)} in the ${whenAt}.`, ['Entered in that report.'], next);
         if(r.part || r.when){ const c = countCompare(d, at); return say(`${fmt(c.total)} in the ${whenAt}.`, [`In cash and terminals: ${fmt(money2(c.total - c.pending))}`, `Owed by customers: ${fmt(c.pending)}`], next); }
         return askWork({ ...r, about: 'capital' });
       }
