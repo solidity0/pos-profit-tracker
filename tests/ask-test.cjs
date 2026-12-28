@@ -144,6 +144,18 @@ for(const [q, want] of [['did anyone pay today', /^₦2,000 was paid back/], ['i
   check('...unless it is only a fact', app('bluebird').a.text === 'Bluebird means the big generator.' && app('code').a.text === 'The code is with Joy.', app('bluebird').a.text);
   app({ settings: { taught: [] } });
   check('greetings and remarks kept earlier leave Questions to answer, real questions stay', ['gm.', 'People are wicked!', 'my neighbour bought a car'].every(q => app({ fn: 'justTalk', args: [q] })) && !['where is the spare paper roll', 'what is the code'].some(q => app({ fn: 'justTalk', args: [q] }))); }
+// A greeting is matched, and today's story is offered only when today has one.
+{ const say = q => [1, 2, 3, 4, 5, 6].map(() => app(q).a.text);
+  for(const q of ['gm.', 'good morning.', 'good evening ma', 'ga']) check(`“${q}” gets the greeting for the time of day back`, say(q).every(t => /^Good evening, Boss!/.test(t)), [...new Set(say(q))].join(' / '));
+  check('“hi” can still get a plain hello', new Set(say('hi')).size > 1);
+  const all = transactions.slice(), without = days => { transactions.length = 0; transactions.push(...all.filter(t => !days.includes(dayKey(new Date(t.date))))); };
+  check('with something logged today, its story is offered', app('hi').a.offer === 'What happened today?' && app('hi').a.next[0] === 'What happened today?');
+  without(['2026-12-27']); let a = app('gm').a;
+  check('with nothing logged today, yesterday is offered', a.say === 'Want to see how yesterday went?' && a.offer === 'What happened yesterday?' && a.next[0] === 'What happened yesterday?' && /Nothing is logged yet today/.test(a.lines[0]), JSON.stringify(a));
+  check('...and it can be asked', !app('What happened yesterday?').a.unknown && /yesterday|26 Dec/i.test(JSON.stringify(app('What happened yesterday?').a)), JSON.stringify(app('What happened yesterday?').a).slice(0, 200));
+  check('...while staff are still offered their own work', app('gm', null, 'joy').a.offer === 'How am I doing?');
+  without(['2026-12-27', '2026-12-26']); a = app('gm').a; check('with neither, no story is offered', !a.say && !a.offer && a.next.length > 0, JSON.stringify(a));
+  transactions.length = 0; transactions.push(...all); }
 // Remarks: a feeling or an opinion gets a human answer, not "I didn't understand", and isn't kept as a question.
 { const owed = app('who owes me').r, text = a => [a.text, ...a.lines].join(' ');
   const SAY = ['People are wicked!', 'Wicked people', 'this world is wicked', 'customers are ungrateful', 'my customers are difficult', 'some people have no conscience', 'na wa for people', "she doesn't want to pay me", 'he has refused to pay', 'she has not paid', 'i gave her money and she ran away', 'he blocked my number', "that's too long", 'can you imagine', 'God will judge them', 'God is good', 'it is well', 'nonsense', 'this is not fair', "I'm annoyed", 'oh no', 'it pains me', 'I don tire', 'I will never lend money again', 'no more credit', 'I trusted her', 'I will call her tomorrow', 'he will pay tomorrow', 'she is my friend', 'business is slow', 'no customers today', 'things are hard', 'everything is expensive', 'I passed my exam', 'my wife just gave birth', 'today is my birthday', 'I love my job', 'I hate this job', 'it is raining', 'network is bad', 'finally', 'why are people like this', 'debtors are wicked people', 'nobody is honest these days', 'trust nobody', 'I regret helping her', 'why did I help her', 'I should not have given her', 'how can someone owe for so long', 'it hurts', 'my heart is heavy', 'exactly', "that's true", 'leave me alone'];
