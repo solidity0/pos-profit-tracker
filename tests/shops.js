@@ -158,7 +158,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check("...and one from another shop opens that shop, at its report", await isShop(op, 'Second Shop · Big Boss · OWNER') && await until(async()=> await op.isVisible('#countContent') && await op.isVisible('#countPart button.active[data-val="afternoon"]') && /Short by ₦1,000/.test(await op.textContent('#countResult'))), await label(op));
   await sp.click('#bellBtn'); await wait(500); said = await sheet(sp);
   check('staff are not told of shortages, deletions or payments', !/Short|deleted|paid back|First Shop/.test(said) && (!after8 || /Mama Tee\s+is overdue/.test(said)), said);
-  await sp.click('[data-sheet="ask"]'); const staffAsk = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test(await sp.locator('.ask-it').last().innerText())); };
+  await sp.click('[data-sheet="ask"]'); const staffAsk = async (q, want) =>{ await sp.fill('#askBox', q); await sp.press('#askBox', 'Enter'); return until(async()=> want.test((await sp.locator('.ask-it').last().innerText()).replace(/\s*×\s*$/, ''))); };
   check('staff can ask what to do, and get the steps', await staffAsk("customer didn't pay for a transfer, what do i do", /Write down what they owe:[\s\S]*Add a customer who owes/), await sp.innerText('#askLog'));
   await sp.screenshot({ path: path.join(OUT, 'ask-staff.png') });
   check('...what to charge, from the fee table', await staffAsk('How much do I charge for 5,000?', /^Charge ₦150 for ₦5,000\./), await sp.innerText('#askLog'));
@@ -200,15 +200,25 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await sp.context().unroute('https://en.wikipedia.org/**'); await sp.context().route('https://en.wikipedia.org/**', r => { looked.push(decodeURIComponent(r.request().url())); return r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages: { 1: { index: 1, title: 'Elephant', extract: 'Elephants are the largest living land animals. Three living species are recognised.' } } } }) }); });
   check('a general question is looked up', await staffAsk('tell me about elephants', /largest living land animals[\s\S]*From Wikipedia/) && looked.length === 1, await sp.innerText('#askLog'));
   check('...but never one with a customer or a staff member in it', await staffAsk('who is mama tee', /./) && await staffAsk('who is the second staff person', /./) && looked.length === 1, looked.join(' '));
-  // 7 minutes after the last question, the conversation is gone.
+  // The conversation is kept for 3 months. What it was about is let go after 7 minutes.
   const later = mins => sp.evaluate(m =>{ window.realNow = window.realNow || Date.now; Date.now = m ? ()=> window.realNow() + m * 60000 : window.realNow; document.dispatchEvent(new Event('visibilitychange')); }, mins);
   await later(6); check('the conversation is still there after 6 minutes', (await sp.locator('.ask-me').count()) > 2);
-  await sp.fill('#askBox', 'half a quest'); await later(7.2);
-  check('...and cleared after 7, keeping what is being typed', await until(async()=> (await sp.locator('.ask-me').count()) === 0) && (await sp.inputValue('#askBox')) === 'half a quest' && (await sp.locator('.ask-next button').count()) >= 5);
-  check('...but their own sums are still there', /₦445,000/.test(await sp.innerText('#askLog')));
+  const talked = await sp.locator('.ask-me').count(); await sp.fill('#askBox', 'half a quest'); await later(7.2);
+  check('...and after 7, with their sums at the end and what is being typed', await until(async()=> /₦445,000/.test((await sp.locator('.ask-it').last().innerText()))) && (await sp.locator('.ask-me').count()) === talked && (await sp.inputValue('#askBox')) === 'half a quest');
+  await sp.reload({ timeout: 45000 }); await sp.waitForSelector('#askForm', { state: 'visible', timeout: 25000 }); check('...and after Ledger is opened again', await until(async()=> (await sp.locator('.ask-me').count()) >= Math.min(talked, 15)) && /elephants/.test(await sp.innerText('#askLog')), `${talked} ${await sp.locator('.ask-me').count()}`);
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-kept.png') });
-  await later(0); await sp.fill('#askBox', '');
-  await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose');
+  await later(0);
+  check('what was asked before can be asked for', await staffAsk('what did i ask you about elephants', /You asked me[\s\S]*tell me about elephants/), (await sp.innerText('#askLog')).slice(-300));
+  const oneX = sp.locator('.ask-me .ask-x').first(), id1 = await oneX.getAttribute('data-chat-x'), thatX = sp.locator(`[data-chat-x="${id1}"]`), keptOnes = () => sp.evaluate(()=>{ const k = Object.keys(localStorage).find(x => /mindChat_/.test(x)); return JSON.parse(localStorage.getItem(k)).map(m => m.id); }), n1 = (await keptOnes()).length;
+  await thatX.click(); await wait(450); check('one tap on × removes nothing', (await thatX.count()) === 1 && (await keptOnes()).includes(id1)); await thatX.click();
+  check('...two take that message out, and only that one', await until(async()=> (await thatX.count()) === 0) && !(await keptOnes()).includes(id1) && (await keptOnes()).length === n1 - 1, `${n1} ${(await keptOnes()).length}`);
+  // Over 3 months old: offered, and only that part goes.
+  await sp.evaluate(()=>{ const k = Object.keys(localStorage).find(x => /mindChat_/.test(x)), l = JSON.parse(localStorage.getItem(k)); l.slice(0, 3).forEach(m =>{ m.at -= 100 * 86400e3; }); localStorage.setItem(k, JSON.stringify(l)); });
+  await sp.reload({ timeout: 45000 }); await sp.waitForSelector('#askForm', { state: 'visible', timeout: 25000 }); await until(()=> sp.isVisible('#askForm'));
+  const offered = await until(async()=> /over 3 months old/.test(await sp.innerText('#askLog'))); await wait(500); await sp.screenshot({ path: path.join(OUT, 'chat-old.png') });
+  if(offered) await sp.locator('.ask-next button:text-is("Clear the old chat")').click(); check('chat over 3 months old is offered to be cleared, and that part alone goes', offered && await until(async()=> /The old part is cleared/.test(await sp.innerText('#askLog'))) && /elephants/.test(await sp.innerText('#askLog')) && await sp.evaluate(()=>{ const k = Object.keys(localStorage).find(x => /mindChat_/.test(x)); return JSON.parse(localStorage.getItem(k)).every(m => m.at > Date.now() - 90 * 86400e3); }), (await sp.innerText('#askLog')).slice(-400));
+  await sp.click('#askClear'); await wait(450); check('Clear chat asks for a second tap', await sp.innerText('#askClear') === 'Tap again' && (await sp.locator('.ask-me').count()) > 0); await sp.click('#askClear'); check('...then clears it, but not their sums', await until(async()=> (await sp.locator('.ask-me').count()) === 0) && /₦445,000/.test(await sp.innerText('#askLog')) && await sp.isHidden('#askClear'), (await sp.innerText('#askLog')).slice(0, 300));
+  await sp.goBack(); await until(()=> sp.isVisible('[data-sheet="ask"]')); await sp.click('#sheetClose'); await until(()=> sp.isHidden('#sheet')); // it was opened from another page, so back goes there first
 
   // ---------- Teaching it ----------
   await op.click('#bellBtn'); check('the owner is offered alerts on this phone', await until(async()=> /Alert this phone\s+When a report is short or over, even with Ledger closed/.test(await sheet(op))), await sheet(op)); await wait(400); await op.screenshot({ path: path.join(OUT, 'alerts-bell.png') }); await op.click('#sheetClose'); await until(()=> op.isHidden('#sheet'));

@@ -53,7 +53,7 @@
     --chart-up: #0E9F6E; --chart-down: #DC2626;
     --deepgreen: #15803D; --deepgreen-tint: rgba(21,128,61,0.1);
     --loss: #DC2626; --given: #EBB000;
-    --morning: #0070E0; --afternoon: #E0A000; --evening: #CC4470; --night: #7A58D6;
+    --morning: #0070E0; --afternoon: #FFC400; --evening: #CC4470; --night: #7A58D6;
     --accent: #000000; --accent-text: #ffffff;
     --mp-soft: #1D4ED8;
     --op-soft: #0D8F73;
@@ -106,6 +106,9 @@
   .shops-btn::after{ content:''; position: absolute; inset: -9px -8px; } /* easier to tap than it looks */
   .shops-btn[hidden], .bell-btn[hidden]{ display: none; }
   .shops-btn svg{ width: 15px; height: 15px; }
+  /* What is chosen is outlined in black or white, never in the browser's own colour. Any rule of its own comes first. */
+  :where(input, textarea, select, button, a, summary, [tabindex]):where(:focus-visible){ outline: 2px solid var(--text); outline-offset: 1px; }
+  .ask-form input:focus, .mail-box:focus, .teach :is(input, textarea):focus{ border-color: var(--text); outline: none; }
   .shops-btn:focus-visible, .bell-btn:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   .bell-btn{ position: relative; color: var(--text); }
   #bellCount{ position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #DC2626; color: #fff; font: 700 10.5px/18px 'Inter', sans-serif; text-align: center; }
@@ -879,7 +882,7 @@
   .handover{ display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; margin-bottom: 12px; font-size: 12.5px; color: var(--muted-strong); text-align: center; }
   .hand-brief{ display: flex; gap: 10px; margin-bottom: 12px; padding: 14px; border: 1.5px solid var(--line-soft); border-radius: 4px 16px 16px 16px; background: var(--surface); color: var(--text); text-align: left; }
   .hand-brief > svg{ flex: none; width: 19px; height: 19px; margin-top: 1px; } .hand-brief > div{ flex: 1; min-width: 0; } .hand-brief b{ display: block; font-size: 14px; line-height: 1.45; } .hand-brief small{ display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 12.5px; line-height: 1.45; color: var(--muted-strong); overflow-wrap: anywhere; }
-  .remind-bar .hand-brief{ border-color: var(--text); } .remind-bar .hand-brief button + button{ margin-left: 6px; } .remind-bar .hand-brief small{ color: var(--muted); } .remind-bar p{ margin: 6px 0 0; font-size: 15px; line-height: 1.5; }
+  .remind-bar .hand-brief{ border-color: var(--text); } .remind-bar .hand-brief small{ color: var(--muted); } .remind-bar p{ margin: 6px 0 0; font-size: 15px; line-height: 1.5; }
   .hand-brief b.note-by, .ask-it b.note-by{ display: block; margin-bottom: 3px; font-size: inherit; font-weight: 600; color: var(--text); }
   .hand-brief button{ min-height: 40px; margin-top: 12px; padding: 8px 18px; border: 1.5px solid var(--text); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
   .handover button{ padding: 9px 14px; border-radius: 10px; border: 1.5px solid var(--theme); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
@@ -1389,13 +1392,30 @@
   .ask-news span{ flex: 1; min-width: 0; overflow-wrap: anywhere; } .ask-news small{ display: block; margin-top: 2px; font-size: 12px; color: var(--muted-strong); } .ask-news svg{ flex: none; width: 16px; height: 16px; color: var(--muted-strong); } .ask-news button:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
   .ask-next{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-hello + .ask-next{ justify-content: center; }
   .ask-next button{ min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
+  /* The chat is kept: the day over each day's talk, an x on each message, and Clear chat beside the name. */
+  .ask-clear{ margin-left: auto; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: var(--surface); color: var(--text); font: 600 13px 'Inter', sans-serif; cursor: pointer; } .ask-clear.armed{ border-color: var(--loss); color: var(--loss); } .ask-clear[hidden]{ display: none; }
+  .ask-day{ margin: 20px 0 12px; text-align: center; font-size: 12px; font-weight: 600; color: var(--muted-strong); } .ask-earlier{ display: block; min-height: 40px; margin: 4px auto 12px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
+  .ask-it, .ask-me, .ask-mine{ position: relative; } .ask-it:has(> .ask-x) > div{ padding-right: 26px; } .ask-it:has(> .ask-x) :is(.ask-acts, .mail-text, .mail-box, ul, .ask-tale){ margin-right: -26px; } .ask-it, .ask-mine{ scroll-margin: calc(env(safe-area-inset-top, 0px) + 78px) 0 140px; }
+  .ask-x{ position: absolute; top: 2px; right: 2px; min-width: 40px; height: 40px; padding: 0 10px; border: 0; background: none; color: var(--muted-strong); font: 500 18px/1 'Inter', sans-serif; cursor: pointer; } .ask-me .ask-x, .ask-mine .ask-x{ top: 0; right: 100%; } .ask-mine:not(.editing){ display: grid; grid-template-columns: minmax(40px, 1fr) fit-content(84%); } .ask-mine:not(.editing) > .ask-me{ grid-area: 1 / 2; max-width: none; } .ask-mine > small{ grid-area: 2 / 1 / 3 / 3; } .ask-mine > .ask-x{ position: static; grid-area: 1 / 1; justify-self: end; } .ask-mine.editing > .ask-x{ display: none; } .ask-x.armed{ color: var(--loss); font-size: 13px; font-weight: 700; }
+  /* Messages: the words in a quiet box, what can be done with them under it, black or white for the main one. */
+  .mail-text{ margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 14.5px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+  .ask-it:has(> .ask-x) .mail-box{ width: calc(100% + 26px); resize: none; }
+  .mail-box{ display: block; width: 100%; margin-top: 12px; padding: 12px 14px; border: 1.5px solid var(--text); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 500 16px/1.45 'Inter', sans-serif; resize: vertical; }
+  .ask-acts{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .hand-brief .ask-acts button, .ask-acts button{ min-height: 40px; margin: 0; padding: 8px 16px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 13px 'Inter', sans-serif; cursor: pointer; }
+  .hand-brief .ask-acts button.main, .ask-acts button.main{ border-color: var(--text); background: var(--text); color: var(--surface); } .ask-acts button.armed{ border-color: var(--loss); color: var(--loss); } .ask-say.bad{ color: var(--loss); font-weight: 600; }
+  .ask-acts button:focus-visible, .ask-mine button:focus-visible, .ask-mode button:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  .mail-one{ margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); } .mail-one > b{ font-size: 13px; } .mail-one .mail-text{ margin-top: 8px; }
+  .ask-mine{ margin: 14px 0 10px; text-align: right; } .ask-mine .ask-me{ margin: 0 0 4px auto; text-align: left; } .ask-mine > small{ color: var(--muted-strong); font-size: 12px; } .ask-mine > small button{ min-height: 32px; padding: 4px 6px; border: 0; background: none; color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; } .ask-mine > small button.armed{ color: var(--loss); } .ask-mine.editing{ text-align: left; }
+  .ask-mode{ display: flex; flex: 1 0 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px 0 14px; font-size: 13px; color: var(--muted-strong); } .ask-mode[hidden]{ display: none; } .ask-mode span{ min-width: 0; overflow-wrap: anywhere; } .ask-mode b{ color: var(--text); }
+  .ask-form .ask-mode button{ display: block; flex: none; width: auto; height: auto; min-height: 36px; padding: 6px 14px; border: 1.5px solid var(--line-soft); border-radius: 18px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; }
+  #sheetBody:has(.mail-box) .ask-form{ display: none; } /* one box to type in at a time */
   .ask-tale span, .ask-tale b{ display: block; margin-top: 10px; font-size: 14px; line-height: 1.6; } .ask-tale span{ font-weight: 500; } .ask-tale b{ margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
   .ask-tale dl{ margin: 14px 0 4px; padding: 4px 14px; border: 1.5px solid var(--line-soft); border-radius: 12px; font-size: 13px; } .ask-tale dl div{ display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; } .ask-tale dl .sum{ font-weight: 700; } .ask-tale dl .sum:not(:last-child){ border-bottom: 1px solid var(--line-soft); } .ask-tale dd{ margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* A calculation can be taken out: x, then Remove. */
   .ask-tale dl div:has(.pad-drop){ align-items: center; padding: 2px 0; } .ask-tale dl div:has(.pad-drop) dt{ flex: 1; min-width: 0; overflow-wrap: anywhere; } .ask-tale dl:has(.pad-drop){ padding-right: 4px; }
   .pad-drop{ flex: none; min-width: 40px; height: 40px; padding: 0 8px; border: 0; background: none; color: var(--muted-strong); font: 500 18px/1 'Inter', sans-serif; cursor: pointer; } .pad-drop.armed{ color: var(--loss); font-size: 13px; font-weight: 700; }
   .ask-next.pick{ flex-direction: column; } .ask-next.pick button{ display: flex; align-items: center; gap: 10px; min-height: 48px; border-radius: 14px; font-size: 13.5px; text-align: left; } .ask-next.pick i{ display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 1.5px solid var(--line-soft); border-radius: 50%; font-style: normal; font-size: 12px; }
-  .ask-form{ position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; margin-top: 18px; padding: 10px 0; background: var(--bg); }
+  .ask-form{ position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding: 10px 0; background: var(--bg); }
   .ask-form{ box-shadow: 0 60px 0 var(--bg); } /* nothing shows through under it */
   /* With the keyboard open the page is exactly what is left of the screen (fitAsk), and the box sits on the keyboard. */
   /* Ask Ledger: the name and the x stay at the top, the question box at the bottom, and only the conversation moves. */
