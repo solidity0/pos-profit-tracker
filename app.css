@@ -10,6 +10,7 @@
     --chart-up: #13A874; --chart-down: #FF3B30; /* bar colours, checked against the dark card */
     --deepgreen: #16A34A; --deepgreen-tint: rgba(22,163,74,0.13);
     --loss: #FF3B30; --given: #FFD60A;
+    --morning: #2FB4FF; --afternoon: #FFC22E; --evening: #FF6A9C; --night: #A27BFF; /* the four reports */
     --accent: #ffffff; --accent-text: #000000;
     --mp: #3B7CFF; --mp-soft: #83ABFF; --mp-tint: rgba(59,124,255,0.13);
     --op: #17C4A0; --op-soft: #5FE3C4; --op-tint: rgba(23,196,160,0.13); --op-text: #241463;
@@ -52,6 +53,7 @@
     --chart-up: #0E9F6E; --chart-down: #DC2626;
     --deepgreen: #15803D; --deepgreen-tint: rgba(21,128,61,0.1);
     --loss: #DC2626; --given: #EBB000;
+    --morning: #0070E0; --afternoon: #E0A000; --evening: #CC4470; --night: #7A58D6;
     --accent: #000000; --accent-text: #ffffff;
     --mp-soft: #1D4ED8;
     --op-soft: #0D8F73;
@@ -959,7 +961,10 @@
   .move-list small{ display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
   .move-list .move-head{ position: sticky; top: 0; z-index: 1; background: var(--surface-3); border-bottom: 1px solid var(--line-soft); font-family: 'Space Grotesk', sans-serif; font-weight: 700; }
   .move-group + .move-group .move-head{ border-top: 1px solid var(--line-soft); }
-  .move-head strong{ font-size: 12px; color: var(--muted-strong); }
+  .move-head strong{ font-size: 12px; color: var(--muted-strong); } .move-head strong b{ font-weight: inherit; }
+  [data-group="opening"], #movePart [data-val="opening"]{ --part: var(--morning); } [data-group="afternoon"], #movePart [data-val="afternoon"]{ --part: var(--afternoon); } [data-group="evening"], #movePart [data-val="evening"]{ --part: var(--evening); } [data-group="closing"], #movePart [data-val="closing"]{ --part: var(--night); }
+  .move-group .move-head{ box-shadow: inset 4px 0 0 var(--part, var(--line-soft)); } .move-head span{ color: var(--part, var(--text)); }
+  #movePart button{ border-color: var(--part); color: var(--part); } #movePart small{ color: var(--text); opacity: 1; }
   .move-empty{ padding: 26px 12px; text-align: center; font-size: 12.5px; color: var(--muted); }
   #movePart button:disabled{ border-color: var(--line-soft); cursor: default; }
   #movePart small[class^="count-"]{ opacity: 1; font-weight: 600; }

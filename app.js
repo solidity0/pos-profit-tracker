@@ -5184,17 +5184,15 @@
     return part ? { day, part } : null;
   }
   const firstAt = r => r.firstAtMs || r.atMs;
-  // Under a report's profit: what was logged after it was saved. The owner taps it to choose.
+  // Under a report's profit: what was logged after it was saved, only until the next report has counted it. The owner can tap it.
   function lateHtml(day, part){
     const r = counts[day][part], day2 = transactions.filter(t => !t.deleted && !t.imported && dayKey(new Date(t.date)) === day);
-    const next = partsIn(counts[day]).find(p => !isHandover(p) && PARTS.indexOf(p) > PARTS.indexOf(part)), end = next ? firstAt(counts[day][next]) : Infinity;
+    const next = partsIn(counts[day]).some(p => !isHandover(p) && PARTS.indexOf(p) > PARTS.indexOf(part)) || Object.keys(counts).some(d => d > day && partsIn(counts[d]).length);
     const here = t => t.countIn && t.countIn.day === day && t.countIn.part === part;
-    const into = movedTx().filter(t => here(t) && !hadIt(t, day, r)), late = day2.filter(t => !t.countIn && !hadIt(t, day, r) && Date.parse(t.date) < end);
+    const into = movedTx().filter(t => here(t) && !hadIt(t, day, r)), late = next ? [] : day2.filter(t => !t.countIn && !hadIt(t, day, r));
     const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
-    // Already sorted by the owner, and the rest count in a later saved report: nothing left to ask.
-    const settled = into.length && next;
     return (into.length ? `<div class="count-line later"><span>Includes ${into.length} logged later</span><strong>${profitOf(into)}</strong></div>` : '')
-      + (late.length && !settled && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged later, not included ›</span><strong>${profitOf(late)}</strong></button>` : '');
+      + (late.length && role === 'owner' ? `<button type="button" class="count-line later" id="lateMoveBtn"><span>${late.length} logged since, for the next report ›</span><strong>${profitOf(late)}</strong></button>` : '');
   }
   function openReportMoves(day){
     $('#moveDay').value = day; moveTicked.clear(); cashStatus('#moveStatus', '');
@@ -5376,11 +5374,12 @@
     const ready = countsReady && txReady, { day, same, after } = ready ? moveList() : { day: box.value, same: [], after: [] }, all = same.concat(after);
     [...moveTicked].forEach(id =>{ if(!all.some(t => t.id === id)) moveTicked.delete(id); });
     const profitOf = l => signedFmt(money2(l.reduce((a, t)=> a + t.netProfit, 0)));
+    const tint = l => `<b class="${(n => n > 0 ? 'count-over' : n < 0 ? 'count-short' : '')(money2(l.reduce((a, t)=> a + t.netProfit, 0)))}">${profitOf(l)}</b>`; // a report's total: green in profit, red at a loss (the figures under it stay plain)
     const row = t => `<label><input type="checkbox" data-id="${escapeHtml(t.id)}"${moveTicked.has(t.id) ? ' checked' : ''} /><span>${escapeHtml(typeLabel(t))} ${fmt(t.amount || 0)}<small>${escapeHtml(nameFor(t.loggedBy, t.loggedByName))} · ${stampText(Date.parse(t.date)).split(' · ')[1]}</small></span><strong>${signedFmt(t.netProfit)}</strong></label>`;
     // Under the report each one counts in; those still in none come first.
     const groups = moveGroups(day, same, after);
     const html = !ready ? '<div class="move-empty">Loading…</div>' : !all.length ? '<div class="move-empty">Nothing was logged on this day.</div>'
-      : groups.filter(g => g.list.length).map(g => `<div class="move-group" data-group="${g.id}"><label class="move-head"><input type="checkbox" data-group="${g.id}"${g.list.every(t => moveTicked.has(t.id)) ? ' checked' : ''} /><span>${g.name}</span><strong>${g.list.length} · ${profitOf(g.list)}</strong></label>${g.list.map(row).join('')}</div>`).join('');
+      : groups.filter(g => g.list.length).map(g => `<div class="move-group" data-group="${g.id}"><label class="move-head"><input type="checkbox" data-group="${g.id}"${g.list.every(t => moveTicked.has(t.id)) ? ' checked' : ''} /><span>${g.name}</span><strong>${g.list.length} · ${tint(g.list)}</strong></label>${g.list.map(row).join('')}</div>`).join('');
     if(root._html !== html){ const top = root.scrollTop; root._html = html; root.innerHTML = html; root.scrollTop = top; }
     const ticked = all.filter(t => moveTicked.has(t.id));
     $('#movePartLabel').textContent = ticked.length ? `Move ${ticked.length} (${profitOf(ticked)} profit) to` : 'Tick transactions to move them';
@@ -5856,7 +5855,8 @@
     if(!short){
       const c = counts[day], next = partsIn(c).find(p => !isHandover(p) && PARTS.indexOf(p) > PARTS.indexOf(part)), end = next ? firstAt(c[next]) : Infinity;
       const late = transactions.filter(t => !t.deleted && !t.imported && !t.countIn && dayKey(new Date(t.date)) === day && Date.parse(t.date) > b.to && Date.parse(t.date) < end), profit = money2(late.reduce((a, t)=> a + t.netProfit, 0));
-      if(profit >= diff * .5) list.push({ text: `${late.length} transaction${late.length === 1 ? ' was' : 's were'} logged after this report, with ${fmt(profit)} profit. ${late.length === 1 ? 'Was that customer' : 'Were some of those customers'} served before it?` });
+      // Served before but logged after, they would leave the next report short. If it isn't, they are where they belong.
+      if(profit >= diff * .5 && (!next || diffOf(day, next) < 0)) list.push({ text: `${late.length} transaction${late.length === 1 ? ' was' : 's were'} logged after this report, with ${fmt(profit)} profit. ${late.length === 1 ? 'Was that customer' : 'Were some of those customers'} served before it?` });
     }
     // (A handover shows what each box differs by, so it only needs a reason when there is one.)
     if(!list.length && !isHandover(part)) list.push({ lone: true, text: short
@@ -11340,7 +11340,9 @@
     if(!sheet && (!mindOn || !(mindOn.note && hand(mindOn.note))) && countsReady && pendingReady && !cashError){
       const said = mindSaid(), rank = x => hand(x) ? -1 : x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
-      if(mindOn && !(l.length && hand(l[0]))){ /* leave it */ }
+      if(mindOn && !(l.length && hand(l[0]))){ // The message stays as it is, but what arrives while it shows is counted.
+        if(mindOn.note && l.some(x => x.key === mindOn.note.key)) Object.assign(mindOn, { keys: l.map(x => x.key).concat(hello), more: l.length - 1 });
+      }
       else if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
       else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
     }

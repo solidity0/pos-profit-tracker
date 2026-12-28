@@ -280,7 +280,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the heading and Past counts say so', /Night: Balanced/.test(await text(op, '#countSub')) && /Balanced/.test(await text(op, '#countHistory')));
   await op.locator('#countCard').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'cash-phone.png'), fullPage: true });
   await op.click('#typeSeg button[data-val="Withdrawal"]'); await op.fill('#amount', '3500'); await op.fill('#customerFee', '100'); await op.click('#addBtn');
-  check('one logged after the report is pointed out', await until(async()=> /1 logged later, not included/.test(await text(op, '#countResult'))));
+  check('one logged after the report is pointed out', await until(async()=> /1 logged since, for the next report/.test(await text(op, '#countResult'))));
   await op.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-phone.png') }); await sp.locator('#pendingCard').screenshot({ path: path.join(OUT, 'pending-pc.png') });
   // ---------- everyone sees the same, with no reload ----------
   check("the owner's correction shows on the staff's screen by itself", await until(async()=> /Balanced/.test(await text(sp, '.count-verdict')) && /Money taken out−₦1,000/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
@@ -632,7 +632,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await report('afternoon', { 'cash:0': 1400 });
   check('counted before anything is logged, the Afternoon looks over', await until(async()=> (await verdict(op)) === 'Over by +₦400'), await result(op));
   for(let i = 0; i < 4; i++) await sale(sp);
-  check('logging asks nothing, and the report says what came after it', await until(async()=> /Profit since Morning₦04 logged later, not included ›₦800/.test(await result(op))) && (await verdict(op)) === 'Over by +₦400', await result(op));
+  check('logging asks nothing, and the report says what came after it', await until(async()=> /Profit since Morning₦04 logged since, for the next report ›₦800/.test(await result(op))) && (await verdict(op)) === 'Over by +₦400', await result(op));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-note.png') });
   await op.click('#lateMoveBtn');
   check('its button opens the right place in Settings', await until(()=> op.isVisible('#moveList')) && await until(async()=> /Not in a report yet4 · ₦800Withdrawal ₦20,000Helper · \d{1,2}:\d{2} [ap]m₦200[\s\S]*Morning\d+ · /.test(await text(op, '#moveList'))), await text(op, '#moveList'));
@@ -650,13 +650,14 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and counts them in the report chosen', await until(async()=> /2 moved to Afternoon ✓/.test(await text(op, '#moveStatus')) && /Afternoon2 · ₦400Withdrawal/.test(await text(op, '#moveList')) && /Afternoon\s*2 · ₦400\s*Balanced/.test(await text(op, '#movePart'))), await text(op, '#moveStatus'));
   const wide = await op.evaluate(()=>{ const s = document.getElementById('setCatMoves').getBoundingClientRect(); return [...document.querySelectorAll('#setCatMoves button, #setCatMoves input, #moveList')].filter(e => e.offsetParent).every(e =>{ const r = e.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }) && document.getElementById('movePart').scrollWidth <= document.getElementById('movePart').clientWidth; });
   check('...and everything stays inside the card', wide);
+  check('each report has a colour of its own, and only its total is green', await op.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); const names = ['opening', 'afternoon', 'evening', 'closing'].map(v => c(`#movePart [data-val="${v}"]`)); return new Set(names).size === 4 && c('.move-group[data-group="afternoon"] .move-head span') === names[1] && c('.move-group[data-group="afternoon"] .move-head strong b') === green && c('.move-group[data-group="afternoon"] label:not(.move-head) strong') === c('.move-group[data-group="afternoon"] label:not(.move-head) span') && c('#movePart [data-val="afternoon"] small span') !== green; }));
   await op.locator('#setCatMoves').screenshot({ path: path.join(OUT, 'moves-after.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(400);
   await op.locator('#setCatMoves').screenshot({ path: path.join(OUT, 'moves-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
   await op.setViewportSize(pc); await wait(500); await op.screenshot({ path: path.join(OUT, 'moves-pc.png') }); await op.setViewportSize({ width: 390, height: 844 }); await wait(500);
   await leaveSettings(op);
-  check('the Afternoon picks them up', await until(async()=> /^Balanced/.test(await verdict(op)) && /Profit since Morning₦400/.test(await result(op)) && /Includes 2 logged later₦4002 logged later, not included ›₦400/.test(await result(op))), await result(op));
+  check('the Afternoon picks them up', await until(async()=> /^Balanced/.test(await verdict(op)) && /Profit since Morning₦400/.test(await result(op)) && /Includes 2 logged later₦4002 logged since, for the next report ›₦400/.test(await result(op))), await result(op));
   check('...in the heading and Past reports too', await until(async()=> /Afternoon: Balanced/.test(await text(op, '#countSub')) && /Afternoon[\s\S]*?₦95,200Balanced/.test(await history())), await text(op, '#countSub'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'late-after.png') });
   await sp.click('#countPart button[data-val="afternoon"]');
