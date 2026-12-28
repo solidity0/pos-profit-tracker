@@ -366,6 +366,13 @@ function sideAware(p){
   await op.fill('#mp_transfer', '30'); await op.dispatchEvent('#mp_transfer','change');
   await sp.click('#typeSeg button[data-val="Transfer"]'); await sp.fill('#amount','5000');
   check('owner rate change reaches staff (₦30 + 7.5% VAT = ₦32.25, auto-save ₦0)', await until(async()=> (await sp.$eval('#machineTotal', e=>e.textContent)) === '₦32.25', 10000), await sp.textContent('#machineTotal'));
+  // Auto-save is the owner's: staff see it on the form under another name.
+  const flatWas = await op.$eval('#autosaveFlat', e => e.value), setFlat = v => op.$eval('#autosaveFlat', (e, val) => { e.value = val; e.dispatchEvent(new Event('change', { bubbles:true })); }, v);
+  await setFlat('50');
+  check('staff see auto-save as "Kept for the shop" on the form', await until(async()=> /Kept for the shop ₦50$/.test(await sp.textContent('#machineBreakdown')), 10000), await sp.textContent('#machineBreakdown'));
+  check('...and never by its own name', !/auto.?sav/i.test(await sp.evaluate(()=> document.querySelector('#machineBreakdown').textContent)) && !(await sp.isVisible('#comboHint .owner-only')));
+  await setFlat(flatWas);
+  await until(async()=> (await sp.textContent('#machineTotal')) === '₦32.25', 10000);
   await leaveSettings(op);
 
   await op.screenshot({ path: OUT + '/owner.png', fullPage: false });
