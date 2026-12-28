@@ -181,6 +181,12 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   // The keyboard covers the lower part of the screen: the page is the part that is left, with the box on the keyboard.
   const keys = async (p, height, top = 0) =>{ await p.evaluate(([h, t]) =>{ const v = visualViewport; if(h){ Object.defineProperty(v, 'height', { get: () => h, configurable: true }); Object.defineProperty(v, 'offsetTop', { get: () => t, configurable: true }); } else { delete v.height; delete v.offsetTop; } v.dispatchEvent(new Event('resize')); }, [height, top]); await wait(120); };
   const box = p => p.evaluate(()=>{ const s = document.querySelector('#sheet').getBoundingClientRect(), f = document.querySelector('#askForm').getBoundingClientRect(); return { top: Math.round(s.top), bottom: Math.round(s.bottom), form: Math.round(f.bottom), typing: document.querySelector('#sheet').className }; });
+  await sp.fill('#askBox', ''); await sp.focus('#askBox'); await sp.keyboard.type('189499');
+  const typed = p => p.evaluate(()=>{ const x = document.querySelector('#askBox'); return x.value + '|' + x.selectionStart; });
+  check('figures get their commas as they are typed', (await typed(sp)) === '189,499|7', await typed(sp));
+  await sp.keyboard.press('ArrowLeft'); await sp.keyboard.press('ArrowLeft'); await sp.keyboard.type('5'); check('...also in the middle, where the cursor stays', (await typed(sp)) === '1,894,599|7', await typed(sp));
+  await sp.keyboard.press('End'); for(let i = 0; i < 4; i++) await sp.keyboard.press('Backspace'); check('...and when figures are taken out', (await typed(sp)) === '189|3', await typed(sp));
+  await sp.fill('#askBox', '');
   await sp.focus('#askBox'); await keys(sp, 430); let spot = await box(sp);
   check('with the keyboard open, the question box sits right above it', spot.top === 0 && Math.abs(spot.bottom - 430) <= 1 && Math.abs(spot.form - 430) <= 1, JSON.stringify(spot));
   await sp.screenshot({ path: path.join(OUT, 'ask-keyboard.png') });
