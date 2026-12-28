@@ -5859,7 +5859,7 @@
       if(profit >= diff * .5) list.push({ text: `${late.length} transaction${late.length === 1 ? ' was' : 's were'} logged after this report, with ${fmt(profit)} profit. ${late.length === 1 ? 'Was that customer' : 'Were some of those customers'} served before it?` });
     }
     // (A handover shows what each box differs by, so it only needs a reason when there is one.)
-    if(!list.length && !isHandover(part)) list.push({ text: short
+    if(!list.length && !isHandover(part)) list.push({ lone: true, text: short
       ? (Math.abs(diff) % 500 === 0 && Math.abs(diff) >= 1000 ? `Nothing written in Ledger explains it. ${fmt(-diff)} is a round figure, so it may be cash given to a customer and not added to Pending.` : 'Nothing written in Ledger explains it. Count the cash and check each balance again.')
       : 'Nothing written in Ledger explains it. A transaction may not have been logged yet, or a box was counted too high.' });
     return list.slice(0, 3);
@@ -5871,7 +5871,7 @@
     const asked = role === 'owner' ? (counts[day][part].asked || []).map(a => `<p><span>${escapeHtml(askedText(a))}</span></p>`).join('') : '';
     if(!list.length) return asked ? `<div class="think"><b>${THINK_ICON}Checked before saving</b>${asked}</div>` : '';
     const fit = f => f.rest === undefined ? '' : `<em>${Math.abs(f.rest) < .01 ? 'Fits exactly' : `Leaves ${fmt(Math.abs(f.rest))} ${f.rest > 0 ? 'over' : 'short'}`}</em>`;
-    return `<div class="think"><b>${THINK_ICON}What may have happened</b>${list.map(f => `<p>${escapeHtml(f.text)}${fit(f)}</p>`).join('')}${asked}</div>`;
+    return `<div class="think"><b>${THINK_ICON}What may have happened</b>${list.map(f => `<p${f.lone ? ' class="lone"' : ''}>${escapeHtml(f.text)}${fit(f)}</p>`).join('')}${asked}</div>`;
   }
   const askedText = a => `Ledger asked ${nameFor(a.by)}: “${a.text}” ${a.changed ? 'They changed it before saving.' : 'They saved it as it was.'}`;
   // Before a report is saved: what looks wrong with it, while whoever counted is still there to

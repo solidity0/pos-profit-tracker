@@ -365,6 +365,12 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await rp.screenshot({ path: path.join(OUT, 'ask.png') });
   await rp.goBack(); await until(()=> rp.isVisible('[data-sheet="ask"]')); await rp.screenshot({ path: path.join(OUT, 'ask-bell.png') }); await rp.goBack(); await until(async()=> !(await rp.isVisible('#sheet')));
   check('...then saves as usual', await until(async()=> /Balanced/.test(await result())) && (await rp.locator('.think', { hasText: 'may have happened' }).count()) === 0, await result());
+  // When nothing written explains it, that one line sits in the middle, under its heading.
+  const recount = async v =>{ await rp.click('#countEditBtn'); await box1.fill(v); await rp.click('#countSaveBtn'); await wait(500); await rp.click('#countSaveBtn'); };
+  await recount('36700'); check('a report nothing explains says so in the middle', await until(async()=> /^Nothing written in Ledger explains it/.test(await rp.innerText('#countResult .think .lone')) && (await rp.locator('#countResult .think .lone').evaluate(p => getComputedStyle(p).textAlign)) === 'center'), await result());
+  await rp.locator('#countResult .think').screenshot({ path: path.join(OUT, 'think-lone.png') });
+  const wasSize = rp.viewportSize(); await rp.setViewportSize({ width: 1280, height: 900 }); await wait(400); await rp.locator('#countResult .think').screenshot({ path: path.join(OUT, 'think-lone-pc.png') }); await rp.setViewportSize(wasSize); await wait(400);
+  await recount('36000'); check('...and it goes once the count is right', await until(async()=> /Balanced/.test(await result())), await result());
   // A changed amount or payment that could mean either is asked about, not guessed.
   await card(rp, 'pending'); const mama = rp.locator('.owed-item[data-id="old1"]'), old1 = async ()=> (await doc(`businesses/${RIVAL}/pending/old1`)), nums = f => Number(f.integerValue ?? f.doubleValue);
   const change = async (to, words, answer) =>{ await mama.locator('.owed-edit').click(); await rp.fill('#pendingEditAmount', to); await rp.click('.owed-edit-save'); const asked = await rp.textContent('.owed-question b'); await rp.click(`.owed-question button:has-text("${answer}")`); return asked === words; };
