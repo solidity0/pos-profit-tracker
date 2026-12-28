@@ -7524,7 +7524,7 @@
     allPending().forEach(p => (p.payments || []).forEach(x =>{
       if(x.atMs >= since && x.by !== me) add(`paid:${p.id}:${x.atMs}`, x.atMs, 'cash', 'green', `paid back ${fmt(x.amount)}`, p.settled ? 'Paid in full' : `${fmt(owedLeft(p))} left`, { card: 'pending' }, p.name);
     }));
-    events.filter(e => e.type === 'asked' && e.atMs >= since && e.uid !== me && e.detail && !(settings.skipped || []).includes(teachKey(e.detail)) && !askTaught(askWords(e.detail))).forEach(e => add(`question:${e.id}`, e.atMs, 'warn', '', 'Question to answer', `${nameFor(e.uid)} · ${e.detail}`, { sheet: 'teach' }));
+    events.filter(e => e.type === 'asked' && e.atMs >= since && e.uid !== me && e.detail && !(settings.skipped || []).includes(teachKey(e.detail)) && !askTaught(askWords(e.detail)) && !justTalk(e.detail)).forEach(e => add(`question:${e.id}`, e.atMs, 'warn', '', 'Question to answer', `${nameFor(e.uid)} · ${e.detail}`, { sheet: 'teach' }));
     events.filter(e => (e.type === 'delete' || e.type === 'clear') && e.atMs >= since && e.uid !== me).forEach(e =>
       add(`deleted:${e.id}`, e.atMs, 'bin', 'red', e.type === 'delete' ? 'Transaction deleted' : 'Transactions deleted', `${nameFor(e.uid)} · ${e.detail}`, { page: 'activity' }));
     return out;
@@ -7601,6 +7601,10 @@
   const ASK_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const ASK_TITLES = ['mr', 'mrs', 'miss', 'mama', 'papa', 'madam', 'oga', 'chief', 'aunty', 'uncle', 'the', 'and', 'general', 'staff', 'manager', 'owner', 'road', 'shop'];
   const askWords = q => q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  // "Gm", "hru", "wat": written the long way before it's read. "Ga" and "ge" count only at the start.
+  const SHORT_FIRST = { gm: 'good morning', gmorning: 'good morning', gud: 'good', gd: 'good', ga: 'good afternoon', ge: 'good evening', gn: 'good night', gnite: 'good night' };
+  const SHORT = { hru: 'how are you', hwu: 'how are you', hbu: 'and you', wbu: 'and you', wyd: 'what are you doing', wassap: 'whats up', wagwan: 'whats up', u: 'you', ur: 'your', r: 'are', wat: 'what', wats: 'whats', wt: 'what', hw: 'how', wen: 'when', y: 'why', abt: 'about', cos: 'because', bcos: 'because', bcoz: 'because', pls: 'please', plz: 'please', tnx: 'thanks', thx: 'thanks', tanx: 'thanks', thnks: 'thanks', nite: 'night', mornin: 'morning', tmrw: 'tomorrow', tmr: 'tomorrow', yday: 'yesterday', yest: 'yesterday', '2day': 'today', tday: 'today', '2moro': 'tomorrow', trx: 'transactions', txn: 'transactions', txns: 'transactions', idk: 'i dont know', brb: 'i am coming', ttyl: 'bye', nvm: 'never mind', ppl: 'people', smh: 'can you imagine', omo: 'wow', gud: 'good', msg: 'message' };
+  const askLong = q => q.split(/(\s+)/).map((x, i) =>{ const m = x.match(/^([^A-Za-z0-9]*)([A-Za-z0-9]+)([^A-Za-z0-9]*)$/), k = m && m[2].toLowerCase(), to = m && ((i === 0 && Object.hasOwn(SHORT_FIRST, k) && SHORT_FIRST[k]) || (Object.hasOwn(SHORT, k) && SHORT[k])); return to ? m[1] + to + m[3] : x; }).join('');
   // A word typed with one slip still counts, if it's long enough to be sure of.
   const askNear = (w, k) => w === k || (k.length > 5 && w.length > 4 && w[0] === k[0] && (lettersApart(w, k) <= 1 || (w.length === k.length && [...w].sort().join() === [...k].sort().join())));
   const askHas = (words, list) => list.split(' ').some(k => words.some(w => askNear(w, k)));
@@ -8068,6 +8072,8 @@
   const ASKING = /\?|^(please )?(show|tell|give|list|check|find|calculate|explain|teach|look|open|add|remove|delete|send|compare|search|count)\b|\b(who|whom|whose|what|whats|when|where|which|why|how|hows|wetin|want to (know|see|ask|calculate|check)|need to (know|see|ask|calculate|check)|show me|tell me|help me|explain|wondering)\b|^(is|are|was|were|do|does|did|can|could|will|would|should|shall|has|have|had|am|may)\b|\d/i;
   const SAID_BACK = { say: ['I hear you.', "I'm listening.", 'I see.'], lines: ["I don't have much to add to that one, but you can tell me more.", 'If it was a question about the shop, ask it another way and I will check the records.'] };
   const isSaid = q =>{ const s = askWords(q).join(' '); return !ASKING.test(q) && !ASKING.test(s) && SAID.test(s); };
+  // Kept as a question before it was understood: a greeting or a remark needs no answer from the owner.
+  const justTalk = q =>{ try{ return ['chat', 'remark'].includes(askRead(q).about) || isSaid(q); }catch(e){ return false; } };
   function askRemark(words, last){
     // "No network, what should I do?" wants the steps, not sympathy.
     if(!words.length || words.length > 14 || / (what|how|who|where|when) (do|does|should|can|could|must|will|is|are|to) /.test(` ${words.join(' ')} `) && !/^(how (can|could|are)|what is this$)/.test(words.join(' '))) return null;
@@ -8106,14 +8112,18 @@
   }
   const askYes = q => /^(yes|yeah|yep|yea|sure|ok|okay|please|of course|alright|why not|oya|go ahead|show me|tell me|i do)( (please|sure|go ahead|show me|tell me|of course|ok|okay|i do))*$/.test(askWords(q).join(' '));
   // "Hi, how much did we make?": the hello is returned before the answer.
-  const askHello = q =>{ const s = askWords(q).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
-  function askRead(q, was){
+  const askHello = q =>{ const s = askWords(askLong(q)).join(' '); return HELLO.test(s) && !/^(afternoon|evening|morning) /.test(s) ? dayPart() + chatName() + '. ' : ''; };
+  function askRead(q, was, again){
+    const raw = askWords(q); q = askLong(q);
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
     const r = { words, when: askWhen(words), how: askHow(words), part: askPart(words) };
     if(r.when && / since /.test(q.toLowerCase()) && +r.when.from < Date.now()) r.when = { from: r.when.from, to: askWhen(['today']).to, label: 'since ' + r.when.label.replace(/^(in|on) /, ''), day: r.when.day === dayKey(new Date()) ? r.when.day : null };
     const said = ' ' + words.join(' ') + ' ', danger = LIFE.slice(0, 2).find(l => l[0].test(said));
     if(danger) return Object.assign(r, { about: 'life', life: danger, how: null, customers: [], staff: [] });
-    const taught = askTaught(words, true);
+    const taught = askTaught(raw, true) || askTaught(words, true);
+    // "Gm means good morning" teaches a meaning: it's then answered as if that had been said.
+    const means = taught && !again && taught.a.trim().match(/^["“']?(.+?)["”']? (?:means?|stands for|is short for|is the same as|=) ["“']?(.+?)["”']?[.!]*$/i);
+    if(means && teachKey(means[1]) === teachKey(taught.q)){ const real = askRead(means[2], was, true); if(real.about && !['help', 'taught', 'look', 'know'].includes(real.about)) return real; }
     if(taught) return Object.assign(r, { about: 'taught', taught, how: null, customers: [], staff: [] });
     const tale = askTale(q, words, last, r.when);
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
@@ -9457,7 +9467,7 @@
   function questionsLeft(){
     const out = [], seen = new Set(settings.skipped || []);
     activityEvents.filter(e => e.type === 'asked' && e.detail).forEach(e =>{
-      const k = teachKey(e.detail); if(!k || seen.has(k) || askTaught(askWords(e.detail))) return;
+      const k = teachKey(e.detail); if(!k || seen.has(k) || askTaught(askWords(e.detail)) || justTalk(e.detail)) return;
       const same = out.find(x => x.k === k); if(same){ if(!same.by.includes(e.uid)) same.by.push(e.uid); } else out.push({ k, q: e.detail, by: [e.uid], atMs: e.atMs });
     });
     return out;
@@ -9507,7 +9517,7 @@
   let mindOn = null, mindTimer = null;
   const mindKey = () => LS_PREFIX + 'mindSaid_' + currentUser.uid;
   function mindSaid(){ try{ const l = JSON.parse(localStorage.getItem(mindKey())); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
-  function mindDone(){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
+  function mindDone(shut){ if(mindOn && role) try{ localStorage.setItem(mindKey(), JSON.stringify(mindSaid().filter(k => typeof k === 'string').concat(mindOn.keys).slice(-300).concat(mindOn.note || shut ? Date.now() : mindSaid().filter(k => typeof k === 'number')))); }catch(e){} mindOn = null; clearTimeout(mindTimer); }
   function mindWords(x){
     const [a, b] = String(x.sub || '').split(' · '), low = t => t[0].toLowerCase() + t.slice(1), key = x.key.split('|')[1] || '';
     const where = x.shop !== bizId ? `${shopNameOf(x.shop)}: ` : '';
@@ -9530,7 +9540,7 @@
       const said = mindSaid(), rank = x => x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
       if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
-      else if(!said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
+      else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); }
     }
     const card = $('#mindCard'), show = !!mindOn && !sheet;
     if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
@@ -9547,7 +9557,7 @@
   }
   $('#mindBtn').addEventListener('click', openMind);
   $('#mindOpen').addEventListener('click', openMind);
-  $('#mindX').addEventListener('click', ()=>{ mindDone(); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
+  $('#mindX').addEventListener('click', ()=>{ mindDone(true); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
   // One question's answer, or null if the person or the shop changed while it was being worked out.
   async function askOne(q, still, day){
     let a;
