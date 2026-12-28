@@ -7631,6 +7631,7 @@
   function bellSeen(){ try{ const l = JSON.parse(localStorage.getItem(seenKey())); return Array.isArray(l) ? l : null; }catch(e){ return null; } }
   // The first time, only today's are new.
   function unseenNotices(){ const seen = bellSeen(), today = midnightOf(dayKey(new Date())); return bellItems.filter(x => seen ? !seen.includes(x.key) : x.at >= today); }
+  function newsRead(keys){ const seen = bellSeen(); if(seen) try{ localStorage.setItem(seenKey(), JSON.stringify([...new Set([...seen, ...keys])].slice(-400))); }catch(e){} showBellCount(unseenNotices().length); }
   function showBellCount(n = 0){
     const el = $('#bellCount');
     el.hidden = !n; el.textContent = n > 9 ? '9+' : n || '';
@@ -10842,7 +10843,7 @@
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
+    const bubble = m => m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     return (askLog.length ? askLog.map(bubble).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
@@ -11119,7 +11120,24 @@
   }
   // What the desk says to a message. "Ada paid 2,000" and "received 2,000 from Ada" are payments when Ada owes, even in the
   // middle of a report; the desk would take them for cash spent, or for a transfer.
+  // ---------- Notifications, read out in the chat ----------
+  // The first message says how many more there are. Tapping that, or "show me the rest", lists them; so does "show me all
+  // that happened" or "any notifications?" at any time. Each one opens what it is about, and then counts as read at the bell.
+  const NEWS_NAME = /^(please )?(can you |could you |let me |i want to )?((show|tell|give|open|check|read|see|list)( me| us)?( about)?|what are|what is|do i have|are there|is there|any|do we have)?( (all|any|my|our|the|new|unread|latest|recent|of))* ?(notifications?|alerts?)( (today|please|for me|for us|here))*$/;
+  const NEWS_ALL = /^(please )?(can you |could you |let me |i want to )?((show|tell|give|list|see|read)( me| us)?( about)? )?(all|everything|all the things|the things|whatever|what)( (that|which|what|thats|has|have|been|is|was|else|all))* (happened|happening|happen|went on|going on)( (here|so far|lately|since yesterday|in (the|my|our) shop|(while|when|since) i (was |left)?(away|out|gone|asleep|sleeping|not around|not there|offline)?))*( please)?$/;
+  const NEWS_MORE = /^(please )?(can you |could you |let me |i want to )?(show|see|view|tell|list|give|open|read)( me| us)?( about)? (all|more|them|the rest|the others?|the remaining|the \d+|others|everything|what else)( (of|them|all|it|\d+|two|three|four|five|others?|more|rest|ones?|things?|happened|left|the|that|please))*$|^(what( are| is|s)? |which |and |any |anything )?(the )?(other |remaining )?(\d+ |two |three |four |five )?(more|others?|else|rest)( \d+)?( happened| ones?| things?)?$|^(yes )?(all|everything|all of them)( please)?$/;
+  function newsAsk(q){
+    const s = q.toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim(), named = NEWS_NAME.test(s), all = !/^what( has| have)?( been)? happen/.test(s) && NEWS_ALL.test(s) || / while i was /.test(s) && NEWS_ALL.test(s);
+    const it = askLog.filter(m => !m.me), last = it[it.length - 1], from = last && last.keys ? last : /^show me all \d+$/.test(s) ? it.filter(m => m.keys).pop() : null, more = from && NEWS_MORE.test(s);
+    if(!named && !all && !more) return null;
+    const some = from && !named ? bellItems.filter(x => from.keys.includes(x.key)) : [], l = some.length ? some : more && !all ? [] : bellItems, next = role === 'owner' ? ['What happened today?', 'Is anything unusual?'] : STAFF_START.slice(0, 2);
+    if(!l.length) return named || more ? { text: more ? 'There is nothing else to show.' : 'Nothing new since yesterday.', lines: [], next, needs: true } : null;
+    const today = midnightOf(dayKey(new Date())), shown = l.slice(0, 20);
+    newsRead(shown.map(x => x.key));
+    return { text: l.length === 1 ? 'Here is the only one:' : `Here are ${shown.length < l.length ? `the latest ${shown.length} of ${l.length}` : `all ${l.length}`}, newest first:`, lines: [], news: shown.map(x => ({ key: x.key, text: mindWords(x), at: `${x.at < today ? 'Yesterday, ' : ''}${logTimeFormat.format(new Date(x.at))}` })), next, needs: true };
+  }
   function deskSay(q){
+    const news = newsAsk(q); if(news){ formOn = null; return news; }
     const kept = passAsk(q) || remindAsk(q) || logAsk(q); if(kept){ formOn = null; return kept; }
     const back = /^(i |we )?(received|got|collected) .*\bfrom\b|^.+ (paid|pay|returned|brought|refunded|settled)\b/i.test(q) && !FORM_ASKING.test(q.replace(/^(i |we )?collected/i, '')) && askNames(askWords(q), allPending().filter(p => !p.settled), p => p.name).length;
     const tale = longAsk(q) ? null : longTale(q), told = tale && !formOn && formAsk(tale); if(told && (told.form || told.needs)) return told;
@@ -11335,8 +11353,8 @@
     const m = mindOn; mindDone(); drawMind();
     openSheet('ask');
     if(!m || (m.note && /\|(hand|note):/.test(m.note.key) && askLog.some(x => x.hand))) return;
-    const more = m.more ? [`There ${m.more === 1 ? 'is 1 more' : `are ${m.more} more`} in Notifications, at the bell.`] : [];
-    askLog.push({ text: m.text, lines: more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
+    const more = m.more ? { keys: m.keys, news: [{ ask: `Show me all ${m.more + 1}`, text: `There ${m.more === 1 ? 'is 1 more' : `are ${m.more} more`}` }] } : {};
+    askLog.push({ text: m.text, lines: [], ...more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     drawAsk();
   }
   // The keyboard covers the bottom of the page without making it shorter, which left the question box floating in the

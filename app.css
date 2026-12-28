@@ -1380,6 +1380,8 @@
   .ask-it + .ask-it{ margin-top: 8px; } .ask-it p{ margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.45; } .ask-it.wait{ width: fit-content; font-size: 13px; color: var(--muted-strong); }
   .ask-say{ display: block; margin-top: 10px; color: var(--muted-strong); font-size: 13px; line-height: 1.45; }
   .ask-it ul{ margin: 10px 0 0; padding: 0; list-style: none; } .ask-it li{ padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.45; } .ask-it li:last-child{ padding-bottom: 0; }
+  .ask-it .ask-news li{ padding: 0; } .ask-news button{ display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 9px 0; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .ask-news li:last-child button{ margin-bottom: -8px; }
+  .ask-news span{ flex: 1; min-width: 0; overflow-wrap: anywhere; } .ask-news small{ display: block; margin-top: 2px; font-size: 12px; color: var(--muted-strong); } .ask-news svg{ flex: none; width: 16px; height: 16px; color: var(--muted-strong); } .ask-news button:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
   .ask-next{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-hello + .ask-next{ justify-content: center; }
   .ask-next button{ min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
   .ask-tale span, .ask-tale b{ display: block; margin-top: 10px; font-size: 14px; line-height: 1.6; } .ask-tale span{ font-weight: 500; } .ask-tale b{ margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
