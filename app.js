@@ -1656,10 +1656,17 @@
     renderMenuValues();
     const staff = staffCount(teamMembers);
     const values = { Business: bizName, Team: staff ? `${staff} staff` : 'Add staff',
-      Terminals: settings.providers.map(providerDisplay).concat((settings.terminals || []).filter(t => t.name).map(t => t.name)).join(', '),
       Moves: 'Move late ones', Fees: 'Service fees', Rates: 'Fees and VAT', Tips: 'For your team', Backup: mailOn('autoBackup') ? 'Every week' : 'Off',
       Admin: 'All businesses' };
     Object.keys(values).forEach(k =>{ $('#setVal' + k).textContent = values[k]; });
+    renderTerminalStack();
+  }
+  // The terminals in use as their tiles, one company's together; read out by name.
+  function renderTerminalStack(){
+    const brand = name => PROVIDERS.find(p => p.toLowerCase() === terminalKind(name) || providerDisplay(p).toLowerCase() === terminalKind(name)) || '';
+    const all = settings.providers.map(p => ({ p, name: providerDisplay(p) })).concat((settings.terminals || []).filter(t => t.name).map(t => ({ p: brand(t.name), name: t.name })));
+    const l = all.filter((t, i) => all.findIndex(x => x.p === t.p) === i).flatMap(t => all.filter(x => x.p === t.p)), show = l.length > 6 ? l.slice(0, 5) : l;
+    $('#setValTerminals').innerHTML = `<span class="sr-only">${escapeHtml(l.map(t => t.name).join(', '))}</span><span class="term-stack" aria-hidden="true">${show.map(t => t.p ? termTile(t.p) : `<span class="provider-avatar letter" style="background:#6B7280">${escapeHtml(t.name.trim()[0].toUpperCase())}</span>`).join('')}${l.length > show.length ? `<span class="more">+${l.length - show.length}</span>` : ''}</span>`;
   }
   document.querySelectorAll('.settings-cat').forEach(sec => sec.querySelector('.settings-row').addEventListener('click', ()=> openSettingsPage(sec.id)));
   $('#settingsCapital').addEventListener('click', ()=> openSettingsPage('setCatCapital'));
@@ -12951,15 +12958,22 @@
   }
   $('#bizNameInput').addEventListener('change', ()=>{
     const input = $('#bizNameInput');
-    const v = input.value.trim();
-    if(!v || !fb || role !== 'owner' || v === bizName) return;
+    const v = input.value.trim(), st = $('#bizNameStatus');
+    st.className = 'status error'; st.textContent = '';
+    if(!fb || role !== 'owner') return;
+    if(!v || v === bizName){ input.value = bizName; return; }
     const was = bizName;
+    if(offlineBlock(st)){ input.value = bizName; return; }
     const next = nextEditDate('nameChangedAt', NAME_EDIT_DAYS);
-    if(next){ input.value = bizName; setStatus(`You can change your business name again on ${longDate(next)}.`, 'error'); return; }
+    if(next){ input.value = bizName; st.textContent = `You can change your business name again on ${longDate(next)}.`; return; }
     fb.updateDoc(fb.doc(fb.db, 'businesses', bizId), { name: v, nameChangedAt: fb.serverTimestamp() })
-      .then(()=> logActivity('profile', `Business name: ${was} → ${v}`))
-      .catch(err => { input.value = bizName; setStatus('Business name not saved: ' + err.message, 'error'); });
+      .then(()=>{ if(input.value.trim() === v) input.classList.add('just-saved'); logActivity('profile', `Business name: ${was} → ${v}`); })
+      .catch(err => { input.value = bizName; st.textContent = 'Business name not saved: ' + err.message; });
   });
+  // The pencil is a tick once the new one is really saved, and a pencil again when it's tapped.
+  ['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].forEach(id => ['focusin', 'input'].forEach(ev => $(id).addEventListener(ev, ()=>{
+    $(id).classList.remove('just-saved'); if(id === '#bizNameInput') $('#bizNameStatus').textContent = '';
+  })));
   // The owner's own name (their Team row) is kept on the business too, where the limit applies.
   function renameOwner(input, v){
     const current = teamNames[ownerId()] || '';
@@ -12993,6 +13007,7 @@
     try{
       await fb.updateDoc(fb.doc(fb.db, 'businesses', ownerId()), { ownerPhone: phone, phoneChangedAt: fb.serverTimestamp() });
       logActivity('profile', 'Phone number');
+      input.classList.add('just-saved');
       st.className = 'status deepgreen'; st.textContent = 'Phone number saved ✓';
     }catch(err){ st.textContent = 'Phone number not saved: ' + err.message; }
   });
@@ -13009,6 +13024,7 @@
       const problem = u ? await ownerUsernameProblem(u) : '';
       if(problem){ st.className = 'status error'; st.textContent = problem; return; }
       await saveOwnerUsername(u);
+      $('#ownerUsernameInput').classList.add('just-saved');
       logActivity('profile', u ? 'Username' : 'Username removed');
       st.className = 'status deepgreen';
       showSaveButtons();

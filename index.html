@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=30a13b14" />
+<link rel="stylesheet" href="app.css?v=637974a0" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -640,6 +640,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <h3>Business</h3>
         <div class="field"><label for="bizNameInput">Name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
         <div class="hint edit-limit" id="bizNameLimit">Can be changed once every 30 days.</div>
+        <div class="status" id="bizNameStatus" role="status"></div>
         <div class="field"><label for="ownerPhoneInput">Phone number</label><input type="tel" id="ownerPhoneInput" autocomplete="tel" inputmode="tel" placeholder="e.g. 0803 123 4567" /></div>
         <div class="hint edit-limit" id="ownerPhoneLimit">Can be changed once every 3 months.</div>
         <button class="pdfbtn main-btn" id="ownerPhoneBtn" type="button" hidden>Save phone number</button>
@@ -979,6 +980,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 </div>
 
-<script src="app.js?v=eae12b9f"></script>
+<script src="app.js?v=c910b204"></script>
 </body>
 </html>
