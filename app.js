@@ -4340,6 +4340,7 @@
         });
         renderLoggedByFilter();
         renderActivity();
+        if(sheet === 'ask') renderReminders(); // a message may have been received
       }, ()=>{});
       // Names fade out once they haven't been seen for a while, even with nothing new arriving.
       presenceTick = setInterval(()=>{ renderLoggedByFilter(); renderActivity(); }, 30 * 1000);
@@ -4381,8 +4382,10 @@
   }
   // ---------- What was passed on to this person, over every page ----------
   // Reminders that are due, and messages: each stays until it's answered.
+  const passGot = new Set(); // whoever sent it is told at once that it has arrived
   function renderReminders(){
     const root = $('#remindBar'), on = role && currentUser, l = on ? remindersDue() : [], m = on ? passedOn() : [];
+    const come = m.filter(n => !passGot.has(n.id)); if(come.length){ come.forEach(n => passGot.add(n.id)); writePresence(document.visibilityState !== 'hidden'); }
     const card = (n, title, more, done, chat) => `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(title)}</b>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p><div class="ask-acts">${chat ? `<button type="button" class="main" data-chat="${escapeHtml(n.id)}">Chat</button>` : ''}<button type="button"${chat ? '' : ' class="main"'} data-${chat ? 'reply' : 'got'}="${escapeHtml(n.id)}">${chat ? 'One reply' : done}</button><button type="button" data-${chat ? 'got' : 'reply'}="${escapeHtml(n.id)}">${chat ? done : 'Reply'}</button></div></div></div>`;
     const html = m.slice(-4).map(n => card(n, passTitle(n), passOf(n), 'Got it', true)).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
     if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; }
@@ -7904,6 +7907,9 @@
       passedOn().forEach(n => { if(n.atMs >= since) add(`msg:${n.id}`, n.atMs, 'note', '', passTitle(n), n.text, { sheet: 'ask', ask: 'Show my messages' }); });
       remindersDue().forEach(n => add(`remind:${n.id}:${remindDue(n)}`, Math.max(remindDue(n), since), 'clock', '', 'Reminder', `${nameFor(n.by)} · ${n.text}`, { sheet: 'ask', ask: 'My reminders' }));
       if(owner) notes.filter(n => !n.done && isRemind(n) && n.by === me).forEach(n => Object.keys(n.seen || {}).filter(u => u !== me && remindSeen(n, u) >= since).forEach(u => add(`reminded:${n.id}:${u}:${dayKey(new Date(remindSeen(n, u)))}`, remindSeen(n, u), 'ok', 'green', `${nameFor(u)} tapped Done`, n.text, { sheet: 'ask', ask: 'Show my reminders' })));
+      // The last message each person has read.
+      if(owner){ const last = {}; notes.filter(n => !n.done && isPass(n) && n.by === me).forEach(n => Object.keys(n.seen || {}).filter(u => u !== me && remindSeen(n, u) >= since).forEach(u =>{ if(!last[u] || n.atMs > last[u].atMs) last[u] = n; }));
+        Object.keys(last).forEach(u => add(`read:${last[u].id}:${u}`, remindSeen(last[u], u), 'ok', 'green', `${nameFor(u)} read your message`, last[u].text, { sheet: 'ask', ask: 'Show my messages' })); }
       // Asked about once each morning until somebody says how it was settled.
       const at7 = midnightOf(today) + 7 * 3600e3, l = now >= at7 ? openNow().filter(c => c.at < midnightOf(today) && (owner || !c.short)) : [];
       if(l.length) add(`case:${today}:${l.length === 1 ? l[0].a : ''}`, at7, 'warn', '', l.length === 1 ? 'Has this been settled?' : `${l.length} things are still open`, l[l.length - 1].text, { sheet: 'ask', ask: 'What is still open?' });
@@ -9733,7 +9739,7 @@
     askLog.forEach(m => (m.mails || [m.mail]).forEach(x =>{ if(x && x.ids && x.ids.length && x.state === 'sent'){ const l = mailNotes(x); if(l.length && l.every(n => n.done)){ x.state = 'gone'; x.note = ''; } } })); // deleted on another device
     const n0 = askLog.length; askLog = askLog.filter(m => !m.msg || !notes.some(n => n.id === m.msg && n.done));
     const l = passedOn().filter(n => !askLog.some(m => m.msg === n.id));
-    l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, chatWith && chatWith.to === n.by ? '' : passOf(n), handAt(n.atMs)].filter(Boolean), next: [], msg: n.id }));
+    l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, chatWith && chatWith.to === n.by ? '' : passOf(n)].filter(Boolean), next: [], msg: n.id, sent: n.atMs }));
     if(chatWith){ const mine = passedOn().filter(n => n.by === chatWith.to); if(mine.length && !document.hidden){ chatWith.last = mine[mine.length - 1].id; remindDone(mine.map(n => n.id)); } }
     if(l.length) askAt = Date.now();
     return l.length > 0 || askLog.length !== n0;
@@ -9780,6 +9786,16 @@
   }
   const mailNew = x => mailLast = { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: Date.now(), about: 'msg:', state: 'draft', ids: [], ...x };
   const mailNotes = x => notes.filter(n => x.ids.includes(n.id));
+  // Where a message has got to, for each person it's for: read (they tapped Got it, answered or opened the chat), received
+  // (their Ledger was open after it was sent), or neither yet.
+  function mailAt(x, u){
+    const l = mailNotes(x).filter(n => !n.to || n.to === u), n = l.find(n => (n.seen || {})[u]); if(n) return { read: remindSeen(n, u) };
+    return { got: l.some(n => (presence[u] || {}).lastSeenMs > n.atMs) };
+  }
+  function mailWhere(x){
+    const who = x.to || remindTeam(), all = who.map(u => [nameFor(u), mailAt(x, u)]), read = all.filter(([, a]) => a.read), got = all.filter(([, a]) => a.got), not = all.filter(([, a]) => !a.read && !a.got), names = l => l.map(([n]) => n).join(', ');
+    return [...read.map(([n, a]) => `Read by ${n}, ${handAt(a.read)}.`), got.length ? `Received by ${names(got)}. Not read yet.` : '', not.length ? who.length === 1 ? 'Not received yet.' : `Not received yet by ${names(not)}.` : ''].filter(Boolean).join(' ');
+  }
   function mailSeen(x){ const l = mailNotes(x), who = x.to || remindTeam(), read = who.filter(u => l.some(n => (!n.to || n.to === u) && (n.seen || {})[u])); return !read.length ? '' : who.length === 1 ? `${nameFor(read[0])} has read it.` : `Read by ${read.map(nameFor).join(', ')}.`; }
   function mailSend(x){
     if(NOTE_SECRET.test(x.text)){ x.warn = "I won't pass on a PIN or a password. Take it out first."; return false; }
@@ -9806,14 +9822,14 @@
     const act = (k, t, c = '') => `<button type="button"${c && ` class="${c}"`} data-mail="${k}" data-id="${x.k}">${t}</button>`, warn = x.warn || (x.state === 'draft' && x.edit === undefined && sumOff(x.text));
     if(x.state === 'gone') return `<small class="ask-say">${escapeHtml(x.note)}</small>`;
     if(x.edit !== undefined) return `<textarea class="mail-box" data-mailbox="${x.k}" maxlength="590" rows="4" aria-label="Your message">${escapeHtml(x.edit)}</textarea>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}<div class="ask-acts">${act('save', x.state === 'draft' ? 'Save' : 'Save and send', 'main')}${act('cancel', 'Cancel')}</div>`;
-    const live = x.state === 'draft' || Date.now() - x.at < 60000 || mailNotes(x).length > 0, more = x.state === 'draft' ? '' : [x.note, isRemind(x) ? x.how : mailSeen(x) || (live ? 'Not read yet.' : ''), shopList().length > 1 && role === 'owner' ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean).join(' ');
+    const live = x.state === 'draft' || Date.now() - x.at < 60000 || mailNotes(x).length > 0, more = x.state === 'draft' ? '' : [x.note, isRemind(x) ? x.how : mailNotes(x).length ? mailWhere(x) : '', shopList().length > 1 && role === 'owner' ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean).join(' ');
     return `<blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}${more ? `<small class="ask-say">${escapeHtml(more)}</small>` : ''}<div class="ask-acts">${x.state === 'draft' ? act('send', 'Send', 'main') : ''}${act('edit', 'Edit')}${x.state === 'draft' && x.raw && x.raw !== x.text ? act('raw', 'My words') : ''}${act('drop', 'Delete')}</div>`.replace(/<div class="ask-acts">.*<\/div>$/, all => live && mailOpen(x) ? all : '');
   }
   // In a chat, one's own message is a bubble with its state under it.
   function mailMine(x){
     if(x.state === 'gone') return `<div class="ask-mine"><small>Message deleted. ${escapeHtml(x.note)}</small></div>`;
     if(x.edit !== undefined) return `<div class="ask-mine editing">${mailHtml(x)}</div>`;
-    const live = Date.now() - x.at < 60000 || mailNotes(x).length > 0; return `<div class="ask-mine"><div class="ask-me">${escapeHtml(x.text)}</div><small>${mailSeen(x) ? 'Read' : 'Sent'}${x.changed ? ', edited' : ''}${live && mailOpen(x) ? ` <button type="button" data-mail="edit" data-id="${x.k}">Edit</button> <button type="button" data-mail="drop" data-id="${x.k}">Delete</button>` : ''}${x.warn ? `<br><span role="alert">${escapeHtml(x.warn)}</span>` : ''}</small></div>`;
+    const live = Date.now() - x.at < 60000 || mailNotes(x).length > 0; return `<div class="ask-mine"><div class="ask-me">${escapeHtml(x.text)}</div><small>${stampText(x.first || x.at)} · ${(a => a.read ? `Read ${handAt(a.read)}` : a.got ? 'Received' : 'Sent')(mailAt(x, (x.to || remindTeam())[0]))}${x.changed ? ', edited' : ''}${live && mailOpen(x) ? ` <button type="button" data-mail="edit" data-id="${x.k}">Edit</button> <button type="button" data-mail="drop" data-id="${x.k}">Delete</button>` : ''}${x.warn ? `<br><span role="alert">${escapeHtml(x.warn)}</span>` : ''}</small></div>`;
   }
   const mailFind = k => askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.k === k);
   function mailTap(b){
@@ -11773,13 +11789,15 @@
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') clearOldAsk(); });
   function askHtml(){
     chatIds();
+    // Each message says when it came. (One that was sent says it under it, with whether it was read.)
+    const at = m => m.at ? `<small class="ask-at">${stampText(m.sent || m.at)}</small>` : '', dated = m => m.mine ? bubble(m) : bubble(m).replace(m.me ? /<\/div>$/ : /<\/div><\/div>$/, end => at(m) + end);
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const mails = l => l.map(x => x.from ? `<div class="mail-one"><b>${escapeHtml(x.from)}</b><blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${passActs(x.id)}</div>` : `<div class="mail-one"><b>${escapeHtml(mailTitle(x))}</b>${mailHtml(x)}</div>`).join('');
     const bubble = m => m.mine ? mailMine(m.mail) : m.mail ? `<div class="ask-it">${THINK_ICON}<div><span class="ask-tag">${m.mail.state === 'draft' ? '<b>Draft</b>' : ''}${isRemind(m.mail) ? 'Reminder' : 'Message'}</span><p>${escapeHtml(mailTitle(m.mail))}</p>${mailHtml(m.mail)}</div></div>` : m.me ? `<div class="ask-me">${escapeHtml(m.text)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.mails ? mails(m.mails) : ''}${m.msg ? passActs(m.msg) : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const last = askLog[askLog.length - 1], next = askBusy || chatWith ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     const alone = askLog.length === 1 && askLog[0].talk, from = Math.max(0, askLog.length - chatShown), days = askLog.some(m => m.at && dayKey(new Date(m.at)) !== dayKey(new Date()));
-    const one = (m, i) =>{ const day = days && (i === from || chatDay(m.at || Date.now()) !== chatDay(askLog[i - 1].at || Date.now())) ? `<div class="ask-day">${chatDay(m.at || Date.now())}</div>` : ''; return day + bubble(m).replace(/<\/div>$/, m.id && !m.kept && !m.talk ? `<button type="button" class="ask-x" data-chat-x="${m.id}" aria-label="Remove from the chat">×</button></div>` : '</div>'); };
-    return (askLog.length && !alone ? (from ? `<button type="button" class="ask-earlier" id="askEarlier">Show earlier</button>` : '') + askLog.slice(from).map((m, i) => one(m, i + from)).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>${alone ? bubble(askLog[0]) : ''}`)
+    const one = (m, i) =>{ const day = days && (i === from || chatDay(m.at || Date.now()) !== chatDay(askLog[i - 1].at || Date.now())) ? `<div class="ask-day">${chatDay(m.at || Date.now())}</div>` : ''; return day + dated(m).replace(/<\/div>$/, m.id && !m.kept && !m.talk ? `<button type="button" class="ask-x" data-chat-x="${m.id}" aria-label="Remove from the chat">×</button></div>` : '</div>'); };
+    return (askLog.length && !alone ? (from ? `<button type="button" class="ask-earlier" id="askEarlier">Show earlier</button>` : '') + askLog.slice(from).map((m, i) => one(m, i + from)).join('') : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>${alone ? dated(askLog[0]) : ''}`)
       + (askBusy ? '<div class="ask-it wait">Looking…</div>' : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
   function drawAsk(){
@@ -12309,7 +12327,7 @@
     if(key.startsWith('hand:')) return handShort(b, x.title, a);
     if(key.startsWith('note:')) return `${a} left a note: “${String(x.sub).slice(a.length + 3)}”`;
     if(key.startsWith('remind:')) return `${a} reminds you: “${String(x.sub).slice(a.length + 3)}”`;
-    if(key.startsWith('msg:') || key.startsWith('reminded:')) return `${x.title}: “${x.sub}”`;
+    if(key.startsWith('msg:') || key.startsWith('reminded:') || key.startsWith('read:')) return `${x.title}: “${x.sub}”`;
     if(key.startsWith('case:')) return /settled\?$/.test(x.title) ? `${x.sub}. Has this been settled?` : `${x.title}. Have they been settled?`;
     if(key.startsWith('odd:')) return `${where}${x.sub}`;
     if(key.startsWith('question:')) return `${where}${a} asked something I couldn't answer: “${String(x.sub).slice(a.length + 3)}”`;
