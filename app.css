@@ -706,10 +706,10 @@
   .top-right #themeToggle{ order: 2; } .top-right #bellBtn{ order: 3; } .top-right #filterToggle{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #activityToggle{ order: 12; } .top-right #safetyToggle{ order: 13; }
   html[data-row="staff"] .top-right #filterToggle{ order: 2; } html[data-row="staff"] .top-right #safetyToggle{ order: 11; } html[data-row="staff"] .top-right #themeToggle{ order: 12; }
   /* On anything wider: Aa, day/dark, Activity, Tips, Calculator, Performance Overview, the logo, Settings, Ask Ledger, Notifications, Filter, then the back arrow, Lock now and Sign out.
-     Staff: Aa, Filter, Calculator, Performance Overview, Notifications, the logo, Tips, Ask Ledger, day/dark. */
+     Staff: Aa, Filter, Calculator, Performance Overview, day/dark, the logo, Tips, Ask Ledger, Notifications. */
   @media (min-width: 600px){
     .top-right #activityToggle{ order: 3; } .top-right #safetyToggle{ order: 4; } .top-right #calcToggle{ order: 5; } .top-right #summaryToggle{ order: 6; } .top-right #mindBtn{ order: 12; } .top-right #bellBtn{ order: 13; } .top-right #filterToggle{ order: 14; }
-    html[data-row="staff"] .top-right #bellBtn{ order: 7; } html[data-row="staff"] .top-right #themeToggle{ order: 14; }
+    html[data-row="staff"] .top-right #themeToggle{ order: 7; }
   }
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
