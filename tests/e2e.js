@@ -45,7 +45,8 @@ async function tapTwice(find){
 async function until(fn, ms=8000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(200); } return false; }
 // Back leads to the menu; close that too, to be on the home page again.
 const leaveSettings = async p =>{
-  await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+  // (From a page inside Settings the X goes to the list first.)
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn'); await wait(300); }
   if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
   await until(async()=> !(await p.isVisible('#sideDrawer')));
 };
@@ -62,7 +63,7 @@ async function reachSettings(p, realClick, sel){
     return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
   }, null, { timeout: 2000 }).catch(()=> null);
   if(!go) return;
-  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.back){ await realClick('#settingsBackBtn'); await p.waitForTimeout(150); }
   if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
 }
 
@@ -71,7 +72,7 @@ async function reachSettings(p, realClick, sel){
 function sideAware(p){
   const realClick = p.click.bind(p);
   p.click = async (sel, opts) => {
-    if(typeof sel === 'string' && sel !== '#sideMenuBtn' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
+    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
       // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
       let inSide = null;
@@ -82,7 +83,7 @@ function sideAware(p){
           full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full') };
       }).catch(()=> null);
       if(st) st.inSide = inSide;
-      if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+      if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
       if(st && !st.inSide && st.open && !st.full){ if(await p.isVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
     await reachSettings(p, realClick, sel);
@@ -98,7 +99,7 @@ function sideAware(p){
       full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full, #calcCard.calc-full') }; }, null, { timeout: 2000 }).catch(()=> null);
   p.fill = async (sel, value, opts) => {
     const st = await menuState(sel);
-    if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+    if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
     await reachSettings(p, realClick, sel);
     return realFill(sel, value, opts);
   };
@@ -147,8 +148,9 @@ function sideAware(p){
   check('owner signs in and sees the app', await until(()=> op.isVisible('#appWrap'), 20000));
   check('header shows the business', await until(async()=> /^Triumph Ventures · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check('owner has Performance Overview in the bottom row; Tips and Settings are in the side menu, not on the page', await op.isVisible('#summaryToggle') && !(await op.isVisible('#settingsCard')) && !(await op.isVisible('#safetyCard')) && await op.evaluate(()=> ['safetyCard','settingsCard'].every(id => document.getElementById('sideCards').contains(document.getElementById(id)))));
-  await op.click('#sideMenuBtn');
-  check('...tapping the Ledger logo opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
+  await op.evaluate(()=> scrollTo(0, 400)); await op.evaluate(()=> document.getElementById('sideMenuBtn').click()); check('the Ledger logo only goes home, to the top, and opens nothing', await until(()=> op.evaluate(()=> scrollY === 0)) && !(await op.isVisible('#sideDrawer')) && await op.getAttribute('#sideMenuBtn', 'aria-label') === 'Home');
+  await op.click('#filterToggle');
+  check('...the Filter icon opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
   const drawerBox = () => op.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
   check('...and on a phone it fills the screen', await until(async()=>{ const d = await drawerBox(); return d.left === 0 && d.width === d.vw && d.height >= d.vh; }), JSON.stringify(await drawerBox()));
   const pageBehindHidden = () => op.evaluate(()=> ['.top-bar', '.top-context', '.dashboard-row', '.legal-footer'].every(c => getComputedStyle(document.querySelector('#appWrap ' + c)).visibility === 'hidden'));
@@ -156,7 +158,7 @@ function sideAware(p){
   await op.goBack();
   check("...so does the phone's back button", await until(async()=> !(await op.isVisible('#sideDrawer')) && await op.isVisible('#appWrap')));
   check('...and the page is back straight away', !(await op.evaluate(()=> ['.top', '.dashboard-row', '.legal-footer'].some(c => getComputedStyle(document.querySelector('#appWrap > ' + c)).visibility === 'hidden'))));
-  await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.click('#sideCloseBtn');
+  await op.click('#filterToggle'); await until(()=> op.isVisible('#sideDrawer')); await op.click('#sideCloseBtn');
   check('...and the × button', await until(async()=> !(await op.isVisible('#sideDrawer'))));
   // team names + import
   await fetch(emu.DB + '/v1/projects/ledger-3c7f0/databases/(default)/documents/staff/LDtRV9smFfdcudaBjiWixXyyg9A2', { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ name:{ stringValue:'Test Staff' } } }) });
@@ -182,7 +184,7 @@ function sideAware(p){
   check('staff header shows their name', await until(async()=> (await sp.textContent('#whoLabel')) === 'Triumph Ventures · Test Staff · STAFF'), await sp.textContent('#whoLabel'));
   check('staff sees the total deducted box', await sp.isVisible('#machineTotal'));
   check('staff has Performance Overview in the bottom row (with money in/out in it); Tips are in the side menu, not on the page; no Settings', await sp.isVisible('#summaryToggle') && !!(await sp.$('#perfFilters #volumeBody')) && !(await sp.isVisible('#safetyCard')) && !!(await sp.$('#sideCards #safetyCard')) && !(await sp.$('#sideCards #settingsCard')) && await sp.evaluate(()=> document.body.classList.contains('has-side-menu')) && !(await sp.isVisible('#settingsCard')));
-  await sp.click('#sideMenuBtn');
+  await sp.click('#filterToggle');
   check("...tapping the logo opens the staff's menu, titled Filter, with the Tips icon and no Settings", await until(()=> sp.isVisible('#safetyToggle')) && (await sp.textContent('#sideDrawer .side-title')) === 'Filter' && await sp.isVisible('#periodTabs') && !(await sp.isVisible('#settingsToggle')));
   await sp.click('#safetyToggle');
   check('...which open full screen', await until(()=> sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full'))));
@@ -233,7 +235,7 @@ function sideAware(p){
   check('owner restore brings it back for staff', await until(async()=> (await logCount(sp)) === 2));
 
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
-  await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
+  await op.click('#filterToggle'); await until(()=> op.isVisible('#activityToggle'));
   check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '#homeBtn'].every(q => document.querySelector(q + ' svg rect')); }));
   check("the owner's menu is titled Filter", (await op.textContent('#sideDrawer .side-title')) === 'Filter');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
@@ -786,23 +788,23 @@ function sideAware(p){
     check('on a computer settings open full screen, with an X and no full-screen button', await until(settingsFull) && await pc.isVisible('#settingsBackBtn') && !(await pc.isVisible('#settingsExpandBtn')));
     const shows = sel => pc.locator(sel).first().isVisible(), title = () => pc.textContent('#settingsTitle');
     check('settings is a list in four groups, with every page closed', (await pc.$$eval('.settings-group-title', l => l.map(e => e.textContent).join())) === 'Your shop,Money and reports,Fees,More' && await pc.$$eval('.settings-cat-body', l => l.every(e => !e.offsetParent)));
-    check('...My business last in its group, Backups and emails last of all', (await pc.$$eval('.settings-cat .settings-row-title', l => l.map(e => e.textContent).join())) === 'Team,Terminals,My business,Capital,Deductions,Transactions in reports,What you charge,What providers charge,Safety tips,Master admin,Backups and emails');
+    check('...My business last in its group, Backups and emails last of all', (await pc.$$eval('.settings-cat .settings-row-title', l => l.map(e => e.textContent).join())) === 'Team,Lock screen,Terminals,My business,Capital,Deductions,Transactions in reports,What you charge,What providers charge,Safety tips,Master admin,Backups and emails');
     check('...each row showing what is set now', await pc.$$eval('.settings-cat:not([style*="none"]) .settings-row-value', l => l.length >= 10 && l.every(e => e.textContent.trim())), await pc.$$eval('.settings-row-value', l => l.map(e => e.textContent).join(' | ')));
     await pc.click('#setCatTips .settings-row');
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
     await pc.keyboard.press('Escape'); await until(async()=> (await title()) === 'Settings');
     await pc.click('#setCatRates .settings-row');
-    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsPageBack') && await shows('#settingsBackBtn'), await title());
+    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsBackBtn') && (await pc.getAttribute('#settingsBackBtn', 'aria-label')) === 'Back to settings' && (await pc.locator('#settingsCard .settings-topbar .calc-back').count()) === 1, await title());
     await pc.keyboard.press('Escape');
-    check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee')) && !(await shows('#settingsPageBack'))) && await settingsFull());
+    check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee'))) && await settingsFull());
     await pc.click('#setCatRates .settings-row'); await wait(300); await pc.goBack();
     check('...so does the browser\'s back button', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam')) && await settingsFull());
     await pc.goForward(); check('...and forward opens it again', await until(()=> shows('#billFee')));
-    await pc.locator('#settingsPageBack').click(); check('...and the arrow', await until(()=> shows('#setCatTeam')) && await settingsFull());
+    await pc.click('#settingsBackBtn'); check('...and the X, its only button', await until(()=> shows('#setCatTeam')) && await settingsFull());
     await wait(300); await pc.keyboard.press('Escape');
     check('...Esc from the list closes settings, back to the main screen it was opened from', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await until(async()=> !(await pc.isVisible('#sideDrawer'))));
-    await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn');
-    check('the X closes settings from a page too', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))) && await until(()=> pc.evaluate(()=> !(history.state && (history.state.ledgerSide || history.state.ledgerSettings)))), await pc.evaluate(()=> JSON.stringify(history.state)));
+    await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn'); await until(()=> shows('#setCatTeam')); await wait(300); await pc.click('#settingsBackBtn');
+    check('the X goes from a page to the list, then out', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))) && await until(()=> pc.evaluate(()=> !(history.state && (history.state.ledgerSide || history.state.ledgerSettings)))), await pc.evaluate(()=> JSON.stringify(history.state)));
     await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#settingsBackBtn');
     check('...so does the X on the list', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))));
     // Educational & Safety Tips open full screen too.
@@ -1074,7 +1076,7 @@ function sideAware(p){
   await op.click('#adminList .admin-approve');
   check('...approving it opens Ada\'s ledger by itself', await until(async()=> await ap.isVisible('#appWrap') && (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel').catch(()=>''));
   check('...and the list shows Ada as Active', await until(async()=> /Ada Stores[\s\S]*Status\s*Active/.test(await op.textContent('#adminList'))), (await op.textContent('#adminList')).replace(/\s+/g,' ').slice(0,200));
-  await op.click('#settingsBackBtn');
+  await leaveSettings(op);
   check('new owner gets their own business', await until(async()=> (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel'));
   check('the username chosen at sign-up is saved', await until(async()=> (await ap.$eval('#ownerUsernameInput', e=>e.value)) === 'AdaStores'), await ap.$eval('#ownerUsernameInput', e=>e.value));
   check('a new business starts with auto-save at ₦0', await until(async()=> (await ap.$eval('#autosaveFlat', e=>e.value)) === '0'), await ap.$eval('#autosaveFlat', e=>e.value));
@@ -1179,7 +1181,7 @@ function sideAware(p){
   check('Ada changes her phone number once', await until(async()=> /Phone number saved/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
   await ap.fill('#ownerPhoneInput', '0812 000 2222'); await ap.click('#ownerPhoneBtn');
   check('...and not again for 3 months', await until(async()=> /change your phone number again on/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
-  await ap.click('#settingsBackBtn');
+  await leaveSettings(ap);
   await op.click('#adminRefreshBtn');
   check('the admin list shows her new business name and phone', await until(async()=> /Ada Stores Ltd[\s\S]*0812 000 1111/.test(await (await adaRow()).textContent())), (await (await adaRow()).textContent()).replace(/\s+/g,' '));
   await leaveSettings(op);
@@ -1230,7 +1232,7 @@ function sideAware(p){
 
   // ---------- sign out ----------
   const toolsIn = () => sp.evaluate(()=>{ const b = document.getElementById('signOutBtn'), r = b.getBoundingClientRect(); return (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b ? '' : 'covered ') + b.closest('.side-head, .tips-topbar, .top-bar').className; });
-  await sp.evaluate(()=> document.getElementById('sideMenuBtn').click()); await wait(500);
+  await sp.evaluate(()=> document.getElementById('filterToggle').click()); await wait(500);
   check('Aa, day/dark and Sign out are on the menu too', (await toolsIn()) === 'side-head', await toolsIn());
   await sp.click('#safetyToggle'); await wait(500);
   check('...and on Tips', /^calc-topbar tips-topbar/.test(await toolsIn()), await toolsIn());
@@ -1287,7 +1289,7 @@ function sideAware(p){
       return JSON.stringify(out, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
     };
     const before = await all();
-    if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#sideMenuBtn'); await wait(400);
+    if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#filterToggle'); await wait(400);
     if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#settingsToggle'); await wait(400);
     if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#setCatBusiness .settings-row');
     await op.click('#emailChangeBtn');

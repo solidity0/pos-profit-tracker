@@ -486,11 +486,6 @@
   .settings-cat-body{ padding: 0; animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   .settings-cat-body > .settings-section:first-child{ margin-top: 0; }
   .settings-section > h3.same-title{ display: none; }
-  .calc-topbar .calc-back.settings-page-back{ grid-column: 1; justify-self: start; }
-  /* Always laid out, and on a layer of its own: iPhones cut off its left edge when it was added
-     to the page with the smaller text size on. */
-  .calc-topbar .calc-back.settings-page-back{ transform: translateZ(0); }
-  .calc-topbar .calc-back.settings-page-back[hidden]{ display: inline-flex; visibility: hidden; }
   /* Settings sections, each in its own bordered box. */
   /* Inside a page: titles and notes sit on the page, and rows go in a box, name on the left
      and what's set on the right, like the list they came from. */
@@ -702,7 +697,7 @@
   @media (min-width: 1024px){ .side-head{ --n: calc(12 - var(--fewer, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
   .top-nav{ display: contents; }
-  .calc-topbar:has(> .top-right) > .calc-back:not(.settings-page-back), .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
+  .calc-topbar:has(> .top-right) > .calc-back, .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
   :is(.top-nav button, .mind-btn):active{ background: var(--surface-3); }
@@ -732,8 +727,6 @@
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; display: grid; place-items: center; min-height: min(44px, var(--tile)); text-align: center; }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
-  /* The arrow back to the Settings list stands beside the page's title. */
-  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; width: min(44px, var(--tile)); height: min(44px, var(--tile)); } .calc-topbar > .settings-page-back svg{ max-width: 24px; max-height: 24px; }
   /* On a phone the X of Performance Overview and of the Calculator is at the bottom, by the thumb. */
   .mind-row > :is(.calc-back, .side-close, .sheet-x), .calc-foot > .calc-back{ flex: none; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1.5px solid var(--line-soft); background: var(--surface-2); width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
   :is(.mind-row, .calc-foot) > :is(.calc-back, .side-close, .sheet-x) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
@@ -1187,6 +1180,34 @@
   .status-line.error{ color: var(--loss); font-weight:700; }
   #customerFee{ border-color: var(--deepgreen) !important; background: var(--deepgreen-tint) !important; color: var(--deepgreen); font-weight:600; }
   #customerFee::placeholder{ color: var(--deepgreen); opacity:0.6; }
+  /* The lock screen: one card near the top, clear of the phone's number keys. */
+  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + clamp(28px, 13vh, 130px)) 16px 24px; }
+  .lock-screen[hidden]{ display: none; }
+  html.is-locked, html.is-locked body{ overflow: hidden; }
+  .lock-card{ max-width: 400px; margin: 0 auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
+  .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
+  .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
+  .lock-text{ display: block; margin: 18px 0 16px; font-size: 14px; line-height: 1.45; color: var(--muted-strong); }
+  .lock-card input{ width: 100%; height: 54px; margin: 0; padding: 0 12px; border: 1.5px solid var(--text); border-radius: 14px; background: var(--bg); color: var(--text); font-size: 20px; letter-spacing: .3em; text-indent: .3em; text-align: center; }
+  .lock-card input::placeholder{ font-size: 16px; letter-spacing: 0; text-indent: 0; color: var(--muted); }
+  .lock-card input:focus{ outline: 3px solid var(--line-soft); outline-offset: 0; box-shadow: none; }
+  .lock-card input:disabled{ opacity: .5; }
+  .lock-screen.wrong input{ border-color: var(--loss); }
+  .lock-status{ min-height: 20px; margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--loss); }
+  .lock-forgot{ min-height: 44px; margin-top: 2px; padding: 0 12px; border: 0; background: none; color: var(--muted-strong); font: inherit; font-size: 13.5px; cursor: pointer; }
+  .lock-forgot:focus-visible{ outline: 2px solid var(--text); border-radius: 10px; }
+  .team-lock{ display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 28px); min-height: 48px; margin: 12px -14px 0; padding: 0 14px; border: 0; border-top: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  .team-lock strong{ font-size: 12.5px; font-weight: 500; color: var(--muted-strong); }
+  .team-lock strong::after{ content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 10px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-3px) rotate(45deg); }
+  .team-lock[aria-expanded="true"] strong::after{ transform: translateY(1px) rotate(225deg); }
+  .team-lock:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; border-radius: 12px; }
+  .team-row:has(.team-lock){ padding-bottom: 0; }
+  .settings .settings-box .field.lock-code{ display: block; padding: 14px; text-align: center; }
+  .settings .settings-box .field.lock-code label{ display: block; max-width: none; margin: 0 0 10px; text-align: center; }
+  .settings .settings-box .field.lock-code input{ width: 100%; text-align: center; }
+  #lockForm .field label{ font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+  #lockKept[hidden], #lockFields[hidden], #lockSaved[hidden]{ display: none; }
+  #lockSaved strong{ color: var(--text); letter-spacing: .08em; }
   /* Sign-in screen: a soft glow behind a frosted card, the app's mark, a segmented
      owner/salesperson choice, fields with icons, and the legal links under the card. */
   .auth-gate{ position:relative; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 36px 16px 22px; overflow:hidden; isolation:isolate; }
@@ -1206,7 +1227,7 @@
   .brand-btn{ background:none; border:none; padding:0; margin:0; display:inline-flex; border-radius: 12px; cursor: default; -webkit-tap-highlight-color: transparent; }
   body.has-side-menu .brand-btn{ cursor: pointer; }
   body.has-side-menu .brand-btn .brand-mark{ transition: transform .15s ease, box-shadow .15s ease; }
-  body.has-side-menu .brand-btn:hover .brand-mark, body.has-side-menu .brand-btn[aria-expanded="true"] .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
+  body.has-side-menu .brand-btn:hover .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
   body:not(.has-side-menu) .brand-btn{ pointer-events: none; }
   /* Side menu: slides in from the left over a dimmed page. */
   /* The page behind the menu is dimmed and blurred so its card lines don't show through. */
@@ -1471,8 +1492,10 @@
   /* Ask Ledger: the name and the x stay at the top, the question box at the bottom, and only the conversation moves. */
   .sheet[data-page="ask"]{ padding-top: 0; } .sheet[data-page="ask"] .sheet-top{ position: sticky; top: 0; z-index: 2; margin: 0 0 8px; padding: calc(env(safe-area-inset-top, 0px) + 14px) 0 8px; background: var(--bg); }
   .sheet[data-page="ask"] .ask-me{ scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 78px); }
-  .sheet.typing{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
-  .sheet.typing .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet.typing #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet.typing .ask-form{ margin-top: auto; }
+  /* No room is kept below it (a box that sticks to the bottom stops above such room, with the chat showing under it): the page itself ends where the screen does (fitAsk). */
+  .sheet[data-page="ask"]{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
+  .sheet[data-page="ask"] .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet[data-page="ask"] #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet[data-page="ask"] .ask-form{ margin-top: auto; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .sheet[data-page="ask"].typing .ask-form{ padding-bottom: 10px; } .sheet[data-page="ask"] #sheetBody:has(.mail-box){ padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
   .ask-form input{ flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }
   .ask-form button{ display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: none; border-radius: 24px; background: var(--text); color: var(--surface); cursor: pointer; } .ask-form svg{ width: 21px; height: 21px; }
   .ask-tag{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); } .ask-tag b{ padding: 2px 8px; border: 1.5px dashed var(--muted-strong); border-radius: 7px; color: var(--text); font-size: 11px; }

@@ -24,7 +24,7 @@ async function reachSettings(p, realClick, sel){
     return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
   }, null, { timeout: 2000 }).catch(()=> null);
   if(!go) return;
-  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.back){ await realClick('#settingsBackBtn'); await p.waitForTimeout(150); }
   if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
 }
 
@@ -33,7 +33,7 @@ async function reachSettings(p, realClick, sel){
 function sideAware(p){
   const realClick = p.click.bind(p);
   p.click = async (sel, opts) => {
-    if(typeof sel === 'string' && sel !== '#sideMenuBtn' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
+    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
       // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
       let inSide = null;
@@ -44,7 +44,7 @@ function sideAware(p){
           full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full') };
       }).catch(()=> null);
       if(st) st.inSide = inSide;
-      if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+      if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
       if(st && !st.inSide && st.open && !st.full){ if(await p.isVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
     await reachSettings(p, realClick, sel);
@@ -58,7 +58,7 @@ function sideAware(p){
       full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full, #calcCard.calc-full') }; }, null, { timeout: 2000 }).catch(()=> null);
   p.fill = async (sel, value, opts) => {
     const st = await menuState(sel);
-    if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+    if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
     await reachSettings(p, realClick, sel);
     return realFill(sel, value, opts);
   };
@@ -121,7 +121,7 @@ function sideAware(p){
   // Settings: a rate change applies straight away offline (it uploads later).
   await p.click('#settingsToggle'); await until(()=> p.isVisible('#billFee'));
   await p.fill('#billFee', '77'); await p.dispatchEvent('#billFee', 'change');
-  await p.click('#settingsBackBtn').catch(()=>{});
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn').catch(()=>{}); await wait(300); }
   await p.click('#typeSeg button[data-val="Bill"]'); await p.fill('#amount', '1000');
   check('...a rate changed offline applies at once', await until(async()=> /77/.test(await p.textContent('#machineBreakdown')) || /77/.test(await p.textContent('#machineTotal'))), (await p.textContent('#machineTotal')) + ' / ' + (await p.textContent('#machineBreakdown')));
   await p.fill('#amount', ''); await p.click('#typeSeg button[data-val="Withdrawal"]');
@@ -130,7 +130,7 @@ function sideAware(p){
   await p.fill('#ownerUsernameInput', 'offlinetest'); await p.click('#ownerUsernameBtn');
   check('...an action that needs the server says it needs internet (no endless "Saving…")', await until(async()=> /needs an internet connection/.test(await p.textContent('#ownerUsernameStatus'))), await p.textContent('#ownerUsernameStatus'));
   await p.fill('#ownerUsernameInput', '');
-  await p.click('#settingsBackBtn').catch(()=>{});
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn').catch(()=>{}); await wait(300); }
   // A CSV report downloads offline.
   await p.click('#summaryToggle');
   for(const id of ['perfReports']) if(!(await p.$eval('#'+id, e=>e.classList.contains('open')))) await p.click('#'+id+' .perf-section-toggle');

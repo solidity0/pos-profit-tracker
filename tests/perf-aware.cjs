@@ -10,7 +10,6 @@ module.exports = function perfAware(p){
         return { open, on: card.contains(el) && !el.closest('.top-right'), over: !!el.closest('.top-right, #sideDrawer, #sheet, #mind, #calcCard, #settingsCard'), out: !document.getElementById('appWrap').offsetParent && getComputedStyle(document.getElementById('appWrap')).display === 'none' };
       }, null, { timeout: 3000 }).catch(()=> null);
       if(at && !at.out && at.on && !at.open){ await real('#summaryToggle'); await p.waitForTimeout(300); }
-      if(at && at.open && sel === '#sideMenuBtn') return real('#filterToggle', opts); // the Filter opens over it, from its own icon
       if(at && at.open && !at.on && !at.over){ await real('#perfBackBtn'); await p.waitForTimeout(300); }
     }
     return real(sel, opts);

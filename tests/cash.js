@@ -43,13 +43,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   // Back leads to the menu; close that too, to be on the home page again.
   const leaveSettings = async p =>{
-    await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+    for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn'); await wait(300); } // (from a page inside Settings the X goes to the list first)
     if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
     await until(async()=> !(await p.isVisible('#sideDrawer')));
   };
   // Settings live in the side menu.
   const inSettings = async (cat, fn) => {
-    await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
+    await op.click('#filterToggle'); await op.click('#settingsToggle');
     if(!(await op.isVisible(`#${cat}Body`))) await op.click(`#${cat} .settings-row`);
     await fn(); await leaveSettings(op); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   };
@@ -297,7 +297,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const byline = p => p.evaluate(()=> getComputedStyle(document.querySelector('#countResult .logged-by')).textAlign);
   check('Logged by is centred on a phone, not on a computer', await byline(op) === 'center' && await byline(sp) !== 'center', await byline(op) + ' ' + await byline(sp));
   check('over is green, and the deduction has its own colour', await sp.evaluate(()=>{ const c = q => getComputedStyle(document.querySelector(q)).color, p = document.createElement('i'); p.style.color = 'var(--profit)'; document.body.append(p); const green = getComputedStyle(p).color; p.remove(); return c('#countResult .count-verdict') === green && c('#countResult .count-line.minus span') === 'rgb(133, 112, 50)'; }));
-  await op.click('#sideMenuBtn'); await op.click('#settingsToggle');
+  await op.click('#filterToggle'); await op.click('#settingsToggle');
   check('saving Deductions returns to the list, with what is set on its row', !(await op.isVisible('#setCatLoanBody')) && /^(Saved ✓ )?₦500 daily$/.test(await text(op, '#loanDesc')), await text(op, '#loanDesc'));
   const bar = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(), b = r('#settingsBackBtn'), t = r('.settings-topbar .calc-topbar-title'), p = r('.settings-topbar'); const o = r('#signOutBtn'), s = document.querySelector('#signOutBtn'); return [p.right - o.right, b.top - o.bottom, Math.abs((t.left + t.right) / 2 - (p.left + p.right) / 2), innerHeight - b.bottom > 30 ? 9 : 0, t.top - o.bottom, document.elementFromPoint((o.left + o.right) / 2, (o.top + o.bottom) / 2) === s ? 1 : 0, Math.abs(r('#homeBtn').left - p.left), Math.abs(o.height - b.height)].map(Math.round); });
   check('there is no Done button: Back is the one way out', !(await op.$('#settingsDoneBtn')));
@@ -344,7 +344,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and when the owner removes it, it goes from the staff\'s screen too', await until(async()=> !/Bisi/.test(await text(sp, '#pendingList'))), await text(sp, '#pendingList'));
   // ---------- Activity says who logged what ----------
   check('a corrected report keeps who logged it first', /Logged by Helper[\s\S]*Edited by Boss/.test(await text(op, '#countResult')), await text(op, '#countResult'));
-  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  await op.click('#filterToggle'); await op.click('#activityToggle');
   const acts = async () => (await op.$$eval('#activityList .activity-item', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join(' | ');
   const seen = await acts();
   check('Activity says who logged the opening', /Boss logged a daily report ?Morning · [^|]*₦1,044,453/.test(seen), seen);
@@ -387,13 +387,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('.owed-item:has-text("Ada") .owed-edit'); await op.fill('#pendingEditAmount', '9000'); await op.click('.owed-edit-save');
   check("it can't go below what is already paid", /₦10,000 is already paid back/.test(await text(op, '#pendingStatus')), await text(op, '#pendingStatus'));
   await op.click('.owed-item:has-text("Ada") .owed-edit');
-  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  await op.click('#filterToggle'); await op.click('#activityToggle');
   check('Activity says what was edited, and what was removed', await until(async()=>{ const t = await acts(); return /Boss edited a pending payment ?Tunde renamed Tunde B · ₦900 → ₦1,250/.test(t) && /Boss removed a pending payment ?Zed · ₦100 owed/.test(t) && /Helper added a pending payment ?Zed · ₦100/.test(t) && /Helper added a pending payment ?Tunde · ₦900/.test(t); }), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   await twice(op, '.owed-item:has-text("Tunde") .owed-remove'); await until(async()=> !/Tunde/.test(await text(op, '#pendingList')));
   await sp.click('#countEditBtn'); await sp.fill('#countFields input[data-key="t:Opay"]', '19000'); await twice(sp, '#countSaveBtn');
   check('staff can correct a report; the owner sees the change and who logged it first', await until(async()=> /OPay 1₦19,000[\s\S]*Logged by Helper[\s\S]*Edited by Helper/.test(await text(op, '#countResult'))), await text(sp, '#countStatus') + await text(op, '#countResult'));
-  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  await op.click('#filterToggle'); await op.click('#activityToggle');
   check("...and staff's edits are in Activity with the old and new figures", await until(async()=>{ const t = await acts(); return /Helper edited a daily report ?Night · [^|]*₦[\d,.]+ → ₦/.test(t) && /Helper edited a pending payment ?Tunde B · ₦1,250 → ₦1,300/.test(t) && /Boss edited a daily report/.test(t); }), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   const spills = p => p.evaluate(()=> [...document.querySelectorAll('.cash-card input, .cash-card button')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), c = e.closest('.cash-card').getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map(e => e.id || e.className));
@@ -478,7 +478,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the next report is measured from the handover', await until(async()=> (await text(sp, '#countResult .count-verdict')) === 'Short by ₦100' && /Afternoon handover total₦94,350/.test(await text(sp, '#countResult'))), await text(sp, '#countResult'));
   check('Past reports say who logged and who took over', await until(async()=> /AfternoonLogged by Boss[\s\S]*Afternoon handoverTaken over by Helper[\s\S]*EveningLogged by Helper/.test(await text(op, '#countHistory'))), await text(op, '#countHistory'));
   await op.evaluate(()=>{ document.querySelector('#countHistoryWrap').open = true; }); await op.locator('#countHistoryWrap').screenshot({ path: path.join(OUT, 'past-reports.png') });
-  await op.click('#sideMenuBtn'); await op.click('#activityToggle');
+  await op.click('#filterToggle'); await op.click('#activityToggle');
   check('Activity says who took over', await until(async()=> /Helper took over ?Afternoon handover · [^|]*₦94,350 · \+₦500 more than handed over/.test(await acts())), await acts());
   await op.click('#activityBackBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.keyboard.press('Escape'); await until(async()=> !(await op.isVisible('#sideDrawer'))); await wait(300);
   // Overnight: the Morning is the handover when someone else saved the last report.
@@ -695,10 +695,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('moved on to the Night, it leaves the Evening', await until(async()=> /Evening[\s\S]*?₦95,600Over by \+₦200/.test(await history())), await history());
   await report('closing', { 'cash:0': 1800 });
   check('...and the Night has it once saved', await until(async()=> (await verdict(op)) === 'Short by ₦200' && /Profit since Evening₦200/.test(await result(op))), await result(op));
-  check('Activity notes the changes', /2 transactions counted in Afternoon/.test(await op.evaluate(()=> document.getElementById('activityList').textContent)) || await (async()=>{ await op.click('#sideMenuBtn'); await op.click('#activityToggle'); const ok = await until(async()=> /2 transactions counted in Afternoon/.test(await text(op, '#activityList'))); return ok; })());
+  check('Activity notes the changes', /2 transactions counted in Afternoon/.test(await op.evaluate(()=> document.getElementById('activityList').textContent)) || await (async()=>{ await op.click('#filterToggle'); await op.click('#activityToggle'); const ok = await until(async()=> /2 transactions counted in Afternoon/.test(await text(op, '#activityList'))); return ok; })());
   // ---------- swiping back ----------
   if(await op.isVisible('#activityBackBtn')) await op.click('#activityBackBtn'); await wait(400);
-  if(!(await op.isVisible('#sideDrawer'))) await op.click('#sideMenuBtn'); await wait(500);
+  if(!(await op.isVisible('#sideDrawer'))) await op.click('#filterToggle'); await wait(500);
   const box = ()=> op.evaluate(()=>{ const d = document.getElementById('sideDrawer'), r = d.getBoundingClientRect(); return [Math.round(r.left), getComputedStyle(d).visibility, getComputedStyle(d).transform]; });
   const openBox = await box();
   check('the open menu sits flush, so pages inside it fill the screen', openBox[0] === 0 && openBox[2] === 'none', openBox.join(' '));
@@ -723,7 +723,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('the report says so too, for the owner only', await until(async()=> /Night total₦95,600In profit ›₦600/.test(await result(op))) && !(await sp.$('.capital-line')), await result(op));
   const green = await op.evaluate(()=>{ const c = e => getComputedStyle(e).color, probe = document.createElement('i'); probe.style.color = 'var(--profit)'; document.getElementById('countCard').appendChild(probe); const want = c(probe); probe.remove(); return [c(document.querySelector('.capital-line strong')), c(document.querySelector('#settingsCapital strong')), want]; });
   check('what is above the capital is green, on the report and in Settings', green[0] === green[2] && green[1] === green[2], green.join(' / '));
-  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await until(()=> op.isVisible('#settingsCapital')); await wait(400);
+  await op.click('#filterToggle'); await op.click('#settingsToggle'); await until(()=> op.isVisible('#settingsCapital')); await wait(400);
   await op.screenshot({ path: path.join(OUT, 'settings-list-phone.png') });
   check('nothing in the Settings list is cut off or runs over on a phone', await op.evaluate(()=> [...document.querySelectorAll('.settings-row')].filter(e => e.offsetParent).every(r => r.scrollWidth <= r.clientWidth && r.querySelector('.settings-row-title').getBoundingClientRect().height < 24)));
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(300);
@@ -873,7 +873,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   // ---------- a refresh stays on the page it was done on ----------
   const refresh = async ()=>{ await op.reload(); await op.waitForSelector('#appWrap', { state: 'visible', timeout: 20000 }); await wait(900); };
   const at = () => op.evaluate(()=> [document.querySelector('#settingsCard.settings-full') ? document.getElementById('settingsTitle').textContent : '', document.querySelector('#activityCard.tips-full') ? 'Activity' : '', document.getElementById('sideDrawer').classList.contains('open') ? 'menu' : ''].join('/'));
-  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await op.click('#setCatCapital .settings-row'); await wait(300);
+  await op.click('#filterToggle'); await op.click('#settingsToggle'); await op.click('#setCatCapital .settings-row'); await wait(300);
   await refresh(); check('a refresh inside Settings > Capital stays there', (await at()) === 'Capital//menu' && await op.isVisible('#capitalAmount'), await at());
   check('...with the figures in place', await until(async()=> (await op.inputValue('#capitalAmount')) !== ''), await op.inputValue('#capitalAmount'));
   await op.goBack(); await wait(400); check('...Back still goes to the Settings list', (await at()) === 'Settings//menu', await at());
@@ -1014,7 +1014,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const sentFile = mails('/backup')[0], csv = sentFile ? Buffer.from(sentFile.body.file, 'base64').toString() : '';
   check('...with every transaction in it', /^\ufeffDate,Time,Provider/.test(csv) && csv.trim().split('\n').length === sentFile.body.count + 1 && sentFile.body.count > 0 && sentFile.body.from === null, csv.slice(0, 80));
   await wait(4000); check('...only once', mails('/backup').length === 1, String(mails('/backup').length));
-  await op.click('#sideMenuBtn'); await op.click('#settingsToggle'); await op.click('#setCatBackup .settings-row');
+  await op.click('#filterToggle'); await op.click('#settingsToggle'); await op.click('#setCatBackup .settings-row');
   check('Settings says when it went', await until(async()=> /Last sent .+, with \d+ transactions?\.$/.test(await text(op, '#autoBackupHint'))), await text(op, '#autoBackupHint'));
   const knob = () => op.evaluate(()=>{ const i = document.getElementById('autoBackup'); i.style.transition = 'none'; return getComputedStyle(i).backgroundColor + ' ' + getComputedStyle(i, '::after').backgroundColor; });
   check('a switch that is on is black with a white knob in day mode', (await knob()) === 'rgb(0, 0, 0) rgb(255, 255, 255)', await knob());

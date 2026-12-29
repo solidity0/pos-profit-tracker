@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=cee155e2" />
+<link rel="stylesheet" href="app.css?v=e6e78a6a" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -100,12 +100,22 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <button class="auth-calc-btn" id="authCalcBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01"/></svg>Calculator</button>
   <div class="legal-footer">© <span class="copyright-year">2026</span> Triumph Enterprise · Ledger · All rights reserved<br><a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
 </div>
+<!-- Over everything once Ledger hasn't been used for a while: Settings → Lock screen. -->
+<div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockText" hidden>
+  <div class="lock-card">
+    <div class="lock-brand"><span class="brand-mark" id="lockMark"></span><strong>Ledger</strong></div>
+    <label class="lock-text" id="lockText" for="lockInput">Enter your 6-digit lock code to open Ledger.</label>
+    <input type="password" id="lockInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Enter lock code" />
+    <div class="lock-status" id="lockStatus" role="alert"></div>
+    <button type="button" class="lock-forgot" id="lockForgot">Forgot the code? Sign out</button>
+  </div>
+</div>
 <div class="wrap" id="appWrap" style="display:none;">
 
   <header class="top">
     <div class="top-bar">
       <div class="brand">
-        <button type="button" class="brand-btn" id="sideMenuBtn" aria-label="Filter" title="Filter" aria-expanded="false" aria-controls="sideDrawer"><span class="brand-mark sm"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10.5 10.5A1.5 1.5 0 0 1 12 9h7a1.5 1.5 0 0 1 1.5 1.5V29H36a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 36 39H14.5a4 4 0 0 1-4-4z" fill="#fff"/><rect x="23.5" y="19.5" width="6" height="6.5" rx="1.2" fill="#7CF0B8"/><rect x="31.5" y="9" width="6" height="17" rx="1.2" fill="#7CF0B8"/></svg></span></button>
+        <button type="button" class="brand-btn" id="sideMenuBtn" aria-label="Home" title="Home"><span class="brand-mark sm"><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10.5 10.5A1.5 1.5 0 0 1 12 9h7a1.5 1.5 0 0 1 1.5 1.5V29H36a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 36 39H14.5a4 4 0 0 1-4-4z" fill="#fff"/><rect x="23.5" y="19.5" width="6" height="6.5" rx="1.2" fill="#7CF0B8"/><rect x="31.5" y="9" width="6" height="17" rx="1.2" fill="#7CF0B8"/></svg></span></button>
         <h1 class="sr-only">Ledger</h1>
       </div>
       <div class="top-right">
@@ -551,7 +561,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="calc-topbar settings-topbar">
       <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <span class="calc-topbar-title" id="settingsTitle" aria-live="polite">Settings</span>
-      <button class="calc-back settings-page-back" id="settingsPageBack" type="button" aria-label="Back to settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <div class="settings-gate">
@@ -583,6 +592,32 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
             <div class="field" style="margin-top:8px;"><label>User UID</label><input type="text" id="newStaffUid" autocomplete="off" placeholder="e.g. LDtRV9smFf…" /></div>
             <button class="pdfbtn" id="addStaffByUidBtn" type="button" style="margin-top:0;">Add by UID</button>
           </details>
+       </div>
+      </section>
+      <section class="perf-section settings-cat" id="setCatLock">
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.500" rx="2.5"/><path d="M8 10.5V7.500a4 4 0 0 1 8 0v3"/></svg><span class="settings-row-title">Lock screen</span><span class="settings-row-value" id="lockDesc">Off</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+       <div class="perf-section-body settings-cat-body" id="setCatLockBody" hidden>
+        <h3 class="same-title">Lock screen</h3>
+        <div class="hint">Ledger locks when you haven't used it for a while, and opens again with a 6-digit code. This one is yours, on every phone and computer you use, in all your shops. Set each staff member's under Team.</div>
+        <div id="lockHome"><div id="lockForm">
+        <div class="switchrow"><label for="lockOn">Lock Ledger</label><input type="checkbox" id="lockOn" /></div>
+        <div id="lockFields" hidden>
+          <div class="field lock-code"><label for="lockCode" id="lockCodeLabel">Lock code</label><input type="text" inputmode="numeric" id="lockCode" maxlength="6" autocomplete="off" /></div>
+          <div class="hint" id="lockKept" hidden>A code is already set. Type a new one only if you want to change it.</div>
+          <div class="field"><label id="lockAfterLabel">Locks after</label>
+            <div class="provider-filter count-tabs" id="lockAfter" role="group" aria-labelledby="lockAfterLabel">
+              <button type="button" data-val="1">1 min</button>
+              <button type="button" data-val="5">5 mins</button>
+              <button type="button" data-val="10">10 mins</button>
+              <button type="button" data-val="30">30 mins</button>
+            </div>
+          </div>
+          <div class="hint">The time starts from the last tap, and keeps counting when Ledger is closed.</div>
+        </div>
+        <div class="status" id="lockStatusSet" role="status"></div>
+        <div class="hint" id="lockSaved" role="status" hidden></div>
+        <button class="pdfbtn main-btn" id="lockSaveBtn" type="button">Save</button>
+        </div></div>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatTerminals">
@@ -852,7 +887,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <div class="legal-footer">© <span class="copyright-year">2026</span> Triumph Enterprise · Ledger · All rights reserved<br><a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
 
 
-  <!-- Filter: opened from its icon in the top bar, or the Ledger logo. Activity, Settings and
+  <!-- Filter: opened from its icon in the top bar. Activity, Settings and
        Educational & Safety Tips live in here too, and show only as pages of their own. -->
   <div class="side-backdrop" id="sideBackdrop"></div>
   <aside class="side-drawer" id="sideDrawer" aria-hidden="true" aria-label="Filter">
@@ -947,6 +982,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 </div>
 
-<script src="app.js?v=7f5274bb"></script>
+<script src="app.js?v=efb92b29"></script>
 </body>
 </html>
