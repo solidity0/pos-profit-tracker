@@ -831,19 +831,38 @@
   function sizeEntryBody(){
     const body = $('#entryBody');
     if(body) body.classList.toggle('is-combo', state.type === 'WithdrawTransfer' || (state.type === 'Bill' && $('#billWithdrawCheck').checked));
-    if(!body || !desktopQuery.matches || state.type !== 'Withdrawal' || $('#status').textContent) return;
+    if(!body || !desktopQuery.matches || document.documentElement.classList.contains('tables-fit') || state.type !== 'Withdrawal' || $('#status').textContent) return;
     const h = body.scrollHeight;
     if(h > 200) document.documentElement.style.setProperty('--entry-body-h', h + 'px');
   }
+  // Four tables in one row end where the window does, and scroll inside, so the page itself has nothing to scroll.
+  // Not in a window too short to show the form down to its button: there the page scrolls, as in a narrower one.
+  const fourAcross = window.matchMedia('(min-width: 1280px)');
+  let formNeeds = 430;
+  function fitTables(){
+    const body = $('#entryBody'), card = $('#entryCard'), root = document.documentElement;
+    if(!body || !body.getClientRects().length) return;
+    const zoom = parseFloat(getComputedStyle(root).getPropertyValue('--app-zoom')) || 1, b = body.getBoundingClientRect(), at = b.top + window.scrollY, foot = card.getBoundingClientRect().bottom - b.bottom;
+    const under = $('#appWrap > .legal-footer').getBoundingClientRect().height + 38;
+    const left = below => Math.floor((window.innerHeight - at - foot - below) / zoom), need = ($('#addBtn').getBoundingClientRect().bottom - b.top + body.scrollTop) / zoom + 14;
+    if(['Withdrawal', 'Transfer'].includes(state.type)) formNeeds = need; // (the longer forms scroll inside)
+    // With the line at the foot of the page in view too; in a shorter window that is just below.
+    const room = left(under) >= formNeeds ? left(under) : left(12), fits = fourAcross.matches && room >= formNeeds;
+    if(fits) root.style.setProperty('--entry-fit', room + 'px');
+    if(root.classList.contains('tables-fit') === fits) return;
+    root.classList.toggle('tables-fit', fits); sizeEntryBody();
+  }
   desktopQuery.addEventListener('change', ()=> requestAnimationFrame(sizeEntryBody));
+  fourAcross.addEventListener('change', ()=> requestAnimationFrame(fitTables));
   // Keep the Log a Transaction card's height available to the cards beside it.
   if('ResizeObserver' in window){
     new ResizeObserver(entries=>{
       const h = entries[0].target.offsetHeight; // layout height, unaffected by the Aa size
       if(h > 200) document.documentElement.style.setProperty('--entry-card-h', h + 'px');
     }).observe($('#entryCard'));
+    const fitSoon = new ResizeObserver(()=> requestAnimationFrame(fitTables)); [$('#appWrap'), $('.top-context')].forEach(e => e && fitSoon.observe(e));
   }
-  window.addEventListener('resize', ()=> requestAnimationFrame(sizeEntryBody));
+  window.addEventListener('resize', ()=> requestAnimationFrame(()=>{ sizeEntryBody(); fitTables(); }));
 
   function refreshAuto(){
     requestAnimationFrame(sizeEntryBody);
@@ -4600,9 +4619,16 @@
     locked = true; keepUsed({ at: 0 });
     if(document.activeElement) document.activeElement.blur();
     $('#appWrap').inert = true; $('#lockScreen').hidden = false; document.documentElement.classList.add('is-locked');
-    $('#lockInput').value = ''; lockSays(''); lockPause();
+    $('#lockInput').value = ''; lockSays(''); lockPause(); fitLock();
     $('#lockInput').focus({ preventScroll: true });
   }
+  // What the phone's keyboard covers is left out, so the card stays in the middle of the rest.
+  function fitLock(){
+    const v = window.visualViewport, el = $('#lockScreen'); if(!v || el.hidden) return;
+    const open = Math.abs(v.scale - 1) < .02, top = open ? Math.max(0, v.offsetTop) : 0;
+    el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', (open ? Math.max(0, window.innerHeight - v.height - top) : 0) + 'px');
+  }
+  if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitLock));
   function lockHide(){
     locked = false; clearInterval(lockWait); lockWait = null;
     $('#appWrap').inert = false; $('#lockScreen').hidden = true; document.documentElement.classList.remove('is-locked');
@@ -12971,7 +12997,7 @@
       .catch(err => { input.value = bizName; st.textContent = 'Business name not saved: ' + err.message; });
   });
   // The pencil is a tick once the new one is really saved, and a pencil again when it's tapped.
-  ['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].forEach(id => ['focusin', 'input'].forEach(ev => $(id).addEventListener(ev, ()=>{
+  ['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].forEach(id => ['focusin', 'click', 'input'].forEach(ev => $(id).addEventListener(ev, ()=>{
     $(id).classList.remove('just-saved'); if(id === '#bizNameInput') $('#bizNameStatus').textContent = '';
   })));
   // The owner's own name (their Team row) is kept on the business too, where the limit applies.

@@ -271,6 +271,13 @@
     /* Once a card has no more to scroll (or nothing at all), the wheel moves the page. */
     .scroll-panel{ overscroll-behavior: auto; }
     #entryBody.is-combo{ max-height: calc(var(--entry-body-h, 100000px) * 1.07); } /* Withdraw+Transfer: 7% taller */
+    /* Where the window is tall enough for the form and its button, the four end at its foot (fitTables). */
+    @media (min-width: 1280px){
+      .tables-fit #entryBody, .tables-fit #entryBody.is-combo{ box-sizing: border-box; height: var(--entry-fit); max-height: none; }
+      .tables-fit .dashboard-row{ padding-bottom: 0; }
+      .tables-fit body{ padding-bottom: 0; } .tables-fit .wrap{ padding-bottom: 0 !important; } .tables-fit #appWrap > .legal-footer{ margin: 10px 0; }
+      .tables-fit #entryBody::after{ content: ''; position: sticky; bottom: 0; z-index: 3; display: block; height: 24px; background: linear-gradient(transparent, var(--surface)); pointer-events: none; }
+    }
     .dashboard-row > .stack-col{
       display: flex;
       flex-direction: column;
@@ -892,6 +899,12 @@
   .owed-actions .owed-remove{ margin-left: auto; color: var(--loss); }
   @media (max-width: 480px){ .owed-actions{ gap: 6px; } .owed-actions button{ padding: 9px 8px; font-size: 11.5px; } .owed-remind{ font-size: 11.5px; } }
   /* Staff have no Remove, so their four buttons share the two columns that open under Remind owner. */
+  /* Four tables across: a debt's buttons on one line, or two by two where the column is too narrow for that. */
+  @media (min-width: 1280px){
+    #pendingList{ container: owing / inline-size; }
+    @container owing (max-width: 420px){ .owed-actions:not(.even){ gap: 6px; } .owed-actions:not(.even) button{ flex: 1 0 auto; min-width: 0; min-height: 38px; margin: 0; padding: 6px 8px; font-size: 11.5px; } }
+    @container owing (max-width: 309px){ .owed-actions:not(.even){ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  }
   .owed-actions.even{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .owed-actions.even button{ min-width: 0; min-height: 42px; padding: 0 6px; font-size: 12px; }
   .owed-actions .owed-ways[aria-expanded="true"]{ background: var(--text); border-color: var(--text); color: var(--surface); }
@@ -1205,11 +1218,11 @@
   /* Lock now stands out from the rest of its row by its lines: rich red, brighter in the dark. */
   .mind-btn#lockNowBtn{ --lock-red: #C4121A; border-color: var(--lock-red); color: var(--lock-red); }
   :root[data-theme="night"] .mind-btn#lockNowBtn{ --lock-red: #FF3B41; }
-  /* The lock screen: one card near the top, clear of the phone's number keys. */
-  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + clamp(28px, 13vh, 130px)) 16px 24px; }
+  /* The lock screen: one card in the middle of what can be seen, so above the phone's number keys while they're open (fitLock). */
+  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); display: flex; box-sizing: border-box; padding: calc(16px + var(--lock-top, 0px)) 16px calc(16px + var(--lock-keys, 0px)); }
   .lock-screen[hidden]{ display: none; }
   html.is-locked, html.is-locked body{ overflow: hidden; }
-  .lock-card{ max-width: 400px; margin: 0 auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
+  .lock-card{ box-sizing: border-box; width: 100%; max-width: 400px; margin: auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
   .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
   .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
   .lock-text{ display: block; margin: 18px 0 16px; font-size: 14px; line-height: 1.45; color: var(--muted-strong); }

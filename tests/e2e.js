@@ -527,7 +527,7 @@ function sideAware(p){
   await op.fill('#bizNameInput', 'Triumph Ventures Ltd'); await op.dispatchEvent('#bizNameInput', 'change');
   const boxIcon = (p, id) => p.$eval(id, e => { const i = getComputedStyle(e).backgroundImage; return i.includes('circle') ? 'tick' : i.includes('path') ? 'pencil' : 'none'; });
   check('...and its box has a green tick once it is saved', await until(async()=> await boxIcon(op, '#bizNameInput') === 'tick'), await boxIcon(op, '#bizNameInput'));
-  await op.focus('#bizNameInput'); check('...a pencil again when it is tapped, as on the phone number and username', (await Promise.all(['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].map(i => boxIcon(op, i)))).join() === 'pencil,pencil,pencil');
+  await op.click('#bizNameInput'); check('...a pencil again when it is tapped, as on the phone number and username', (await Promise.all(['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].map(i => boxIcon(op, i)))).join() === 'pencil,pencil,pencil');
   check('owner can rename the business', await until(async()=> /^Triumph Ventures Ltd · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check("salesperson sees the new business name", await until(async()=> /^Triumph Ventures/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
   await op.fill('#bizNameInput', 'Triumph Ventures'); await op.dispatchEvent('#bizNameInput', 'change');
