@@ -1737,7 +1737,6 @@
     sideHomes[id] = document.createComment(id + ' goes here');
     el.parentNode.insertBefore(sideHomes[id], el);
   });
-  $('#homeBtn .brand-mark').innerHTML = $('#sideMenuBtn .brand-mark').innerHTML;
   const sideMenuOn = () => document.body.classList.contains('has-side-menu');
   const sideOpen = () => sideDrawer.classList.contains('open');
   // Everyone signed in gets the menu: Tips for the whole team, Settings for the owner only.
@@ -1771,7 +1770,8 @@
     const at = openPageName();
     if(at) document.documentElement.dataset.at = at; else delete document.documentElement.dataset.at;
     $('#topNav').hidden = !role;
-    $('#homeBtn').hidden = !at;
+    // The logo (home) stands in the middle of a phone's row: after Settings, or after Tips for staff, who have no Settings.
+    const before = $(role === 'owner' ? '#settingsToggle' : '#safetyToggle'); if(before.nextElementSibling !== $('#homeBtn')) before.after($('#homeBtn'));
     // Every page keeps its icon in its place; the one that is open is filled in.
     [...$('#topNav').children, $('#summaryToggle')].forEach(b =>{ if(b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
@@ -1871,8 +1871,9 @@
     ({ filter: closeSide, settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close, performance: performancePage.close })[at]();
     if(!stepped) goHome(then);
   }
-  $('#homeBtn').addEventListener('click', ()=> goHome());
-  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
+  // On the main screen it goes back to the top.
+  $('#homeBtn').addEventListener('click', ()=>{ if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) goToPage(b.dataset.page); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
@@ -1894,8 +1895,6 @@
   }
   // Something from the menu (Activity, Tips or Settings) is open full screen.
   const menuCardFull = () => !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full');
-  // The Ledger logo is the home button everywhere (#homeBtn on a page): here it goes back to the top. The Filter has its own icon.
-  $('#sideMenuBtn').addEventListener('click', ()=> goHome(()=> window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
   $('#sideCloseBtn').addEventListener('click', ()=> stepBack(closeSide));
   document.addEventListener('keydown', (e)=>{
     if(e.defaultPrevented) return; // Esc already closed a full-screen Settings / Tips / Calculator

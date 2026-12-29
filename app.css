@@ -92,7 +92,6 @@
     margin: -12px -18px 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 10px; }
   .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1) * var(--keep)); }
-  header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
@@ -684,8 +683,8 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
-     one that is open), Notifications, Aa, day/dark and Sign out, and the back arrow on a page.
+  /* The top bar, the same on every page: Aa, the pages, with the logo (home) after Settings so that it's in the
+     middle of a phone's row, Notifications, day/dark and Sign out, and the back arrow on a page.
      All one size, the logo's: as big as lets them all stand in one row, from one edge to the other.
      Aa leaves these rows alone (--keep). */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }
@@ -698,21 +697,23 @@
   @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --all: calc(13 - var(--fewer, 0) + var(--locks, 0)); --n: calc(var(--all) - 1 + var(--x, 0)); --tile: min(60px, (100cqw - (var(--all) - 1) * 3.2px) / var(--all)); --sign: .52; } }
   @media (min-width: 1024px){ .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
+  /* The row goes along to an open page: its height is kept here, so the main screen behind stays where it was scrolled to. */
+  .top-bar::before{ content: ''; width: 0; height: var(--tile); margin-right: -12px; }
   .top-nav{ display: contents; }
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
   :is(.top-nav button, .mind-btn):active{ background: var(--surface-3); }
   .top-right :is(.top-nav button, .home-btn):focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   @media (hover: hover){ :is(.top-nav button, .mind-btn):hover{ background: var(--surface-3); border-color: var(--muted); } }
-  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn, .top-bar .brand-btn .brand-mark{
+  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn{
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tile); min-width: 0; height: var(--tile); padding: 0; border-radius: calc(var(--tile) * .3); -webkit-tap-highlight-color: transparent; }
   :is(.top-right :is(.top-nav button, .theme-toggle), .mind-btn) svg{ flex: none; width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
   .top-right :is(.theme-toggle, .signout-btn, .text-size-toggle:not([aria-pressed="true"])):not(:hover, .armed){ color: var(--text); background: var(--surface-2); }
   :is(.top-nav button, .mind-btn)[aria-current]{ background: var(--text) !important; border-color: var(--text) !important; color: var(--bg); cursor: default; }
   .top-right .text-size-toggle{ font-size: calc(var(--tile) * .38); }
-  .home-btn:not([hidden]) + .text-size-toggle{ margin-right: auto; } /* Aa stands beside the logo on every page */
-  .home-btn{ border: none; background: none; cursor: pointer; }
-  .home-btn .brand-mark{ width: 100%; height: 100%; border-radius: inherit; }
+  .top-nav .home-btn, .top-nav .home-btn:is(:hover, :active){ border: none; background: none; }
+  .top-nav .home-btn .brand-mark{ width: 100%; height: 100%; border-radius: inherit; } .top-nav .home-btn .brand-mark svg{ width: 100%; height: 100%; }
+  @media (hover: hover){ .home-btn .brand-mark{ transition: box-shadow .15s ease; } .home-btn:hover .brand-mark{ box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); } }
   /* Aa, when on: black by day, white in the dark, whatever the terminal's color. */
   .top-right .text-size-toggle[aria-pressed="true"], .top-right .text-size-toggle[aria-pressed="true"]:hover{ background: var(--text); border-color: var(--text); color: var(--bg); }
   .top-right .text-size-toggle:not([aria-pressed="true"]):hover{ border-color: var(--muted); color: var(--text); }
@@ -736,13 +737,12 @@
   html[data-at="performance"]:not([data-sheet]) :is(.mind-row, .top-right) > #perfBackBtn, html[data-at="filter"]:not([data-sheet]) :is(.mind-row, .top-right) > #sideCloseBtn, html[data-sheet] .mind-row > #sheetClose{ display: inline-flex; }
   .calc-foot{ display: flex; justify-content: center; flex: none; align-self: stretch; margin: 14px 2px 0; } .calc-foot:empty{ display: none; }
   @media (max-width: 599px){ #calcCard.calc-full .calc-topbar{ min-height: 36px; } }
-  /* On a computer the row is bigger and stands together in the middle, the logo first, and the pages below are as wide as it is. */
+  /* On a computer the row is bigger and stands together in the middle, and the pages below are as wide as it is. */
   @media (min-width: 1024px){
     .top-bar, .calc-topbar:has(> .top-right), .side-head{ --tile: 60px; --tile-gap: 10px; --sign: .5; }
     :root{ --page-w: max(830px, (13 - var(--fewer, 0) + var(--locks, 0)) * 70px - 10px); }
-    .top-bar{ justify-content: center; gap: var(--tile-gap); }
+    .top-bar{ justify-content: center; }
     :is(.calc-topbar, .side-head):has(> .top-right){ grid-template-columns: auto !important; justify-content: center; }
-    :is(.calc-topbar, .side-head) .home-btn:not([hidden]) + .text-size-toggle{ margin-right: 0; }
     html{ scroll-padding-top: calc(100px * var(--app-zoom, 1) * var(--keep)); }
   }
   /* These live beside the Filter, and show only when open. */
@@ -1225,12 +1225,6 @@
   .brand-mark{ display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:52px; height:52px; border-radius:16px; color:#fff;
     background: linear-gradient(145deg, #4F8BFF 0%, #1D4ED8 100%); box-shadow: 0 10px 24px -10px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .brand-mark svg{ width:100%; height:100%; } /* the logo: an L with two rising bars for profit */
-  /* The Ledger logo opens the side menu (owners only; for staff it's just the logo). */
-  .brand-btn{ background:none; border:none; padding:0; margin:0; display:inline-flex; border-radius: 12px; cursor: default; -webkit-tap-highlight-color: transparent; }
-  body.has-side-menu .brand-btn{ cursor: pointer; }
-  body.has-side-menu .brand-btn .brand-mark{ transition: transform .15s ease, box-shadow .15s ease; }
-  body.has-side-menu .brand-btn:hover .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
-  body:not(.has-side-menu) .brand-btn{ pointer-events: none; }
   /* The Filter: a page of its own. On a phone it slides in from the left; on anything wider it opens like the other pages. */
   .side-drawer{ position: fixed; top: 0; bottom: 0; left: 0; width: calc(100vw / var(--app-zoom, 1)); z-index: 900; background: var(--bg);
     overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; visibility: hidden;
@@ -1283,7 +1277,6 @@
   @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
   #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   @media (prefers-reduced-motion: reduce){ .side-drawer{ transition: none !important; } #filterCard{ animation: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent), .settings-cat-body{ animation: none; } }
-  .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }
   .auth-tagline{ font-size: 12.5px; color: var(--muted); margin-top: -4px; }
