@@ -237,7 +237,7 @@ function sideAware(p){
   check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '#homeBtn'].every(q => document.querySelector(q + ' svg rect')); }));
   check("the owner's menu is titled Filter", (await op.textContent('#sideDrawer .side-title')) === 'Filter');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
-  check('...with Activity, Settings and Tips as icons, and no Filter icon on the Filter itself', (await op.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'activity,settings,tips');
+  check('...with Activity, Settings and Tips as icons, and its own filled in', (await op.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'filter,activity,settings,tips' && await op.getAttribute('#filterToggle', 'aria-current') === 'page');
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+Providers: All.*Logged by: .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
@@ -841,11 +841,11 @@ function sideAware(p){
     await pc.mouse.move(1200, 600); await pc.waitForTimeout(900);
     await openFilter();
     check('on a computer the menu has no × button', !(await pc.isVisible('#sideCloseBtn')));
-    check('on a computer the app is drawn a step smaller to begin with (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
+    check('on a computer Aa is on to begin with (78%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.78' && await pc.getAttribute('#textSizeToggle', 'aria-pressed') === 'true');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300); // (straight, so the open menu stays open)
-    check('...and Aa makes it a gentle step smaller (78%)', (await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim())) === '0.78');
-    check('with the smaller text size (Aa) the menu still reaches the bottom of the screen', await until(()=> pc.evaluate(()=> { const e = document.elementFromPoint(10, innerHeight - 3); return !!e && document.getElementById('sideDrawer').contains(e); })));
+    check('...and off, a gentle step bigger (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300);
+    check('with the smaller text size (Aa) the menu still reaches the bottom of the screen', await until(()=> pc.evaluate(()=> { const e = document.elementFromPoint(10, innerHeight - 3); return !!e && document.getElementById('sideDrawer').contains(e); })));
     await pc.keyboard.press('Escape');
     check('...Esc closes it', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
     { if(!(await pc.isVisible('#summaryContent'))) await pc.click('#summaryToggle'); const ft = await pc.$('#perfFilters .perf-section-toggle'); if((await ft.getAttribute('aria-expanded')) !== 'true') await ft.click();
