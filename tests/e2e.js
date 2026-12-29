@@ -148,7 +148,7 @@ function sideAware(p){
   check('owner signs in and sees the app', await until(()=> op.isVisible('#appWrap'), 20000));
   check('header shows the business', await until(async()=> /^Triumph Ventures · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check('owner has Performance Overview in the bottom row; Tips and Settings are in the side menu, not on the page', await op.isVisible('#summaryToggle') && !(await op.isVisible('#settingsCard')) && !(await op.isVisible('#safetyCard')) && await op.evaluate(()=> ['safetyCard','settingsCard'].every(id => document.getElementById('sideCards').contains(document.getElementById(id)))));
-  await op.evaluate(()=> scrollTo(0, 400)); await op.evaluate(()=> document.getElementById('sideMenuBtn').click()); check('the Ledger logo only goes home, to the top, and opens nothing', await until(()=> op.evaluate(()=> scrollY === 0)) && !(await op.isVisible('#sideDrawer')) && await op.getAttribute('#sideMenuBtn', 'aria-label') === 'Home');
+  await op.evaluate(()=> scrollTo(0, 400)); await op.evaluate(()=> document.getElementById('homeBtn').click()); check('the Ledger logo only goes home, to the top, and opens nothing', await until(()=> op.evaluate(()=> scrollY === 0)) && !(await op.isVisible('#sideDrawer')) && await op.getAttribute('#homeBtn', 'aria-label') === 'Home');
   await op.click('#filterToggle');
   check('...the Filter icon opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
   const drawerBox = () => op.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
@@ -191,7 +191,7 @@ function sideAware(p){
   await sp.click('#tipsBackBtn');
   check('...and Back returns to the menu', await until(async()=> !(await sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full')))) && await sp.isVisible('#sideDrawer'));
   await sp.click('#sideCloseBtn'); await until(async()=> !(await sp.isVisible('#sideDrawer'))); await wait(400);
-  check('staff have the Filter and Tips icons only', (await sp.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'filter,tips'); await sp.screenshot({ path: path.join(OUT, 'icons-staff.png') });
+  check('staff have the Filter and Tips icons only, then the logo', (await sp.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page || 'logo').join())) === 'filter,tips,logo'); await sp.screenshot({ path: path.join(OUT, 'icons-staff.png') });
   await logTx(sp, 'Withdrawal', '20000', '300');
   await logTx(sp, 'Transfer', '15000', '250');
   check('staff sees its 2 entries', await until(async()=> (await logCount(sp)) === 2), String(await logCount(sp)));
@@ -236,10 +236,10 @@ function sideAware(p){
 
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
   await op.click('#filterToggle'); await until(()=> op.isVisible('#activityToggle'));
-  check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '#homeBtn'].every(q => document.querySelector(q + ' svg rect')); }));
+  check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && document.querySelectorAll('.top-right #homeBtn svg rect').length === 2; }));
   check("the owner's menu is titled Filter", (await op.textContent('#sideDrawer .side-title')) === 'Filter');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
-  check('...with Activity, Settings and Tips as icons, and its own filled in', (await op.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page).join())) === 'filter,activity,settings,tips' && await op.getAttribute('#filterToggle', 'aria-current') === 'page');
+  check('...with Activity, Settings and Tips as icons, and its own filled in', (await op.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page || 'logo').join())) === 'filter,activity,settings,logo,tips' && await op.getAttribute('#filterToggle', 'aria-current') === 'page');
   await op.click('#sideCloseBtn'); await until(async()=> !(await op.isVisible('#sideDrawer')));
   if(!(await op.isVisible('#summaryContent'))) await op.click('#summaryToggle');
   check('Performance Overview says what the Filter is set to', /^Showing: .+Providers: All.*Logged by: .+/.test((await op.textContent('#filterSummaryText')).trim()), await op.textContent('#filterSummaryText'));
@@ -773,7 +773,7 @@ function sideAware(p){
     check('...the Transaction Log closes too', await until(async()=> !(await pc.isVisible('#logContent'))));
     await pc.click('#logToggle');
     // The Filter on a computer: a page like the others, opened by its icon and never by the mouse passing over the logo.
-    await pc.hover('#sideMenuBtn'); await wait(700); check('on a computer pointing at the Ledger logo opens nothing', !(await pc.isVisible('#sideDrawer')));
+    await pc.hover('#homeBtn'); await wait(700); check('on a computer pointing at the Ledger logo opens nothing', !(await pc.isVisible('#sideDrawer')));
     await pc.click('#filterToggle'); check('...the Filter icon opens the Filter', await until(()=> pc.isVisible('#sideDrawer'))); await wait(400);
     await pc.mouse.move(1200, 600, { steps: 10 }); await wait(1200);
     check('...and it stays open when the pointer moves away', await pc.isVisible('#sideDrawer'));
