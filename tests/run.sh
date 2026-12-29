@@ -46,7 +46,8 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null; rm -f "$CONFIG"' EXIT
 
 case "$1" in
-  quick) CMD="node month-test.cjs && node reports-test.cjs && node ask-test.cjs && node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js" ;;
+  quick) CMD="node month-test.cjs && node reports-test.cjs && node ask-test.cjs && node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js && node chat.js" ;;
+  chat)  CMD="node chat.js" ;;
   rules) CMD="node rules-test.mjs" ;;
   e2e)   CMD="node e2e.js" ;;
   cash)  CMD="node cash.js" ;;
@@ -55,7 +56,7 @@ case "$1" in
   reads) CMD="node reads.js" ;;
   reports) CMD="node reports-test.cjs && node ask-test.cjs" ;;
   email) CMD="node email-service-test.mjs" ;;
-  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|shops|pwa|reads|reports]"; exit 1 ;;
+  *) echo "usage: ./run.sh [all|rules|email|e2e|cash|chat|shops|pwa|reads|reports]"; exit 1 ;;
 esac
 
 # Lets the page's test routes also answer the service worker's requests (pwa.js).
