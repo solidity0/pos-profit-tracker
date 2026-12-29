@@ -277,8 +277,8 @@
     /* Where the window is tall enough for the form and its button, the four end at its foot (fitTables). */
     @media (min-width: 1280px){
       .tables-fit #entryBody, .tables-fit #entryBody.is-combo{ box-sizing: border-box; height: var(--entry-fit); max-height: none; }
-      .tables-fit .dashboard-row{ padding-bottom: 0; }
-      .tables-fit body{ padding-bottom: 0; } .tables-fit .wrap{ padding-bottom: 0 !important; } .tables-fit #appWrap > .legal-footer{ margin: 10px 0; }
+      .tables-fit .dashboard-row{ padding-bottom: 0; margin-bottom: 9px; } .tables-fit :is(.dashboard-row, .stack-col) > .card{ margin-bottom: 0; }
+      .tables-fit body{ padding-bottom: 0; } .tables-fit #appWrap#appWrap{ padding-bottom: 0 !important; }
       .tables-fit #entryBody::after{ content: ''; position: sticky; bottom: 0; z-index: 3; display: block; height: 24px; background: linear-gradient(transparent, var(--surface)); pointer-events: none; }
     }
     .dashboard-row > .stack-col{
@@ -1404,6 +1404,12 @@
   .terms-check a, .legal-footer a{ color: var(--theme-soft); }
   .legal-footer{ text-align:center; font-size: 11px; color: var(--muted); margin: 18px 0 6px; line-height: 1.7; }
   .legal-footer a{ white-space: nowrap; }
+  .legal-dot{ display: none; }
+  /* On a computer it's one line that rests at the foot of the window, always in view, with the cards ending above it. */
+  @media (min-width: 1024px){
+    #appWrap > .legal-footer{ position: sticky; bottom: 0; z-index: 5; margin: 0; padding: 5px 0 7px; background: var(--bg); }
+    #appWrap > .legal-footer br{ display: none; } #appWrap > .legal-footer .legal-dot{ display: inline; }
+  }
   .admin-biz{ border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); padding: 10px 12px; margin-top: 8px; font-size: 12px; }
   .admin-biz.suspended{ border-color: var(--loss); }
   .admin-biz .admin-name{ font-weight:700; color: var(--text); }

@@ -845,11 +845,12 @@
     const body = $('#entryBody'), card = $('#entryCard'), root = document.documentElement;
     if(!body || !body.getClientRects().length || root.classList.contains('is-locked')) return;
     const zoom = parseFloat(getComputedStyle(root).getPropertyValue('--app-zoom')) || 1, b = body.getBoundingClientRect(), at = b.top + window.scrollY, foot = card.getBoundingClientRect().bottom - b.bottom;
-    const under = $('#appWrap > .legal-footer').getBoundingClientRect().height + 38;
+    const line = $('#appWrap > .legal-footer'), under = line.getBoundingClientRect().height + 9 * zoom + 1; // (the gap: .tables-fit .dashboard-row)
     const left = below => Math.floor((window.innerHeight - at - foot - below) / zoom), need = ($('#addBtn').getBoundingClientRect().bottom - b.top + body.scrollTop) / zoom + 14;
     if(['Withdrawal', 'Transfer'].includes(state.type)) formNeeds = need; // (the longer forms scroll inside)
-    // With the line at the foot of the page in view too; in a shorter window that is just below.
-    const room = left(under) >= formNeeds ? left(under) : left(12), fits = fourAcross.matches && room >= formNeeds;
+    // The line at the foot of the window keeps its place under them.
+    // Where that leaves the form a little short, the form comes first and the page has that little to scroll.
+    const room = left(under) < formNeeds && left(12) >= formNeeds ? formNeeds : left(under), fits = fourAcross.matches && room >= formNeeds;
     if(fits) root.style.setProperty('--entry-fit', room + 'px');
     if(root.classList.contains('tables-fit') === fits) return;
     root.classList.toggle('tables-fit', fits); sizeEntryBody();
@@ -6952,6 +6953,7 @@
   const alertTrouble = e => !navigator.onLine ? "You're offline. Connect to the internet, then try again."
     : e.message === 'worker' ? "Ledger hasn't finished loading. Reload it, then try again."
     : e.joining && e.name === 'NotAllowedError' ? `Alerts are blocked for Ledger. Allow them in this ${alertDevice()}'s settings, then try again.`
+    : e.joining && navigator.brave ? 'Brave is blocking this. In Brave, open Settings, then Privacy and security. Switch on "Use Google services for push messaging", close Brave, open it again, then try once more.'
     : e.joining ? `This browser couldn't connect to its alert service. ${alertDevice() === 'phone' ? 'Try again, or open Ledger in Chrome.' : 'Open Ledger in Chrome, or switch alerts on from your phone.'}`
     : e.code === 'permission-denied' ? "Ledger couldn't save this. Sign out, sign in again, then try once more."
     : "Couldn't switch it on. Check your internet connection and try again.";
@@ -12285,6 +12287,8 @@
     const box = $('#mind'); if(!box) return;
     box.hidden = !role;
     if(!role){ mindOn = null; $('#mindCard').hidden = true; return; }
+    // A report said to be missing has come in since (on weak internet it can arrive after the message): the message goes.
+    if(mindOn && mindOn.note && /\|(missed|none):/.test(mindOn.note.key) && !bellItems.some(x => x.key === mindOn.note.key)) mindOn = null;
     const hand = x => /\|(hand|note):/.test(x.key); // from the last person on: before all else, even what is already showing
     if(!sheet && (!mindOn || !(mindOn.note && hand(mindOn.note))) && countsReady && pendingReady && !cashError){
       const said = mindSaid(), rank = x => hand(x) ? -1 : x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
