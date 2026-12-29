@@ -1860,11 +1860,9 @@
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
-    sideOpenedAt = Date.now();
     sideDrawer.classList.add('open');
     document.documentElement.classList.add('side-open');
     sideDrawer.setAttribute('aria-hidden', 'false');
-    $('#sideMenuBtn').setAttribute('aria-expanded', 'true');
     if(!byPointing) pushSideHistory();
   }
   function closeSide(fromHistory){
@@ -1876,18 +1874,12 @@
     sideDrawer.classList.remove('open');
     document.documentElement.classList.remove('side-open');
     sideDrawer.setAttribute('aria-hidden', 'true');
-    $('#sideMenuBtn').setAttribute('aria-expanded', 'false');
     if(fromHistory !== true && history.state && history.state.ledgerSide){ try{ history.back(); }catch(e){} }
   }
   // Something from the menu (Activity, Tips or Settings) is open full screen.
   const menuCardFull = () => !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full');
-  let sideOpenedAt = 0;
-  // A second click straight after the first keeps it open.
-  $('#sideMenuBtn').addEventListener('click', ()=>{
-    if(!sideOpen()) openSide();
-    else if(Date.now() - sideOpenedAt > 600) closeSide();
-    else pushSideHistory();
-  });
+  // The Ledger logo is the home button everywhere (#homeBtn on a page): here it goes back to the top. The Filter has its own icon.
+  $('#sideMenuBtn').addEventListener('click', ()=> goHome(()=> window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
   $('#sideCloseBtn').addEventListener('click', ()=> closeSide());
   $('#sideBackdrop').addEventListener('click', ()=> closeSide());
   document.addEventListener('keydown', (e)=>{
@@ -7424,7 +7416,7 @@
     document.documentElement.classList.add('sheet-open');
     if(name === 'shops' || name === 'all') watchOthers();
     if(name !== 'all') stopShopTx();
-    renderSheet(); if(name === 'ask') chatEnd();
+    renderSheet(); fitAsk(); if(name === 'ask') chatEnd();
     $('#sheetClose').focus({ preventScroll: true });
   }
   function stopShopTx(){ Object.values(others).forEach(o =>{ if(o.txStop) o.txStop(); }); }
@@ -12006,19 +11998,22 @@
     askLog.push({ text: m.text, lines: [], ...more, next: m.note ? mindNext(m.note) : role === 'owner' ? ASK_START : STAFF_START, note: m.note }); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500);
     drawAsk();
   }
-  // The keyboard covers the bottom of the page without making it shorter, which left the question box floating in the
-  // middle with the page behind showing under it. While it's open, Ask Ledger takes the part of the screen that is left.
+  // Ask Ledger is exactly the part of the screen that shows, so the question box rests at the bottom of it: on the
+  // keyboard while that is open (it covers the page without making it shorter), and at the foot of the screen when the
+  // phone browser puts its own bars away or brings them back.
   let tallest = 0, tallWide = 0;
   function fitAsk(){
     const v = window.visualViewport, el = $('#sheet'); if(!v) return;
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
     tallest = Math.max(tallest, document.documentElement.clientHeight, v.height);
     const typing = sheet === 'ask' && document.activeElement === $('#askBox') && v.height < tallest - 120, was = el.classList.contains('typing');
-    if(!typing && !was) return;
+    if(sheet !== 'ask'){ el.classList.remove('typing'); el.style.top = el.style.height = ''; return; }
+    if(v.scale && Math.abs(v.scale - 1) > .02) return; // pinched in: left as it is
+    const low = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
-    el.style.top = typing ? v.offsetTop / zoom + 'px' : ''; el.style.height = typing ? v.height / zoom + 'px' : '';
-    if(typing && !was) el.scrollTop = el.scrollHeight;
+    el.style.top = v.offsetTop / zoom + 'px'; el.style.height = v.height / zoom + 'px';
+    if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitAsk));
   ['focusin', 'focusout'].forEach(e => $('#sheet').addEventListener(e, ()=> setTimeout(fitAsk, 0)));

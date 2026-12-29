@@ -1206,7 +1206,7 @@
   .brand-btn{ background:none; border:none; padding:0; margin:0; display:inline-flex; border-radius: 12px; cursor: default; -webkit-tap-highlight-color: transparent; }
   body.has-side-menu .brand-btn{ cursor: pointer; }
   body.has-side-menu .brand-btn .brand-mark{ transition: transform .15s ease, box-shadow .15s ease; }
-  body.has-side-menu .brand-btn:hover .brand-mark, body.has-side-menu .brand-btn[aria-expanded="true"] .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
+  body.has-side-menu .brand-btn:hover .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
   body:not(.has-side-menu) .brand-btn{ pointer-events: none; }
   /* Side menu: slides in from the left over a dimmed page. */
   /* The page behind the menu is dimmed and blurred so its card lines don't show through. */
@@ -1471,8 +1471,10 @@
   /* Ask Ledger: the name and the x stay at the top, the question box at the bottom, and only the conversation moves. */
   .sheet[data-page="ask"]{ padding-top: 0; } .sheet[data-page="ask"] .sheet-top{ position: sticky; top: 0; z-index: 2; margin: 0 0 8px; padding: calc(env(safe-area-inset-top, 0px) + 14px) 0 8px; background: var(--bg); }
   .sheet[data-page="ask"] .ask-me{ scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 78px); }
-  .sheet.typing{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
-  .sheet.typing .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet.typing #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet.typing .ask-form{ margin-top: auto; }
+  /* No room is kept below it (a box that sticks to the bottom stops above such room, with the chat showing under it): the page itself ends where the screen does (fitAsk). */
+  .sheet[data-page="ask"]{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
+  .sheet[data-page="ask"] .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet[data-page="ask"] #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet[data-page="ask"] .ask-form{ margin-top: auto; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .sheet[data-page="ask"].typing .ask-form{ padding-bottom: 10px; } .sheet[data-page="ask"] #sheetBody:has(.mail-box){ padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
   .ask-form input{ flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }
   .ask-form button{ display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: none; border-radius: 24px; background: var(--text); color: var(--surface); cursor: pointer; } .ask-form svg{ width: 21px; height: 21px; }
   .ask-tag{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); } .ask-tag b{ padding: 2px 8px; border: 1.5px dashed var(--muted-strong); border-radius: 7px; color: var(--text); font-size: 11px; }

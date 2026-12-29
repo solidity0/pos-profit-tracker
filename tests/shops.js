@@ -53,7 +53,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   const OUT = path.join(__dirname, 'out'); require('fs').mkdirSync(OUT, { recursive: true });
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   const openShop = async (p, name) => { await p.click('#shopsBtn'); await p.click(`#sheetBody [data-shop]:has(b:text-is("${name}"))`); };
-  const settingsPage = async (p, cat) => { await p.click('#sideMenuBtn'); await p.click('#settingsToggle'); await p.click(`#${cat} .settings-row`); };
+  const settingsPage = async (p, cat) => { await p.click('#filterToggle'); await p.click('#settingsToggle'); await p.click(`#${cat} .settings-row`); };
 
   // ---------- the shop card ----------
   const op = await page(); await signIn(op, 'boss@test.com', 'owner'); await opened(op);
@@ -70,7 +70,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.click('#homeBtn'); await wait(900); check('...and the logo leads back home', !(await myBiz(op)) && await op.isVisible('#entryCard') && await op.evaluate(()=> !document.querySelector('.settings-full')));
   for(const w of [320, 360]){
     await op.setViewportSize({ width: w, height: 700 }); await wait(200);
-    const fit = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(); return { page: document.documentElement.scrollWidth, over: r('.role-chip').right > r('#shopsBtn').left || r('.who-biz').right > Math.min(r('#syncBadge').left, r('#todayLabel').left), out: r('#signOutBtn').right > innerWidth, hit: r('#bellBtn').left < r('#sideMenuBtn').right }; });
+    const fit = await op.evaluate(()=>{ const r = q => document.querySelector(q).getBoundingClientRect(); return { page: document.documentElement.scrollWidth, over: r('.role-chip').right > r('#shopsBtn').left || r('.who-biz').right > Math.min(r('#syncBadge').left, r('#todayLabel').left), out: r('#signOutBtn').right > innerWidth, hit: r('#bellBtn').left < r('#filterToggle').right }; });
     check(`nothing overlaps or runs off a ${w}px phone`, fit.page <= w && !fit.over && !fit.out && !fit.hit, JSON.stringify(fit));
   }
   await op.setViewportSize({ width: 390, height: 844 });
@@ -291,7 +291,8 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await keys(sp, 430, 90); spot = await box(sp); check('...also when the phone has moved the page up', Math.abs(spot.top - 90) <= 1 && Math.abs(spot.form - 520) <= 1, JSON.stringify(spot));
   await sp.evaluate(()=>{ window._log = document.querySelector('#askLog').innerHTML; document.querySelector('#askLog').innerHTML = ''; }); await keys(sp, 430); spot = await box(sp); check('...and before anything has been asked', Math.abs(spot.form - 430) <= 1, JSON.stringify(spot));
   await sp.screenshot({ path: path.join(OUT, 'ask-keyboard-empty.png') }); await sp.evaluate(()=>{ document.querySelector('#askLog').innerHTML = window._log; });
-  await keys(sp, 0); spot = await box(sp); check('...and the page is whole again when the keyboard closes', spot.typing === 'sheet' && spot.bottom >= await sp.evaluate(()=> innerHeight), JSON.stringify(spot));
+  await keys(sp, 0); spot = await box(sp); check('...and the page is whole again when the keyboard closes', spot.typing === 'sheet' && spot.bottom >= await sp.evaluate(()=> innerHeight) && Math.abs(spot.form - spot.bottom) <= 1, JSON.stringify(spot));
+  await keys(sp, 700); spot = await box(sp); check("...the question box rests at the foot of the screen when the browser's own bar comes and goes", Math.abs(spot.form - 700) <= 1 && Math.abs(spot.bottom - 700) <= 1, JSON.stringify(spot)); await keys(sp, 0); spot = await box(sp); check('...with no chat under it', Math.abs(spot.form - await sp.evaluate(()=> innerHeight)) <= 1, JSON.stringify(spot));
   check('...and is asked before a question goes to the owner', await staffAsk('where is the spare paper roll', /didn't understand|couldn't/) && await sp.locator('.ask-next button:text-is("Ask the owner")').last().isVisible() && !(await list(`businesses/${SECOND}/activity`)).some(x => x.type.stringValue === 'asked'), await sp.innerText('#askLog'));
   await sp.locator('.ask-next button:text-is("Ask the owner")').last().click();
   check('...then it is sent', await until(async()=> /Sent to the owner/.test(await sp.locator('.ask-it').last().innerText())) && (await list(`businesses/${SECOND}/activity`)).some(x => x.type.stringValue === 'asked' && x.detail.stringValue === 'where is the spare paper roll'), await sp.innerText('#askLog'));

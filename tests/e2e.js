@@ -71,7 +71,7 @@ async function reachSettings(p, realClick, sel){
 function sideAware(p){
   const realClick = p.click.bind(p);
   p.click = async (sel, opts) => {
-    if(typeof sel === 'string' && sel !== '#sideMenuBtn' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
+    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
       // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
       let inSide = null;
@@ -82,7 +82,7 @@ function sideAware(p){
           full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full') };
       }).catch(()=> null);
       if(st) st.inSide = inSide;
-      if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+      if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
       if(st && !st.inSide && st.open && !st.full){ if(await p.isVisible('#sideCloseBtn')) await realClick('#sideCloseBtn'); else await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     }
     await reachSettings(p, realClick, sel);
@@ -98,7 +98,7 @@ function sideAware(p){
       full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full, #calcCard.calc-full') }; }, null, { timeout: 2000 }).catch(()=> null);
   p.fill = async (sel, value, opts) => {
     const st = await menuState(sel);
-    if(st && st.inSide && !st.open && st.menu){ await realClick('#sideMenuBtn'); await p.waitForTimeout(300); }
+    if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }
     await reachSettings(p, realClick, sel);
     return realFill(sel, value, opts);
   };
@@ -147,8 +147,9 @@ function sideAware(p){
   check('owner signs in and sees the app', await until(()=> op.isVisible('#appWrap'), 20000));
   check('header shows the business', await until(async()=> /^Triumph Ventures · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check('owner has Performance Overview in the bottom row; Tips and Settings are in the side menu, not on the page', await op.isVisible('#summaryToggle') && !(await op.isVisible('#settingsCard')) && !(await op.isVisible('#safetyCard')) && await op.evaluate(()=> ['safetyCard','settingsCard'].every(id => document.getElementById('sideCards').contains(document.getElementById(id)))));
-  await op.click('#sideMenuBtn');
-  check('...tapping the Ledger logo opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
+  await op.evaluate(()=> scrollTo(0, 400)); await op.evaluate(()=> document.getElementById('sideMenuBtn').click()); check('the Ledger logo only goes home, to the top, and opens nothing', await until(()=> op.evaluate(()=> scrollY === 0)) && !(await op.isVisible('#sideDrawer')) && await op.getAttribute('#sideMenuBtn', 'aria-label') === 'Home');
+  await op.click('#filterToggle');
+  check('...the Filter icon opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
   const drawerBox = () => op.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
   check('...and on a phone it fills the screen', await until(async()=>{ const d = await drawerBox(); return d.left === 0 && d.width === d.vw && d.height >= d.vh; }), JSON.stringify(await drawerBox()));
   const pageBehindHidden = () => op.evaluate(()=> ['.top-bar', '.top-context', '.dashboard-row', '.legal-footer'].every(c => getComputedStyle(document.querySelector('#appWrap ' + c)).visibility === 'hidden'));
@@ -156,7 +157,7 @@ function sideAware(p){
   await op.goBack();
   check("...so does the phone's back button", await until(async()=> !(await op.isVisible('#sideDrawer')) && await op.isVisible('#appWrap')));
   check('...and the page is back straight away', !(await op.evaluate(()=> ['.top', '.dashboard-row', '.legal-footer'].some(c => getComputedStyle(document.querySelector('#appWrap > ' + c)).visibility === 'hidden'))));
-  await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#sideDrawer')); await op.click('#sideCloseBtn');
+  await op.click('#filterToggle'); await until(()=> op.isVisible('#sideDrawer')); await op.click('#sideCloseBtn');
   check('...and the × button', await until(async()=> !(await op.isVisible('#sideDrawer'))));
   // team names + import
   await fetch(emu.DB + '/v1/projects/ledger-3c7f0/databases/(default)/documents/staff/LDtRV9smFfdcudaBjiWixXyyg9A2', { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:{ name:{ stringValue:'Test Staff' } } }) });
@@ -182,7 +183,7 @@ function sideAware(p){
   check('staff header shows their name', await until(async()=> (await sp.textContent('#whoLabel')) === 'Triumph Ventures · Test Staff · STAFF'), await sp.textContent('#whoLabel'));
   check('staff sees the total deducted box', await sp.isVisible('#machineTotal'));
   check('staff has Performance Overview in the bottom row (with money in/out in it); Tips are in the side menu, not on the page; no Settings', await sp.isVisible('#summaryToggle') && !!(await sp.$('#perfFilters #volumeBody')) && !(await sp.isVisible('#safetyCard')) && !!(await sp.$('#sideCards #safetyCard')) && !(await sp.$('#sideCards #settingsCard')) && await sp.evaluate(()=> document.body.classList.contains('has-side-menu')) && !(await sp.isVisible('#settingsCard')));
-  await sp.click('#sideMenuBtn');
+  await sp.click('#filterToggle');
   check("...tapping the logo opens the staff's menu, titled Filter, with the Tips icon and no Settings", await until(()=> sp.isVisible('#safetyToggle')) && (await sp.textContent('#sideDrawer .side-title')) === 'Filter' && await sp.isVisible('#periodTabs') && !(await sp.isVisible('#settingsToggle')));
   await sp.click('#safetyToggle');
   check('...which open full screen', await until(()=> sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full'))));
@@ -233,7 +234,7 @@ function sideAware(p){
   check('owner restore brings it back for staff', await until(async()=> (await logCount(sp)) === 2));
 
   // ---------- Activity (owner): who's on, last sign-ins, deletes ----------
-  await op.click('#sideMenuBtn'); await until(()=> op.isVisible('#activityToggle'));
+  await op.click('#filterToggle'); await until(()=> op.isVisible('#activityToggle'));
   check('the heading and the menu show the logo, without the word Ledger', await op.evaluate(()=>{ const h = document.querySelector('.top-bar h1'); return h.textContent === 'Ledger' && h.getBoundingClientRect().width <= 1 && ['#sideMenuBtn', '#homeBtn'].every(q => document.querySelector(q + ' svg rect')); }));
   check("the owner's menu is titled Filter", (await op.textContent('#sideDrawer .side-title')) === 'Filter');
   check('the Filter is grouped by Period, Terminal and Logged by', (await op.$$eval('.filter-label', l => l.filter(e => e.offsetParent).map(e => e.textContent).join())) === 'Period,Terminal,Logged by');
@@ -1230,7 +1231,7 @@ function sideAware(p){
 
   // ---------- sign out ----------
   const toolsIn = () => sp.evaluate(()=>{ const b = document.getElementById('signOutBtn'), r = b.getBoundingClientRect(); return (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b ? '' : 'covered ') + b.closest('.side-head, .tips-topbar, .top-bar').className; });
-  await sp.evaluate(()=> document.getElementById('sideMenuBtn').click()); await wait(500);
+  await sp.evaluate(()=> document.getElementById('filterToggle').click()); await wait(500);
   check('Aa, day/dark and Sign out are on the menu too', (await toolsIn()) === 'side-head', await toolsIn());
   await sp.click('#safetyToggle'); await wait(500);
   check('...and on Tips', /^calc-topbar tips-topbar/.test(await toolsIn()), await toolsIn());
@@ -1287,7 +1288,7 @@ function sideAware(p){
       return JSON.stringify(out, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
     };
     const before = await all();
-    if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#sideMenuBtn'); await wait(400);
+    if(!(await op.isVisible('#emailChangeBtn')) && !(await op.isVisible('#settingsToggle'))) await op.click('#filterToggle'); await wait(400);
     if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#settingsToggle'); await wait(400);
     if(!(await op.isVisible('#emailChangeBtn'))) await op.click('#setCatBusiness .settings-row');
     await op.click('#emailChangeBtn');
