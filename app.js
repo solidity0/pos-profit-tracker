@@ -8517,6 +8517,44 @@
     const any = re => re.test(said);
     return Object.assign(r, { about: 'balance', how: null, customers: [], staff: [], terminal: PROVIDERS.find(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, ''))), part: ['opening', 'afternoon', 'evening', 'closing'].find((p, i) => words.includes(p) || words.includes(['morning', 'afternoon', 'evening', 'night'][i])) || null, all: any(/ (terminals?|pos|machines?) /) || (!asked && any(/ (each|every) /)), cash: any(/ (cash|money (at|on|in) hand|drawer|till|cashbox|cashboxes) /), box: +(said.match(/ (?:cash|box|cashbox) (\d{1,2}) /) || [])[1] || 0 });
   }
+  // "Compare yesterday to today's opening", "did this morning match last night": two reports, each by its day, its name or both.
+  const SIDE_PARTS = { opening: /^(morning|opening|opened|open)$/, afternoon: /^afternoon$/, evening: /^evening$/, closing: /^(night|tonight|closing|closed|close)$/ };
+  const SIDE_NAMES = Object.keys(SIDE_PARTS), sidePart = w => SIDE_NAMES.find(p => SIDE_PARTS[p].test(w)) || null;
+  function askSides(words){
+    const said = (' ' + words.join(' ') + ' ').replace(/ good (morning|afternoon|evening|night) /, ' '), asked = / (compare|compared|comparing|comparison) /.test(said);
+    if(!asked && !/ (versus|vs|difference|differ|match|matches|matched|tally|tallies|tallied|same as|equal to|(more|less|higher|lower|bigger|smaller|better|worse) than) /.test(said)) return null;
+    if(/ (who|staffs?|hours?|charges?|fees?|owes?|owing|pending|customers? owe|will|week|month|year) |^ (how (do|can|to)|can i|should) /.test(said)) return null;
+    const groups = [[]], isDay = w => /^(todays?|2day|tonight|yesterdays?|(mon|tues|wednes|thurs|fri|satur|sun)days?)$/.test(w);
+    said.trim().split(' ').forEach((w, i, all) =>{
+      if(/^(to|with|and|vs|versus|against|than|from|or|between|match|matches|matched|tally|tallies|tallied|as)$/.test(w)) return groups.push([]);
+      const g = groups[groups.length - 1], had = g.some((x, j) => isDay(x) || (x === 'last' && g[j + 1] === 'night')), part = sidePart(w), was = g.map(sidePart).find(Boolean);
+      if((had && (isDay(w) || (w === 'last' && all[i + 1] === 'night'))) || (part && was && part !== was)) groups.push([w]); else g.push(w);
+    });
+    const sides = groups.map(g =>{ const w = askWhen(g), day = w ? w.day : g.includes('this') && g.some(sidePart) ? dayKey(new Date()) : null; return { day, part: g.map(sidePart).find(Boolean) || null }; }).filter(x => x.day || x.part);
+    const work = / (profits?|made|make|sales|transactions?|withdrawals?|transfers?|bills?|earned) /.test(said);
+    if(sides.length > 2 || !sides.length || (sides.length === 1 && !(asked && sides[0].part))) return null;
+    if(!sides.some(x => x.part) && (work || !/ (reports?|balances?|cash|counts?|counted|totals?) /.test(said))) return null;
+    return { sides, work };
+  }
+  // Which two saved reports those are, the earlier first. A name without a day is today's, or the night before when it
+  // comes first. A day without a name before a Morning is that day's last report: what the shop was left with.
+  function askPair(l){
+    const now = new Date(), T = dayKey(now), Y = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)), rank = p => p ? SIDE_NAMES.indexOf(p) : 9;
+    const on = (d, p, late) =>{ const f = partsIn(counts[d]).filter(x => !p || reportOf(x) === p); return (late ? f[f.length - 1] : f[0]) || null; };
+    let [a, b] = l.map(x => ({ ...x }));
+    if(!b){ if(a.day && a.day !== T) b = { day: T, part: a.part }; else { b = { day: T, part: a.part }; a = { day: Y, part: a.part }; } }
+    if(!a.day && !b.day){
+      if(rank(a.part) >= rank(b.part)){ a.day = Y; b.day = T; }
+      else a.day = b.day = [T].concat(Object.keys(counts).sort().reverse()).find(d => on(d, a.part) && on(d, b.part)) || T;
+    }
+    else if(!a.day) a.day = b.day === T && a.part && b.part && rank(a.part) >= rank(b.part) ? Y : T;
+    else if(!b.day) b.day = !a.part || rank(b.part) <= rank(a.part) ? T : a.day;
+    if(a.day > b.day || (a.day === b.day && rank(a.part) > rank(b.part))) [a, b] = [b, a];
+    if(!a.part && !b.part){ const p = on(b.day, null, true); b.part = p && reportOf(p); }
+    if(!a.part){ a.open = b.part === 'opening'; a.at = (!a.open && on(a.day, b.part, true)) || on(a.day, null, true); } else a.at = on(a.day, a.part, true);
+    if(!b.part) b.at = (a.day !== b.day && on(b.day, a.part)) || on(b.day, null, true); else b.at = on(b.day, b.part);
+    return a.day === b.day && (a.at || a.part) === (b.at || b.part) ? null : [a, b];
+  }
   function askPlain(q, was, again){
     const raw = askWords(q); q = askLong(q);
     const words = askWords(q), has = l => askHas(words, l), any = re => re.test(' ' + words.join(' ') + ' '), last = was || {};
@@ -8552,6 +8590,8 @@
     if(life) return Object.assign(r, { about: 'life', life, how: null, customers: [], staff: [] });
     const fact = askKnow(words), look = !fact && !askTips(words).length && askLookFor(q, words, true);
     if(fact || look) return Object.assign(r, fact ? { about: 'know', known: fact } : { about: 'look', look }, { how: null, customers: [], staff: [] });
+    const two = askSides(words);
+    if(two && askPair(two.sides)) return Object.assign(r, { about: 'compare', two: two.sides, work: two.work, how: null, customers: [], staff: [] });
     // "What is the pending balance?", "OPay balance", "closing balance": what there is, not whether a report balanced.
     if((any(/ (balances?|bal) /) || any(/ (how much|whats?|what is) (.* )?(in|inside|on) (the |my |our |each )*(terminals?|pos|drawer|till|cash ?box(es)?|cash) /) || (any(/ how much (.* )?(in|on) /) && PROVIDERS.some(p => said.includes(` in ${p.toLowerCase()} `) || said.includes(` on ${p.toLowerCase()} `)))) && !any(/ (own|short|made|make|did|earn|transactions?|stamp|why|over|not|didnt|doesnt|did|profit|charges?|fees?) /) && !(r.how && any(/ (how|cant|wont|failed) /))){
       if(any(/ (pending|owe|owes|owed|owing|debts?|debtors?|customers?|outstanding|unpaid) /)) return Object.assign(r, { about: 'owe', how: null, customers: [], staff: [], recent: true });
@@ -11125,6 +11165,7 @@
       if(!others.length) return no('You are signed in here now. Ask how you are doing to see your own work.', ['How am I doing?']);
       return no(!reachable() ? "I can't see who is online without internet." : on.length ? `${list(on)} ${on.length > 1 ? 'are' : 'is'} online now.` : r.staff.length ? `${list(others)} ${others.length > 1 ? 'are' : 'is'} not online now. Try a phone call.` : 'Nobody else is online now.', ['The owner is not around', 'How am I doing?']);
     }
+    if(r.about === 'compare' && r.two) return no("Only the owner can compare the reports. I can tell you how you are doing.", ['How am I doing?']);
     if(r.about === 'fact' && (['shops', 'deductions', 'worked', 'elsewhere'].includes(r.fact) || r.gone)) return no("Only the owner can see that. Ask them when they're back.");
     if(r.about === 'fact') return askWork(r);
     if(r.about === 'team' && !(r.staff || []).length) return no("Only the owner can ask about someone else's work. You can ask about your own.", ['How am I doing?', ...STAFF_START.slice(1, 3)]);
@@ -11327,6 +11368,33 @@
         return say(`${s[0].name} had the ${top} profit${of} ${w.label}: ${signedFmt(s[0].net)} from ${n(s[0].n, 'transaction')}.`, s.slice(1, 4).map(x => `${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`).concat(by === 'hour' ? ['By the time each was logged.'] : []), ['How much did we make this month?']);
       }
       case 'compare': {
+        if(r.two){
+          const [a, b] = askPair(r.two), T = dayKey(new Date()), Y = dayKey(new Date(+today.from - 43200000)), cap = s => s[0].toUpperCase() + s.slice(1), next = ['Tell me about the last report', 'Were we short?', 'Compare with last month'];
+          const named = (d, p) => d === T ? `today's ${p}` : d === Y ? `yesterday's ${p}` : `the ${p} of ${dayText(d)}`, name = x => named(x.day, PART_NAMES[x.at]), more = (d, what) => `${fmt(Math.abs(d))} ${d > 0 ? 'more' : 'less'}${what || ''}`;
+          for(const x of [a, b]) if(!x.at) return say(`No ${x.part ? PART_NAMES[x.part] + ' ' : ''}report is saved ${x.day === T ? 'today yet' : x.day === Y ? 'for yesterday' : 'for ' + dayText(x.day)}, so I can't compare it.`, [], next.slice(0, 2));
+          if(r.work){
+            const of2 = x =>{ const s = askSpan({ about: 'profit', part: reportOf(x.at), when: { day: x.day, label: '' } }, today), l = s.list.filter(fits); return { net: net(l), n: l.length }; }, A = of2(a), B = of2(b), d = money2(B.net - A.net);
+            return say(d ? `${cap(name(b))} made ${more(d, ' than ' + name(a))}.` : `${cap(name(b))} made the same as ${name(a)}.`, [[a, A], [b, B]].map(([x, s]) => `${cap(name(x))}: ${signedFmt(s.net)} from ${n(s.n, kind)}`), next);
+          }
+          const X = counts[a.day][a.at], Z = counts[b.day][b.at], A = countCompare(a.day, a.at), B = countCompare(b.day, b.at), d = money2(B.total - A.total);
+          const lines = [[a, A, X], [b, B, Z]].map(([x, c, rep]) => `${cap(name(x))}: ${fmt(c.total)}, at ${clock(firstAt(rep))} by ${nameFor(loggerOf(rep))}`);
+          // Where the change is: the cash, each terminal, and what customers owe.
+          const keyOf = t => t.id || t.name, was = X.terminals || [], is = Z.terminals || [], moved = [['Cash', X.cash || 0, Z.cash || 0]].concat([...new Set(is.concat(was).map(keyOf))].map(k =>{ const p = was.find(t => keyOf(t) === k), q = is.find(t => keyOf(t) === k); return [(q || p).name, p ? p.amount || 0 : 0, q ? q.amount || 0 : 0]; }), [['Owed by customers', A.pending, B.pending]]).filter(m => Math.abs(m[2] - m[1]) >= .01);
+          lines.push(...(moved.length ? moved.map(m => `${m[0]}: ${fmt(m[1])} to ${fmt(m[2])}, ${more(m[2] - m[1])}`) : ['The cash, the terminals and what customers owe are all the same.']));
+          const linked = a.day === b.day ? B.base === a.at : !B.base && Z.from && Z.from.day === a.day && Z.from.part === a.at, v = linked && verdictOf(b.day, b.at), off = linked ? diffOf(b.day, b.at) : null;
+          const from = profitTakenAt(X), to = profitTakenAt(Z), took = tookBetween(from, to), putIn = putInBetween(from, to);
+          if(v && off !== null) lines.push(`It should have been ${fmt(money2(B.total - off))}. ${v.text.replace(' ✓', '').replace(/^\+/, '')}.`);
+          else lines.push(`Profit logged between them: ${signedFmt(sumOf(transactions.filter(t => !t.deleted && Date.parse(t.date) > from && Date.parse(t.date) <= to), t => t.netProfit))}`, ...(took ? [`Taken out between them: ${fmt(took)}`] : []), ...(putIn ? [`Added between them: ${fmt(putIn)}`] : []));
+          const first = a.open && reportOf(a.at) !== 'opening' && counts[a.day].opening ? countCompare(a.day, 'opening').total : null, up = first === null ? 0 : money2(B.total - first);
+          if(first !== null) lines.push(`${cap(named(a.day, 'Morning'))} was ${fmt(first)}, so this one is ${up ? more(up) : 'the same'}.`);
+          return say(d ? `${cap(name(b))} is ${more(d, ' than ' + name(a))}.` : `${cap(name(b))} is the same as ${name(a)}.`, lines, next);
+        }
+        // Two terminals by name: what each made, this month unless a time is said.
+        const sides = PROVIDERS.filter(p => r.words.includes(p.toLowerCase()) || r.words.includes(providerDisplay(p).toLowerCase().replace(/[^a-z0-9]/g, '')));
+        if(sides.length > 1){
+          const w = r.when || askWhen(['this', 'month']), l = inTime(w).filter(t => !t.deleted && (!r.staff.length || r.staff.includes(t.loggedBy))), got = sides.map(p => ({ p, l: l.filter(t => t.provider === p) })).map(x => ({ ...x, net: net(x.l) })).sort((x, y)=> y.net - x.net), d = money2(got[0].net - got[1].net);
+          return say(d ? `${providerDisplay(got[0].p)} made ${fmt(d)} more than ${providerDisplay(got[1].p)} ${w.label}.` : `${providerDisplay(got[0].p)} and ${providerDisplay(got[1].p)} made the same ${w.label}.`, got.map(x => `${providerDisplay(x.p)}: ${signedFmt(x.net)} from ${n(x.l.length, 'transaction')}`), ['Which terminal charges less?', 'Compare with last month']);
+        }
         const now = new Date(), M = now.getMonth(), Y = now.getFullYear(), byWeek = r.words.includes('week'), byDay = r.words.includes('yesterday');
         const a = byWeek ? askWhen(['this', 'week']) : byDay ? today : askWhen(['this', 'month']);
         const start = byWeek ? new Date(a.from.getFullYear(), a.from.getMonth(), a.from.getDate() - 7) : byDay ? askWhen(['yesterday']).from : new Date(Y, M - 1, 1), end = new Date(Math.min(+start + (+now - +a.from), +a.from));
