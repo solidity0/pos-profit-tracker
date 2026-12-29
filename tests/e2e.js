@@ -153,7 +153,7 @@ function sideAware(p){
   check('...the Filter icon opens the side menu with Tips and Settings', await until(async()=> await op.isVisible('#sideDrawer') && await op.isVisible('#safetyToggle') && await op.isVisible('#settingsToggle')));
   const drawerBox = () => op.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
   check('...and on a phone it fills the screen', await until(async()=>{ const d = await drawerBox(); return d.left === 0 && d.width === d.vw && d.height >= d.vh; }), JSON.stringify(await drawerBox()));
-  const pageBehindHidden = () => op.evaluate(()=> ['.top-bar', '.top-context', '.dashboard-row', '.legal-footer'].every(c => getComputedStyle(document.querySelector('#appWrap ' + c)).visibility === 'hidden'));
+  const pageBehindHidden = () => op.evaluate(()=> [...document.querySelectorAll('#appWrap :is(.top-bar, .top-context, .legal-footer, .dashboard-row > .card, .stack-col > .card)')].every(e => getComputedStyle(e).visibility === 'hidden'));
   check('...with the page behind it hidden once it has slid in (nothing shows through after an iPhone back swipe)', await until(pageBehindHidden));
   await op.goBack();
   check("...so does the phone's back button", await until(async()=> !(await op.isVisible('#sideDrawer')) && await op.isVisible('#appWrap')));
