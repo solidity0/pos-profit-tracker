@@ -90,14 +90,16 @@
   header.top{ display: contents; }
   .top-bar{ display:flex; align-items:center; justify-content:space-between; gap: 12px; position: sticky; top: 0; z-index: 800; background: var(--bg);
     margin: -12px -18px 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 10px; }
-  .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
+  /* What scrolls under the icons fades out there. Not at the top of the page, where it would dim the shop card's own outline. */
+  .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; opacity: 0; transition: opacity .15s; }
+  html.scrolled .top-bar::after{ opacity: 1; }
   html{ scroll-padding-top: calc(80px * var(--app-zoom, 1) * var(--keep)); }
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
   /* The shop card: its name beside the connection and date, then who's signed in beside Shops. Each
      is a row of its own (the empty line between them breaks it), so a long name never moves the other. */
-  .top-context{ display:flex; align-items: stretch; gap: 6px 12px; margin: 4px 0 18px; padding: 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
+  .top-context{ display:flex; align-items: stretch; gap: 6px 12px; margin: 4px 0 18px; padding: 13.25px; background: var(--surface); border: 1.75px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
   /* Staff phones: two columns of 28px lines, who is signed in over the business name, and Connected
      over the date. The first lines sit level, and so do the last. */
