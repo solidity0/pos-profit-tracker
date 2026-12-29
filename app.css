@@ -686,13 +686,13 @@
   .calc-topbar-title{ grid-column: 2; text-align: center; }
   /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
      one that is open), Notifications, Aa, day/dark and Sign out, and the back arrow on a page.
-     All one size, the logo's: 43px, or as big as lets all nine stand in one row on a phone.
+     All one size, the logo's: as big as lets them all stand in one row, from one edge to the other.
      Aa leaves these rows alone (--keep). */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }
   .top-right .mind-row{ zoom: 1; }
   /* --n: how many stand in the row (staff have two pages fewer; Lock now is one more, and so is an open page's back arrow).
      They fill it, up to a size. On a wider screen the size always leaves room for the arrow, so they don't change size with the page. */
-  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 48px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 12px); }
+  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 60px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 32px); }
   /* From 600px across there is room for those three too: twelve, from one edge to the other. */
   @media (min-width: 600px){ html[data-at]{ --x: 1; } }
   @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --all: calc(13 - var(--fewer, 0) + var(--locks, 0)); --n: calc(var(--all) - 1 + var(--x, 0)); --tile: min(60px, (100cqw - (var(--all) - 1) * 3.2px) / var(--all)); --sign: .52; } }
