@@ -4632,7 +4632,8 @@
   // What the phone's keyboard covers is left out, so the card stays in the middle of the rest.
   function fitLock(){
     const v = window.visualViewport, el = $('#lockScreen'); if(!v || el.hidden) return;
-    const keys = Math.abs(v.scale - 1) < .02 ? Math.max(0, window.innerHeight - v.height) : 0, top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
+    const clear = keysTaken($('#lockInput'));
+    const keys = Math.max(clear ? window.innerHeight - clear : 0, Math.abs(v.scale - 1) < .02 ? window.innerHeight - v.height : 0, 0), top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
     el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', keys - top + 'px');
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitLock));
@@ -9438,6 +9439,8 @@
     s = put(s, new RegExp(`(\\b(?:charg(?:e|es|ed|ing)|pa(?:y|ys|id|ying)|giv(?:e|es|en|ing)|gave|collect(?:s|ed|ing)?|sen(?:d|ds|t|ding)|add(?:s|ed|ing)?|refund(?:s|ed)?|return(?:s|ed)?|ow(?:e|es|ed|ing)|deduct(?:s|ed)?|subtract(?:s|ed)?|minus|plus|costs?|spen(?:d|t)|borrowed|lent|kept|keep|tak(?:e|es|en)|took|(?:fees?|charges?|price|tip|change|balance|discount|profit)(?: is| was| of| to| at)?)(?:\\s+(?:them|her|him|me|us|you|it|the|a|an|my|your|extra|only|just|another|customers?|about|at least|up to|back|everyone|everybody|people|exactly))*\\s+)${n}${MONEY_AFTER}`, 'gi'));
     // The other end of a range, or what the charge is for: "₦200 for 500", "₦500 - 900".
     for(let i = 0; i < 2; i++) s = put(put(s, new RegExp(`(₦[\\d,.]*\\d\\s*(?:-|–|to|and|or)\\s*)${n}${MONEY_AFTER}`, 'gi')), new RegExp(`(\\b(?:charge|fee)[^.!?]*₦[\\d,.]*\\d (?:for|on)(?: a| any| every)?(?: from)? )${n}${MONEY_AFTER}`, 'gi'));
+    // "₦15,000 is 300 not 200".
+    s = put(put(s, new RegExp(`(₦[\\d,.]*\\d (?:is|should be|must be|=) (?:now |only |just )?)${n}${MONEY_AFTER}`, 'gi')), new RegExp(`(₦[\\d,.]*\\d,? (?:and |but )?(?:not|instead of) )${n}${MONEY_AFTER}`, 'gi'));
     return s.replace(new RegExp(`(\\b)(\\d{2,3})(?=\\s*(?:-|–|to)\\s*₦\\d)`, 'g'), (all, a, v, i) => /₦[\d,.]*$/.test(s.slice(0, i)) ? all : `₦${v}`).replace(/(₦[\d,]*\d)\s*[-–]\s*(?=₦\d)/g, '$1 to ');
   };
   const noteTidy = text => smallMoney(text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.'));
@@ -9575,7 +9578,7 @@
     for(let first = true; ; first = false){
       const m = rest.match(first ? /^\s*(?:my |our |the )?([a-z][a-z'’-]*)/i : /^\s*(?:,|and\b|&)\s*(?:and )?([a-z][a-z'’-]*)/i); if(!m) break;
       const w = m[1].toLowerCase().replace(/['’]s$/, ''); if(/^(to|about|that|of|for|on|at|by|in|every|me|us|him|her|the|a|an|not|before|after|when|tomorrow|today|tonight|daily|please|again|if|she|he|they|also)$/.test(w)) break;
-      const words = u => teamNames[u].toLowerCase().split(/\s+/), exact = team.filter(u => words(u).includes(w)), near = exact.length ? exact : w.length < 3 ? [] : team.filter(u => words(u).some(x => x.startsWith(w) || (x.length > w.length && x.includes(w))));
+      const words = u => teamNames[u].toLowerCase().split(/\s+/), own = team.filter(u => words(u).includes(w)), called = pastNames()[w], exact = own.length || !team.includes(called) ? own : [called], near = exact.length ? exact : w.length < 3 ? [] : team.filter(u => words(u).some(x => x.startsWith(w) || (x.length > w.length && x.includes(w))));
       const fit = near.length ? near : w.length < 5 ? [] : team.filter(u => words(u).some(x => x.length > 3 && lettersApart(w, x) <= 1));
       if(!fit.length || fit.length > 1){ if(!first) break; ask = { word: m[1], fit }; rest = rest.slice(m[0].length); break; }
       rest = rest.slice(m[0].length); if(!to.includes(fit[0])) to.push(fit[0]);
@@ -9583,6 +9586,26 @@
     }
     return { to: to.length ? to : undefined, rest, ask };
   }
+  // Names that were changed. Every transaction keeps the name of the time, so whoever was "Meso" is found under the new name.
+  // { word: uid } for each word of an earlier name that is nobody's name now, with those the owner has explained (nickKeep).
+  const PLAIN_NAME = /^(staffs?|owner|manager|sales|shop|girls?|boys?|cashier|attendant|trainee|new|test|the|and|blank)$/;
+  function pastNames(){
+    const p = pad(), team = Object.keys(teamNames), now = new Set(team.flatMap(u => teamNames[u].toLowerCase().split(/\s+/))), was = Object.assign({}, p.was); let more = false;
+    transactions.forEach(t =>{ const n = String(t.loggedByName || '').trim().toLowerCase(); if(n && !t.imported && teamNames[t.loggedBy] && n !== teamNames[t.loggedBy].toLowerCase() && !was[n]){ was[n] = t.loggedBy; more = true; } });
+    if(more){ p.was = was; padSave(); } // kept, for when those transactions are no longer loaded
+    const out = {}, two = {}; Object.keys(was).forEach(n => n.split(/\s+/).forEach(w =>{ if(w.length < 3 || now.has(w) || PLAIN_NAME.test(w) || ASK_TITLES.includes(w)) return; if(out[w] && out[w] !== was[n]) two[w] = 1; out[w] = was[n]; }));
+    Object.keys(two).forEach(w => delete out[w]);
+    Object.entries(p.nick || {}).forEach(([w, u]) =>{ if(teamNames[u] && !now.has(w)) out[w] = u; });
+    return out;
+  }
+  // A question with an earlier name in it, asked with the name of now. A customer with that name comes first.
+  function nowNamed(q){
+    const was = pastNames(); let out = q; const done = new Set();
+    Object.keys(was).forEach(w =>{ const re = new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'); if(!re.test(out) || askNames([w], allPending(true), x => x.name).length) return; const name = done.has(was[w]) ? '' : teamNames[was[w]]; done.add(was[w]); re.lastIndex = 0; out = out.replace(re, (all, a) => a + name); });
+    return out === q ? q : out.replace(/ {2,}/g, ' ');
+  }
+  // A name the owner uses for someone, once they have said who it is: "Meso" for the one saved under another name.
+  function nickKeep(word, uid){ const p = pad(); p.nick = Object.assign({}, p.nick, { [word.toLowerCase().replace(/['’]s$/, '')]: uid }); padSave(); }
   // The time in a piece of text: { about, left } with the time taken out of it, or { no } for one that can't be kept.
   function remindTime(s, tail){
     const now = new Date(), end = tail ? '\\s*[.!]*\\s*$' : '(?![a-z0-9])', cut = m => (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(), find = re => s.match(new RegExp(re + end, 'i'));
@@ -9721,7 +9744,7 @@
     if(kind === 'got') remindDone([n.id]);
     else if(kind === 'chat') chatStart(n.by);
     else askLog.push(passReply(n));
-    drawAskEnd(); if(kind !== 'got') $('#askBox').focus();
+    drawAskEnd(); if(kind !== 'got' && !onIphone()) $('#askBox').focus(); // (an iPhone's keyboard may not follow: they tap the box)
   }
   // Chat with one person. It ends with End chat, on leaving Ask Ledger, or when the conversation clears, so nothing meant
   // for Ledger goes to them.
@@ -9852,7 +9875,17 @@
   }
   const mailOf = n => mailFind2(n.id) || { k: n.id, at: Date.now(), first: n.atMs || Date.now(), to: n.to ? [n.to] : null, text: n.text, raw: '', about: n.about, state: 'sent', ids: [n.id], said: `To ${n.to ? nameFor(n.to) : 'all staff'}, ${handAt(n.atMs)}:` };
   const mailFind2 = id => mailLast && mailLast.ids.includes(id) ? mailLast : askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.ids.includes(id));
+  // Who a message is for, when it was sent to a name nobody has: asked once, and then remembered.
+  function passWho(q){
+    const p = pad(), wait = p.whoWait; if(!wait || role !== 'owner') return null;
+    p.whoWait = null; padSave(); if(wait.at < Date.now() - 10 * 60000) return null;
+    if(/^\s*(never ?mind|cancel|no|nobody|leave it|forget it)[\s.!]*$/i.test(q)) return { text: 'No problem. Nothing was sent.', tag: 'Message', lines: [], next: [] };
+    const w = remindWho(q.trim().replace(/^(?:it'?s|it is|that'?s|that is|she'?s|he'?s|i mean|i meant|to|for)\s+/i, '')); if(!w.to || w.to.length !== 1 || w.ask || w.rest.replace(/[\s.!]/g, '')) return null;
+    nickKeep(wait.word, w.to[0]); return passAsk(wait.q);
+  }
+  const NOT_NAMES = /^(customers?|people|someone|somebody|anyone|anybody|nobody|you|it|this|that|these|those|what|who|how|why|when|where|which|owner|boss|oga|madam|ledger|mind|god|police|efcc|cbn|bank|banks|nepa|moniepoint|opay|palmpay|kuda|friend|friends|wife|husband|mum|mummy|dad|daddy|mother|father|brother|sister|son|daughter|landlord|supplier|agent|agents|children|kids|new|next|no|some|more|out|up|messages?|text|note|notes?)$/i;
   function passAsk(q){
+    const known = passWho(q); if(known) return known;
     const own = role === 'owner', p = pad(), clean = q.trim().replace(/\s+/g, ' '), said = ` ${askWords(clean).join(' ')} `, say = (text, lines, next) => ({ text, tag: 'Message', lines: lines || [], next: next || [] });
     const direct = passDirect(q) || mailAsk(clean, said); if(direct) return direct;
     const talk = notes.filter(n => !n.done && isPass(n) && (n.by === currentUser.uid || passMine(n))).sort((a, b)=> a.atMs - b.atMs), wait = passedOn();
@@ -9868,7 +9901,11 @@
     const lead = clean.replace(PASS_LEAD, ''), m = lead.match(/^(?:(tell|inform|notify|message|text|ask|let)|(?:send|pass|give|write)(?: (?:a|this|the|my))? (?:message|msg|word|information|info)(?: across)?(?: (?:to|for))?)(?![a-z])/i); if(!m) return null;
     const verb = (m[1] || 'message').toLowerCase(); let rest = lead.slice(m[0].length).replace(/^\s*(?:to|across to)\s+/i, ' '), who;
     if(/^\s*(?:the |my |our )?(?:next|incoming|other|morning|afternoon|evening|night) (?:staff|person|shift|one|cashier|attendant)/i.test(rest)) return null;
-    if(own){ const w = remindWho(rest); if(w.ask && w.ask.fit.length > 1) return say(`Which ${w.ask.word} do you mean?`, ['Say it again with the full name.'], []); if(w.to === undefined) return null; who = w.to; rest = w.rest; }
+    if(own){ const w = remindWho(rest); if(w.ask && w.ask.fit.length > 1) return say(`Which ${w.ask.word} do you mean?`, ['Say it again with the full name.'], []); 
+      // Someone the owner calls by a name that isn't saved. (A customer's name is Remind, in Pending.)
+      if(w.to === undefined && w.ask && w.rest.trim() && !NOT_NAMES.test(w.ask.word) && !/\?\s*$/.test(clean) && /^\s*(?:know\b|to\b|that\b|about\b|not to\b|if\b|why\b|when\b|whether\b|she\b|he\b|we\b|i\b|the\b|[:,-])/i.test(w.rest) && remindTeam().length && !askNames(askWords(w.ask.word), allPending(true), x => x.name).length){
+        p.whoWait = { word: w.ask.word, q: clean, at: Date.now() }; padSave(); return say(`Who is ${w.ask.word.replace(/^./, c => c.toUpperCase())}? Nobody on your team is saved with that name.`, ['Pick the person. I will send it to them, and remember the name.'], [...remindTeam().slice(0, 6).map(nameFor), 'Never mind']); }
+      if(w.to === undefined) return null; who = w.to; rest = w.rest; }
     else { const boss = nameFor(ownerId()).toLowerCase().split(' ').filter(w => w.length > 2 && !/^(the|and|enterprise|enterprises|ventures|ltd|limited|shop|store)$/.test(w)).map(w => w.replace(/[^a-z0-9]/g, '')).filter(Boolean), w = rest.match(new RegExp(`^\\s*(?:the |my |our )?(?:owner|boss|oga|madam${boss.map(x => '|' + x).join('')})(?![a-z0-9])`, 'i')); if(!w) return null; who = [ownerId()]; rest = rest.slice(w[0].length); }
     // What was worked out in the chat is passed on as a handover note, as before.
     if(!own && /^\s*(?:about |of )?(?:(?:all |of )*(?:your|the|this|these|my|our|what|everything|it|that)\b.*\b(?:findings?|calculation|worked out|shortage|difference|report|draft)\b.*|it|this|that|everything|(?:the |this )?₦?[\d,]+)$/i.test(rest)) return null;
@@ -9911,7 +9948,7 @@
     const lead = clean.replace(PASS_LEAD, '');
     const m = lead.match(/^(.{0,45}?)\b(?:remind|(?:set|create|add|make|send)(?: up)?(?: a| another)? reminder(?: for| to(?= (?:my |the |all |our )?(?:staff|every|team))| to(?= [A-Z]))?)(?![a-z])/i);
     let to, rest, head = '', ask = null;
-    if(wait && wait.need === 'who' && !m){ const w = remindWho(clean.replace(/^(?:remind|for|to|only|just)\s+/i, '')); if((w.to === undefined || w.ask) || w.rest.trim()){ if(askWords(clean).length > 4) { p.remindWait = null; return null; } return say('I don\'t know that name. Who should I remind?', [], remindPick()); } to = w.to; rest = wait.rest; head = wait.head; }
+    if(wait && wait.need === 'who' && !m){ const w = remindWho(clean.replace(/^(?:remind|for|to|only|just)\s+/i, '')); if((w.to === undefined || w.ask) || w.rest.trim()){ if(askWords(clean).length > 4) { p.remindWait = null; return null; } return say('I don\'t know that name. Who should I remind?', [], remindPick()); } to = w.to; rest = wait.rest; head = wait.head; if(wait.word && to && to.length === 1) nickKeep(wait.word, to[0]); }
     else if(wait && wait.need === 'what' && !m){ if(/\?\s*$/.test(clean)) return null; to = wait.to === undefined ? null : wait.to; head = wait.head; rest = /^(?:to|about|that|not to)\b/i.test(clean) ? clean : (/^(the|a|an|my|our|we|i|you|she|he|they|it|this|there|no|all|some|customers?|if|when)\b/i.test(clean) || /^\S+(?: \S+){0,3} (is|are|was|were|will|has|have)\b/i.test(clean) ? 'that ' : 'to ') + clean; }
     else {
       if(!m || /\?\s*$/.test(clean) && !/^(can|could|will|would|please)/i.test(clean)) return null;
@@ -9929,7 +9966,7 @@
     if(f && !clearHead && f[2].toLowerCase() === 'to' && /^(when|before|after|if|once|while|whenever|any ?time)\b/i.test(early)){ form = 'to'; body = `${rest.slice(f[0].length).replace(/[.!\s]+$/, '')} ${early}`; }
     let time = hTime || (clearHead ? eTime : null); const tail = !time && body && form === 'to' ? remindTime(body, true) : null; if(tail){ time = tail; if(!tail.no) body = tail.left; }
     if(!body.trim() || /^(it|this|that|them|her|him)?[.!]?$/i.test(body.trim())){ if(to === undefined && !ask) to = null; p.remindWait = { need: 'what', to, head: head || early || '', at: Date.now() }; padSave(); return say(`What should I remind ${ask ? 'them' : remindNames(to)} about?`, ['Type it in your own words. For instance: charge the terminals before closing.'], ['Never mind']); }
-    if(to === undefined && (ask || !/^\s*(?:$|to|about|that|not to|of|every|at|by|on|in|tomorrow|today|tonight|daily)/i.test(rest))){ p.remindWait = { need: 'who', rest, head, at: Date.now() }; padSave(); return say(ask && ask.fit.length > 1 ? `Which ${ask.word} should I remind?` : ask ? `I don't know anyone called ${ask.word}. Who should I remind?` : 'Who should I remind?', [], remindPick(ask && ask.fit.length > 1 ? ask.fit : null)); }
+    if(to === undefined && (ask || !/^\s*(?:$|to|about|that|not to|of|every|at|by|on|in|tomorrow|today|tonight|daily)/i.test(rest))){ p.remindWait = { need: 'who', rest, head, at: Date.now(), word: ask && !ask.fit.length ? ask.word : '' }; padSave(); return say(ask && ask.fit.length > 1 ? `Which ${ask.word} should I remind?` : ask ? `I don't know anyone called ${ask.word}. Who should I remind?` : 'Who should I remind?', [], remindPick(ask && ask.fit.length > 1 ? ask.fit : null)); }
     if(to === undefined) to = null;
     if(time && time.no) return say('I can remind them once, every day, or on a day of the week.', ['Say, for instance: every Friday at 5 pm, or every day at 7 am.'], []);
     const now = new Date(), dated = (d, w) =>{ const x = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d); return `on ${REMIND_DAYS[x.getDay()].replace(/^./, c => c.toUpperCase())}, ${dayText(dayKey(x)).replace(/ \d{4}$/, '')}`; };
@@ -10794,6 +10831,7 @@
   const LIKE_BLANK = ['profit', 'count', 'fees', 'story'], FIGURE_CORE = new Set('money cash profit profits gain made make making earn earned total transactions transaction withdrawal withdrawals withdraw withdrew transfer transfers bill bills airtime data customers fee fees charge charges charged vat stamp duty happened summary update'.split(' '));
   const LIKE_NONE = ['help', 'change', 'future'], LIKE_LOOSE = ['profit', 'count', 'owe', 'due', 'paid', 'given', 'fees', 'capital', 'balance', 'earn', 'amount', 'best'];
   function askRead(q, was, again){
+    q = nowNamed(q);
     const r = askPlain(q, was, again); if(again || r.sure || (r.about && !LIKE_NONE.includes(r.about) && !LIKE_LOOSE.includes(r.about))) return r;
     const like = askLike(q), left = likeWords(q).words.filter(w => !LIKE_SKIP.includes(` ${w} `));
     // Today's profit is no answer to "the receipt did not come out": with nothing in it about figures, it isn't understood.
@@ -10994,7 +11032,7 @@
   }
   // { q } to ask instead, { mine } answered here, or null. `least`: how alike it must be.
   function meanAsk(q, least = .66){
-    const words = askWords(q), said = ` ${words.join(' ')} `; if(!words.length || formOn || pad().remindWait || passMode() || LIFE.slice(0, 4).some(l => l[0].test(said)) || askTaught(words, true) || /[+×÷=]|\d\s*[-*/]\s*\d/.test(q)) return null;
+    const words = askWords(q), said = ` ${words.join(' ')} `; if(!words.length || formOn || pad().remindWait || pad().whoWait || passMode() || LIFE.slice(0, 4).some(l => l[0].test(said)) || askTaught(words, true) || /[+×÷=]|\d\s*[-*/]\s*\d/.test(q)) return null;
     const talk = meanLast && meanLast.at > Date.now() - ASK_KEEP_MS ? meanLast : null;
     const l = [q, ...askAgain(q)].map(meanBest).filter(Boolean).sort((a, b)=> b.score - a.score), b = l.find(x => x.score === l[0].score && x.q === q) || l[0];
     if(!b || !b.me || b.score < least || b.score < b.next + (least < .66 ? .04 : .001)) return null;
@@ -12044,7 +12082,7 @@
   }
   function deskSay(q){
     const news = newsAsk(q); if(news){ formOn = null; return news; }
-    const kept = passAsk(q) || remindAsk(q) || logAsk(q); if(kept){ formOn = null; return kept; }
+    const kept = passAsk(q) || remindAsk(q) || logAsk(nowNamed(q)); if(kept){ formOn = null; return kept; }
     const back = /^(i |we )?(received|got|collected) .*\bfrom\b|^.+ (paid|pay|returned|brought|refunded|settled)\b/i.test(q) && !FORM_ASKING.test(q.replace(/^(i |we )?collected/i, '')) && askNames(askWords(q), allPending().filter(p => !p.settled), p => p.name).length;
     const tale = longAsk(q) ? null : longTale(q), told = tale && !formOn && formAsk(tale); if(told && (told.form || told.needs)) return told;
     const a = formMore(q) || (back && formAsk(q)) || padAsk(q);
@@ -12330,18 +12368,46 @@
   // Ask Ledger is exactly the part of the screen that shows, so the question box rests at the bottom of it: on the
   // keyboard while that is open (it covers the page without making it shorter), and at the foot of the screen when the
   // phone browser puts its own bars away or brings them back.
+  // An iPhone can give wrong sizes, or none, once its keyboard is open (Safari since iOS 26). So there the part that is surely
+  // clear of the keyboard and of Safari's own bar is worked out from the screen, and used from the moment the box is tapped,
+  // before the keyboard comes: the box is already in view, so Safari has no reason to push the page up either.
+  let keysFor = null, keysSeen = false; // the box that was tapped, and whether the phone has reported a keyboard since
+  const onIphone = () => /iPhone|iPod/.test(navigator.userAgent) && innerWidth < innerHeight;
+  const aboveKeys = () => Math.round(Math.max(screen.width, screen.height) * (navigator.standalone ? .48 : .41));
+  function keysTaken(box){
+    if(!box || !onIphone()) return 0;
+    if(document.activeElement !== box || (keysFor !== box && !box.matches('.mail-box'))) return 0;
+    const v = window.visualViewport, small = v.height < Math.max(tallest, document.documentElement.clientHeight) - 120;
+    if(small) keysSeen = true; else if(keysSeen){ keysFor = null; keysSeen = false; return 0; } // it was there, and has been put away
+    return aboveKeys();
+  }
+  let tapAt = null;
+  document.addEventListener('touchstart', e =>{ const t = e.touches && e.touches[0]; tapAt = t ? [t.clientX, t.clientY] : null; }, { passive: true });
+  document.addEventListener('touchend', e =>{
+    const box = e.target.closest && e.target.closest('#askBox, #lockInput'), t = e.changedTouches && e.changedTouches[0];
+    if(!box || box.disabled || !onIphone() || (t && tapAt && Math.hypot(t.clientX - tapAt[0], t.clientY - tapAt[1]) > 10)) return;
+    const there = document.activeElement === box && keysFor === box;
+    if(there) return; // (moving the cursor)
+    e.preventDefault(); keysFor = box; keysSeen = false;
+    const at = box.value.length; box.focus({ preventScroll: true }); try{ box.setSelectionRange(at, at); }catch(err){}
+    fitAsk(); fitLock(); watchKeys();
+  }, { passive: false });
+  document.addEventListener('focusout', e =>{ if(e.target === keysFor){ keysFor = null; keysSeen = false; setTimeout(()=>{ fitAsk(); fitLock(); }, 0); } });
   let tallest = 0, tallWide = 0;
   function fitAsk(){
     const v = window.visualViewport, el = $('#sheet'); if(!v) return;
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
     tallest = Math.max(tallest, document.documentElement.clientHeight, v.height);
-    const typing = sheet === 'ask' && document.activeElement === $('#askBox') && v.height < tallest - 120, was = el.classList.contains('typing');
+    const on = document.activeElement, clear = sheet === 'ask' && on && on.matches('#askBox, .mail-box') ? keysTaken(on) : 0;
+    const typing = sheet === 'ask' && on === $('#askBox') && (clear > 0 || v.height < tallest - 120), was = el.classList.contains('typing');
     if(sheet !== 'ask'){ el.classList.remove('typing'); el.style.top = el.style.height = ''; return; }
-    if(v.scale && Math.abs(v.scale - 1) > .02) return; // pinched in: left as it is
+    if(!clear && v.scale && Math.abs(v.scale - 1) > .02) return; // pinched in: left as it is
     const low = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
-    el.style.top = v.offsetTop / zoom + 'px'; el.style.height = v.height / zoom + 'px';
+    // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
+    const top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : v.offsetTop, high = clear ? Math.min(v.height, clear) - top : v.height;
+    el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitAsk));
