@@ -685,25 +685,26 @@
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
   /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
-     one that is open), Notifications, Aa, day/dark and Sign out, and the X where there is one.
+     one that is open), Notifications, Aa, day/dark and Sign out, and the back arrow on a page.
      All one size, the logo's: 43px, or as big as lets all nine stand in one row on a phone.
      Aa leaves these rows alone (--keep). */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }
   .top-right .mind-row{ zoom: 1; }
-  /* --n: how many stand in the row (staff have two pages fewer; Lock now is one more). They fill it, up to a size. */
+  /* --n: how many stand in the row (staff have two pages fewer; Lock now is one more, and so is an open page's back arrow).
+     They fill it, up to a size. On a wider screen the size always leaves room for the arrow, so they don't change size with the page. */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 48px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 12px); }
   /* From 600px across there is room for those three too: twelve, from one edge to the other. */
-  @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --n: calc(12 - var(--fewer, 0) + var(--locks, 0)); --most: 60px; --sign: .52; } }
-  @media (min-width: 1024px){ .side-head{ --n: calc(12 - var(--fewer, 0) + var(--locks, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
+  @media (min-width: 600px){ html[data-at]{ --x: 1; } }
+  @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --all: calc(13 - var(--fewer, 0) + var(--locks, 0)); --n: calc(var(--all) - 1 + var(--x, 0)); --tile: min(60px, (100cqw - (var(--all) - 1) * 3.2px) / var(--all)); --sign: .52; } }
+  @media (min-width: 1024px){ .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
   .top-nav{ display: contents; }
-  .calc-topbar:has(> .top-right) > .calc-back, .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
   :is(.top-nav button, .mind-btn):active{ background: var(--surface-3); }
   .top-right :is(.top-nav button, .home-btn):focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   @media (hover: hover){ :is(.top-nav button, .mind-btn):hover{ background: var(--surface-3); border-color: var(--muted); } }
-  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn, .top-bar .brand-btn .brand-mark, :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){
+  .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn, .top-bar .brand-btn .brand-mark{
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tile); min-width: 0; height: var(--tile); padding: 0; border-radius: calc(var(--tile) * .3); -webkit-tap-highlight-color: transparent; }
   :is(.top-right :is(.top-nav button, .theme-toggle), .mind-btn) svg{ flex: none; width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
   .top-right :is(.theme-toggle, .signout-btn, .text-size-toggle:not([aria-pressed="true"])):not(:hover, .armed){ color: var(--text); background: var(--surface-2); }
@@ -724,26 +725,24 @@
   @container (max-width: 640px){ .top-right:has(.signout-btn.armed) .top-nav{ display: none; } }
   :is(.calc-topbar, .side-head):has(> .top-right){ display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 8px 0 !important; margin-bottom: 14px !important; }
   :is(.calc-topbar, .side-head) > .top-right{ grid-column: 1; grid-row: 1; }
-  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; display: grid; place-items: center; min-height: min(44px, var(--tile)); text-align: center; }
-  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
-  /* On a phone the X of Performance Overview and of the Calculator is at the bottom, by the thumb. */
-  .mind-row > :is(.calc-back, .side-close, .sheet-x), .calc-foot > .calc-back{ flex: none; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1.5px solid var(--line-soft); background: var(--surface-2); width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
-  :is(.mind-row, .calc-foot) > :is(.calc-back, .side-close, .sheet-x) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
-  /* One X, the last in the row: the open page's own. */
-  .mind-row > :is(.calc-back, .side-close, .sheet-x){ display: none; }
-  html[data-at="settings"]:not([data-sheet]) .mind-row > #settingsBackBtn, html[data-at="activity"]:not([data-sheet]) .mind-row > #activityBackBtn, html[data-at="tips"]:not([data-sheet]) .mind-row > #tipsBackBtn,
-  html[data-at="performance"]:not([data-sheet]) .mind-row > #perfBackBtn, html[data-at="filter"]:not([data-sheet]) .mind-row > #sideCloseBtn, html[data-sheet] .mind-row > #sheetClose{ display: inline-flex; }
+  /* On a phone the back arrow of a page and of the Calculator is at the bottom, by the thumb. */
+  :is(.mind-row, .top-right) > :is(.calc-back, .side-close, .sheet-x), .calc-foot > .calc-back{ flex: none; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1.5px solid var(--line-soft); background: var(--surface-2); width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); }
+  :is(.mind > .mind-row, .calc-foot) > :is(.calc-back, .side-close, .sheet-x){ box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+  :is(.mind-row, .top-right, .calc-foot) > :is(.calc-back, .side-close, .sheet-x) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
+  /* One back arrow, the open page's own: last in the bottom row, or before Lock now and Sign out in the top one. */
+  :is(.mind-row, .top-right) > :is(.calc-back, .side-close, .sheet-x){ display: none; }
+  html[data-at="settings"]:not([data-sheet]) :is(.mind-row, .top-right) > #settingsBackBtn, html[data-at="activity"]:not([data-sheet]) :is(.mind-row, .top-right) > #activityBackBtn, html[data-at="tips"]:not([data-sheet]) :is(.mind-row, .top-right) > #tipsBackBtn,
+  html[data-at="performance"]:not([data-sheet]) :is(.mind-row, .top-right) > #perfBackBtn, html[data-at="filter"]:not([data-sheet]) :is(.mind-row, .top-right) > #sideCloseBtn, html[data-sheet] .mind-row > #sheetClose{ display: inline-flex; }
   .calc-foot{ display: flex; justify-content: center; flex: none; align-self: stretch; margin: 14px 2px 0; } .calc-foot:empty{ display: none; }
   @media (max-width: 599px){ #calcCard.calc-full .calc-topbar{ min-height: 36px; } }
-  /* On a computer the row is bigger and stands together in the middle, the logo first, as wide as the pages below it. */
+  /* On a computer the row is bigger and stands together in the middle, the logo first, and the pages below are as wide as it is. */
   @media (min-width: 1024px){
-    .top-bar, .calc-topbar:has(> .top-right){ --tile: 60px; --tile-gap: 10px; --sign: .5; }
-    :root{ --page-w: 830px; }
+    .top-bar, .calc-topbar:has(> .top-right), .side-head{ --tile: 60px; --tile-gap: 10px; --sign: .5; }
+    :root{ --page-w: max(830px, (13 - var(--fewer, 0) + var(--locks, 0)) * 70px - 10px); }
     .top-bar{ justify-content: center; gap: var(--tile-gap); }
-    .top-bar:not(:has(> .top-right)) .brand{ margin-right: calc(var(--row, 0px) + var(--tile-gap)); }
-    .calc-topbar:has(> .top-right){ grid-template-columns: auto auto !important; justify-content: center; }
-    .calc-topbar .home-btn:not([hidden]) + .text-size-toggle{ margin-right: 0; }
+    :is(.calc-topbar, .side-head):has(> .top-right){ grid-template-columns: auto !important; justify-content: center; }
+    :is(.calc-topbar, .side-head) .home-btn:not([hidden]) + .text-size-toggle{ margin-right: 0; }
     html{ scroll-padding-top: calc(100px * var(--app-zoom, 1) * var(--keep)); }
   }
   /* These live beside the Filter, and show only when open. */
@@ -1180,6 +1179,9 @@
   .status-line.error{ color: var(--loss); font-weight:700; }
   #customerFee{ border-color: var(--deepgreen) !important; background: var(--deepgreen-tint) !important; color: var(--deepgreen); font-weight:600; }
   #customerFee::placeholder{ color: var(--deepgreen); opacity:0.6; }
+  /* Lock now stands out from the rest of its row by its lines: rich red, brighter in the dark. */
+  .mind-btn#lockNowBtn{ --lock-red: #C4121A; border-color: var(--lock-red); color: var(--lock-red); }
+  :root[data-theme="night"] .mind-btn#lockNowBtn{ --lock-red: #FF3B41; }
   /* The lock screen: one card near the top, clear of the phone's number keys. */
   .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + clamp(28px, 13vh, 130px)) 16px 24px; }
   .lock-screen[hidden]{ display: none; }
@@ -1229,23 +1231,17 @@
   body.has-side-menu .brand-btn .brand-mark{ transition: transform .15s ease, box-shadow .15s ease; }
   body.has-side-menu .brand-btn:hover .brand-mark{ transform: scale(1.06); box-shadow: 0 0 0 3px rgba(96,165,250,0.35), 0 6px 14px -8px rgba(37,99,235,0.9); }
   body:not(.has-side-menu) .brand-btn{ pointer-events: none; }
-  /* Side menu: slides in from the left over a dimmed page. */
-  /* The page behind the menu is dimmed and blurred so its card lines don't show through. */
-  .side-backdrop{ position: fixed; inset: 0; z-index: 890; background: rgba(0,0,0,0.72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s; }
-  html.side-open .side-backdrop{ opacity: 1; visibility: visible; }
-  .side-drawer{ position: fixed; top: 0; bottom: 0; left: calc(-1 * min(600px * var(--keep), 92vw / var(--app-zoom, 1)) - 24px); width: min(600px * var(--keep), 92vw / var(--app-zoom, 1)); z-index: 900;
-    background: var(--bg); border-right: 1px solid var(--line-soft); box-shadow: 12px 0 40px -18px rgba(0,0,0,0.7);
+  /* The Filter: a page of its own. On a phone it slides in from the left; on anything wider it opens like the other pages. */
+  .side-drawer{ position: fixed; top: 0; bottom: 0; left: 0; width: calc(100vw / var(--app-zoom, 1)); z-index: 900; background: var(--bg);
     overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; visibility: hidden;
     padding: calc(env(safe-area-inset-top, 0px) + 14px * var(--keep)) calc(14px * var(--keep)) calc(env(safe-area-inset-bottom, 0px) + 20px);
-    transition: left .25s ease, visibility .25s; }
-  .side-drawer.open{ left: 0; visibility: visible; }
+    }
+  .side-drawer.open{ visibility: visible; }
   .side-head{ display:flex; align-items:center; gap: 10px; margin-bottom: 14px; }
   .side-title{ flex: 1; font-family:'Space Grotesk',sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted-strong); }
   .side-close{ display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: 12px; border: 1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); cursor: pointer; }
   .side-close svg{ width: 20px; height: 20px; }
   .side-cards > .card, .side-cards > #safetyCard, .side-cards > #settingsCard{ margin: 0 0 14px; max-width: none; width: auto; }
-  /* A computer with a mouse closes the menu by moving away, Esc or clicking the page: no ×. */
-  @media (min-width: 1024px) and (hover: hover) and (pointer: fine){ .side-close{ display: none !important; } }
   html.side-open, html.side-open body{ overflow: hidden; }
   /* (Clipped, not a scroller of its own, or the bar on top would come loose while the menu is open.) */
   html.side-open body{ overflow: clip; }
@@ -1261,12 +1257,15 @@
     #settingsCard.settings-full, :is(#safetyCard, #activityCard, #perfCard).tips-full{ padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 12px); }
     :is(#safetyCard, #activityCard, #perfCard).tips-full{ height: calc(100lvh / var(--app-zoom, 1)) !important; } /* beats its own height:auto !important */
   }
-  /* On a phone the menu fills the screen (no strip of dimmed page beside it). */
-  @media (max-width: 1023px){
-    .side-drawer{ width: calc(100vw / var(--app-zoom, 1)); left: 0; transform: translate3d(-100%, 0, 0); transition: transform .28s cubic-bezier(.22,.8,.3,1), visibility .28s; border-right: none; box-shadow: none; }
+  @media (min-width: 600px){
+    .side-drawer{ padding: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)) calc(16px * var(--keep)) calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    .side-head{ width: 100%; max-width: var(--page-w); margin: 0 auto 14px; } .side-cards{ width: 100%; max-width: calc(var(--page-w) * var(--keep)); margin: 0 auto; }
+    .side-drawer.open #filterCard{ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
+  }
+  @media (max-width: 599px){
+    .side-drawer{ transform: translate3d(-100%, 0, 0); transition: transform .28s cubic-bezier(.22,.8,.3,1), visibility .28s; }
     /* Back to none once open: the full-screen pages inside it are placed against the screen. */
     .side-drawer.open{ transform: none; }
-    .side-backdrop{ display: none; }
     /* Nothing of the page shows behind it (an iPhone back swipe can redraw the strip under
        Safari's toolbar from the page): hidden once the menu has slid in, back at once on close. */
     #appWrap > .top > *, #appWrap > .dashboard-row, #appWrap > .legal-footer{ transition: visibility 0s; }
@@ -1278,12 +1277,12 @@
   .side-drawer #safetyCard:has(#safetyContent[style*="block"]){ height: auto; }
   .side-drawer #safetyContent{ max-height: none; overflow: visible; }
   /* Closed by the phone's own back swipe, which has already slid the page: no second slide. */
-  html.side-now .side-drawer, html.side-now .side-backdrop, html.side-now #appWrap > *, html.side-now #appWrap > .top > *{ transition: none !important; }
+  html.side-now .side-drawer, html.side-now #appWrap > *, html.side-now #appWrap > .top > *{ transition: none !important; }
   /* What's in Settings, Tips and Activity eases in, on the graphics chip only, so it stays
-     smooth. The bar with the X stays still, so a quick tap on it never misses. */
+     smooth. The bar with the icons stays still, so a quick tap on it never misses. */
   @keyframes page-in{ from{ opacity: 0; transform: translate3d(24px, 0, 0); } }
   #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
-  @media (prefers-reduced-motion: reduce){ .side-drawer, .side-backdrop{ transition: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent), .settings-cat-body{ animation: none; } }
+  @media (prefers-reduced-motion: reduce){ .side-drawer{ transition: none !important; } #filterCard{ animation: none !important; } #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent), .settings-cat-body{ animation: none; } }
   .brand-mark.sm{ width:34px; height:34px; border-radius:11px; box-shadow: 0 6px 14px -8px rgba(37,99,235,0.9), inset 0 1px 0 rgba(255,255,255,0.25); }
   .auth-brand{ display:flex; flex-direction:column; align-items:center; gap: 10px; margin-bottom: 20px; }
   .auth-card h1{ font-size: 26px; margin: 0; letter-spacing:-0.03em; line-height:1.1; }
@@ -1440,7 +1439,7 @@
   .sheet{ position: fixed; inset: 0; z-index: 1100; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px calc(env(safe-area-inset-bottom, 0px) + 24px); }
   .sheet[hidden]{ display: none; }
   /* A page of its own: nothing of the page before it is drawn, so none of it can show at the edges or behind the keyboard. */
-  html.sheet-open .wrap, html.sheet-open .side-drawer, html.sheet-open .side-backdrop{ visibility: hidden; } html.sheet-open .sheet{ visibility: visible; }
+  html.sheet-open .wrap, html.sheet-open .side-drawer{ visibility: hidden; } html.sheet-open .sheet{ visibility: visible; }
   html.sheet-open, html.sheet-open body{ overflow: hidden; }
   html.sheet-open body{ overflow: clip; }
   @supports (height: 100lvh){ .sheet{ bottom: auto; height: calc(100lvh / var(--app-zoom, 1)); padding-bottom: calc((100lvh - 100svh) / var(--app-zoom, 1) + env(safe-area-inset-bottom, 0px) + 24px); } }
@@ -1542,7 +1541,7 @@
     html.sheet-open[data-sheet]:not([data-sheet="ask"]) .mind{ z-index: 1101; visibility: visible; transition: none; }
     #settingsCard.settings-full #settingsContent, :is(#safetyCard, #activityCard).tips-full :is(#safetyContent, #activityContent){ padding-bottom: calc(84px * var(--keep)); }
     .side-drawer .side-cards, .sheet:not([data-page="ask"]) .sheet-in{ padding-bottom: calc(72px * var(--keep)); } }
-  @media (max-width: 700px){ html:not([data-at], [data-sheet]) .wrap:has(input:not([type="checkbox"]):not([type="date"]):focus, textarea:focus) .mind{ /* (never on a page: its X is there) */ visibility: hidden; opacity: 0; transition: none; } }
+  @media (max-width: 700px){ html:not([data-at], [data-sheet]) .wrap:has(input:not([type="checkbox"]):not([type="date"]):focus, textarea:focus) .mind{ /* (never on a page: its back arrow is there) */ visibility: hidden; opacity: 0; transition: none; } }
   .story-days{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
   .story-days button{ min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: none; color: var(--text); font: 700 13.5px 'Inter', sans-serif; cursor: pointer; }
   .story-days button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); }
