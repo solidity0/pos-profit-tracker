@@ -594,6 +594,23 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
           </details>
        </div>
       </section>
+      <section class="perf-section settings-cat" id="setCatTerminals">
+       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+       <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
+        <h3>In use</h3>
+        <div class="hint">The terminals you and your staff see. Tap Edit to change what one charges.</div>
+        <div id="usesList"></div>
+        <div class="status" id="usesStatus" role="status"></div>
+        <h3>Not in use</h3>
+        <div class="hint">Hidden from logging, Daily Reports, the filter and the fees. Switch one on to use it. Transactions already logged stay.</div>
+        <div id="restList"></div>
+        <h3>Other terminals</h3>
+        <div class="hint">Add one that isn't in the list above, or a second one of the same terminal, or tap a name to change it. Nothing is saved until you tap ✓. The same name again is numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
+        <div id="terminalsEditor"></div>
+        <div class="status" id="terminalsStatus" role="status"></div>
+        <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
+       </div>
+      </section>
       <section class="perf-section settings-cat" id="setCatLock">
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.500" rx="2.5"/><path d="M8 10.5V7.500a4 4 0 0 1 8 0v3"/></svg><span class="settings-row-title">Lock screen</span><span class="settings-row-value" id="lockDesc">Off</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatLockBody" hidden>
@@ -618,23 +635,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="hint" id="lockSaved" role="status" hidden></div>
         <button class="pdfbtn main-btn" id="lockSaveBtn" type="button">Save</button>
         </div></div>
-       </div>
-      </section>
-      <section class="perf-section settings-cat" id="setCatTerminals">
-       <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M9.5 17.5h5"/></svg><span class="settings-row-title">Terminals</span><span class="settings-row-value" id="setValTerminals"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
-       <div class="perf-section-body settings-cat-body" id="setCatTerminalsBody" hidden>
-        <h3>In use</h3>
-        <div class="hint">The terminals you and your staff see. Tap Edit to change what one charges.</div>
-        <div id="usesList"></div>
-        <div class="status" id="usesStatus" role="status"></div>
-        <h3>Not in use</h3>
-        <div class="hint">Hidden from logging, Daily Reports, the filter and the fees. Switch one on to use it. Transactions already logged stay.</div>
-        <div id="restList"></div>
-        <h3>Other terminals</h3>
-        <div class="hint">Add one that isn't in the list above, or a second one of the same terminal, or tap a name to change it. Nothing is saved until you tap ✓. The same name again is numbered for you, e.g. Moniepoint 2. These are only for Daily Reports: they don't appear when logging a transaction.</div>
-        <div id="terminalsEditor"></div>
-        <div class="status" id="terminalsStatus" role="status"></div>
-        <button class="pdfbtn" id="addTerminalBtn" type="button" style="margin-top:8px;">+ Add terminal</button>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatBusiness">
