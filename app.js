@@ -1770,9 +1770,8 @@
     const at = openPageName();
     if(at) document.documentElement.dataset.at = at; else delete document.documentElement.dataset.at;
     $('#topNav').hidden = !role;
-    // The logo (home) is within reach: after Settings for the owner, the middle of a phone's row; between Tips and the Filter for staff.
-    const row = (role === 'owner' ? ['filterToggle', 'activityToggle', 'settingsToggle', 'homeBtn', 'safetyToggle'] : ['activityToggle', 'settingsToggle', 'safetyToggle', 'homeBtn', 'filterToggle']).map(id => document.getElementById(id));
-    if(row.some((b, i) => $('#topNav').children[i] !== b)) $('#topNav').append(...row);
+    // The logo (home) stands in the middle of a phone's row: after Settings, or after Tips for staff, who have no Settings.
+    const before = $(role === 'owner' ? '#settingsToggle' : '#safetyToggle'); if(before.nextElementSibling !== $('#homeBtn')) before.after($('#homeBtn'));
     // Every page keeps its icon in its place; the one that is open is filled in.
     [...$('#topNav').children, $('#summaryToggle')].forEach(b =>{ if(b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
