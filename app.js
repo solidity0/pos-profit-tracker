@@ -173,7 +173,9 @@
   // to it. This toggle reflows for real, the same way on every browser and device.
   // On a computer everything is drawn a step smaller to begin with (full-size reads as zoomed
   // in on a monitor); Aa makes it smaller again from there: a gentler step on a computer.
-  let appScale = 1;
+  // Aa is on until someone turns it off on this device. (Kept as aaSize: what was kept as appScale is from when it began off.)
+  const SMALL = 0.85;
+  let appScale = SMALL;
   const DESKTOP_SCALE = 0.85, DESKTOP_SMALL_SCALE = 0.78;
   const desktopView = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
   function applyAppScale(scale){
@@ -187,20 +189,19 @@
   }
   desktopView.addEventListener('change', ()=>{ applyAppScale(appScale); requestAnimationFrame(sizeEntryBody); });
   async function loadAppScale(){
-    let scale = 1;
+    applyAppScale(SMALL);
     try{
-      const s = await store.get('appScale');
-      if(s && s.value){ const n = parseFloat(s.value); if(!isNaN(n) && n > 0) scale = n; }
+      const s = await store.get('aaSize');
+      if(s && s.value === 'off') applyAppScale(1);
     }catch(e){}
-    applyAppScale(scale);
   }
   loadAppScale();
 
   $('#textSizeToggle').addEventListener('click', async ()=>{
-    const next = appScale < 1 ? 1 : 0.85;
+    const next = appScale < 1 ? 1 : SMALL;
     applyAppScale(next);
     requestAnimationFrame(sizeEntryBody);
-    try{ await store.set('appScale', String(next)); }catch(e){}
+    try{ await store.set('aaSize', next < 1 ? 'on' : 'off'); }catch(e){}
   });
 
   function setStatus(msg, cls){
@@ -1764,23 +1765,35 @@
   // Activity, Tips or Performance Overview (not the calculator). It's the one set of buttons, moved, never copies.
   const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
   const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : perfOpen() ? 'performance' : '';
-  // Filter, Activity, Settings and Tips, without the one that is open. Staff have Filter and Tips.
+  // Filter, Activity, Settings and Tips. Staff have Filter and Tips.
   function drawTopNav(){
     document.documentElement.style.setProperty('--fewer', role === 'owner' ? 0 : 2);
     const at = openPageName();
+    if(at) document.documentElement.dataset.at = at; else delete document.documentElement.dataset.at;
     $('#topNav').hidden = !role;
     $('#homeBtn').hidden = !at;
-    $('#summaryToggle').hidden = perfOpen(); // the bottom row leaves out the open page too
-    $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = b.dataset.page === at || (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
+    // Every page keeps its icon in its place; the one that is open is filled in.
+    [...$('#topNav').children, $('#summaryToggle')].forEach(b =>{ if(b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
   const wideQuery = window.matchMedia('(min-width: 600px)');
-  // On a phone the X of Performance Overview is the last in the bottom row, and the Calculator's is under its keys.
+  // One X: on a phone the open page's own is the last in the bottom row, whatever the page. The Calculator's
+  // is under its keys, and Ask Ledger's stays at the top, away from what is being typed.
+  const closers = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose'].map(id =>{
+    const btn = $('#' + id), home = document.createComment('X'); btn.before(home); return { btn, home };
+  });
+  function placeClosers(){
+    for(const { btn, home } of closers){
+      const low = !wideQuery.matches && !(btn.id === 'sheetClose' && document.documentElement.dataset.sheet === 'ask');
+      if(low) bottomRow.append(btn); else if(home.nextSibling !== btn) home.after(btn);
+    }
+  }
   function placeBottomRow(){
     const wide = wideQuery.matches;
     if(wide) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow);
-    (wide ? $('#perfCard .calc-topbar') : bottomRow)[wide ? 'prepend' : 'append']($('#perfBackBtn'));
+    placeClosers();
     $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
   }
   placeBottomRow(); wideQuery.addEventListener('change', placeBottomRow);
@@ -1790,12 +1803,13 @@
   function placeTopTools(){
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
+    const rowWas = topTools.offsetWidth;
     drawTopNav();
     const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
     if(topTools.parentNode === host) return;
-    if(topTools.parentNode === topToolsHome) topToolsHome.style.setProperty('--row', topTools.offsetWidth + 'px'); // its room is kept, so the logo stays put behind the Filter
+    if(topTools.parentNode === topToolsHome) topToolsHome.style.setProperty('--row', rowWas + 'px'); // its room is kept, so the logo stays put behind the Filter
     if(host === topToolsHome) host.appendChild(topTools);
-    else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close'));
+    else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close')); // (none in the Filter on a phone: then it goes last)
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
   ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
@@ -1951,7 +1965,7 @@
   // Performance Overview is a page of its own, from the bottom row. The Filter, Calculator and Ask Ledger open over it.
   const performancePage = fullScreenCard('perfCard', 'summaryContent', 'perfBackBtn', 'ledgerPerf', ()=>{ renderMonth(); renderTrend(); },
     () => openPageName() === 'performance' && !sheet);
-  $('#summaryToggle').addEventListener('click', ()=> goToPage('performance'));
+  $('#summaryToggle').addEventListener('click', ()=> outOfSheets(()=> goToPage('performance')));
 
 
   // The calculator opens full screen (like Settings) with a Back button; the phone's own back
@@ -1984,7 +1998,7 @@
     $('#calcBody').style.display = 'none';
     if(!fromHistory && history.state && history.state.ledgerCalc){ try{ history.back(); }catch(e){} }
   }
-  $('#calcToggle').addEventListener('click', ()=> openCalculator(false));
+  $('#calcToggle').addEventListener('click', ()=> outOfSheets(()=> openCalculator(false)));
   $('#authCalcBtn').addEventListener('click', ()=> openCalculator(true));
   $('#calcBackBtn').addEventListener('click', ()=> closeCalculator(false));
   window.addEventListener('popstate', ()=> closeCalculator(true));
@@ -7403,7 +7417,7 @@
   }
   function showSheet(name){
     if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; if(name === 'teach'){ teachNote = ''; teachGoing = null; } }
-    sheet = name;
+    sheet = name; document.documentElement.dataset.sheet = name; placeClosers();
     $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; drawMind();
     $('#sheetTitle').textContent = SHEETS[name];
     $('#sheetBody')._html = null; $('#askClear').hidden = true;
@@ -7417,11 +7431,19 @@
   function hideSheet(){
     if(!sheet) return;
     if(sheet === 'ask' && role && currentUser) passQuit();
-    sheet = null; sheetNote = sheetErr = ''; newShop = null;
+    sheet = null; sheetNote = sheetErr = ''; newShop = null; delete document.documentElement.dataset.sheet;
     $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; fitAsk();
     document.documentElement.classList.remove('sheet-open');
     stopShopTx(); drawMind();
     if(sheetFocus && sheetFocus.isConnected) sheetFocus.focus({ preventScroll: true });
+  }
+  // From the bottom row, over Notifications or Your shops: those are left first, however many are open.
+  function outOfSheets(then){
+    if(!sheet) return then();
+    sheetFocus = null;
+    if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return then(); }
+    window.addEventListener('popstate', ()=> setTimeout(then), { once: true });
+    history.go(-(history.state.sheets || 1));
   }
   function closeSheet(){ if(history.state && history.state.ledgerSheet) history.back(); else hideSheet(); }
   $('#sheetClose').addEventListener('click', closeSheet);
