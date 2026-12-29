@@ -683,8 +683,8 @@
   .calc-topbar > *{ grid-row: 1; }
   .calc-topbar .calc-back{ grid-column: 3; justify-self:end; }
   .calc-topbar-title{ grid-column: 2; text-align: center; }
-  /* The top bar, the same on every page: Aa, the pages, with the logo (home) after Settings so that it's in the
-     middle of a phone's row, Notifications, day/dark and Sign out, and the back arrow on a page.
+  /* The top bar, the same on every page: Aa, the pages, with the logo (home) among them and not at the far end,
+     out of a thumb's reach (drawTopNav), Notifications, day/dark and Sign out, and the back arrow on a page.
      All one size, the logo's: as big as lets them all stand in one row, from one edge to the other.
      Aa leaves these rows alone (--keep). */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }

@@ -191,7 +191,7 @@ function sideAware(p){
   await sp.click('#tipsBackBtn');
   check('...and Back returns to the menu', await until(async()=> !(await sp.evaluate(()=> document.getElementById('safetyCard').classList.contains('tips-full')))) && await sp.isVisible('#sideDrawer'));
   await sp.click('#sideCloseBtn'); await until(async()=> !(await sp.isVisible('#sideDrawer'))); await wait(400);
-  check('staff have the Filter and Tips icons only, then the logo', (await sp.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page || 'logo').join())) === 'filter,tips,logo'); await sp.screenshot({ path: path.join(OUT, 'icons-staff.png') });
+  check('staff have Tips, the logo and the Filter, in that order', (await sp.$$eval('#topNav button', l => l.filter(e => e.offsetParent).map(e => e.dataset.page || 'logo').join())) === 'tips,logo,filter'); await sp.screenshot({ path: path.join(OUT, 'icons-staff.png') });
   await logTx(sp, 'Withdrawal', '20000', '300');
   await logTx(sp, 'Transfer', '15000', '250');
   check('staff sees its 2 entries', await until(async()=> (await logCount(sp)) === 2), String(await logCount(sp)));
