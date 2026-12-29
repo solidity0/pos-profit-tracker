@@ -535,6 +535,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'First Shop · Big Boss · OWNER'); await opened(hp);
   await age(hp, HELP, 600); check('with no lock set, Ledger never locks', !(await isLocked(hp)));
   await settingsPage(op, 'setCatLock');
+  check('with no lock there is no Lock now button', !(await op.isVisible('#lockNowBtn')) && !(await hp.isVisible('#lockNowBtn')));
   check('the lock screen starts off, with nothing to save', !(await op.isChecked('#lockOn')) && !(await op.isVisible('#lockFields')) && await op.isDisabled('#lockSaveBtn'));
   await op.check('#lockOn'); await op.click('#lockSaveBtn'); check('...turning it on needs a code', /Enter a 6-digit code/.test(await setSays()), await setSays());
   await op.fill('#lockCode', '12a34'); await op.click('#lockSaveBtn'); check('...of six digits, figures only', /must be 6 digits/.test(await setSays()) && (await op.inputValue('#lockCode')) === '1234', await setSays());
@@ -542,6 +543,12 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.fill('#lockCode', '482913'); await op.click('#lockAfter [data-val="10"]'); check('...the old message goes as a new code is typed', !(await setSays())); await wait(400); await op.screenshot({ path: path.join(OUT, 'lock-settings.png') }); await op.click('#lockSaveBtn');
   check('...then it saves, and shows the code once', await until(async()=> /482913/.test(await op.textContent('#lockSaved'))) && (await op.inputValue('#lockCode')) === '' && await op.isDisabled('#lockSaveBtn') && (await op.textContent('#lockDesc')) === 'After 10 minutes', await op.textContent('#lockSaved'));
   await op.screenshot({ path: path.join(OUT, 'lock-saved.png') });
+  const rowNow = p => p.evaluate(()=>{ const l = [...document.querySelectorAll('.mind-row > *')].filter(e => e.offsetParent), b = l.map(e => e.getBoundingClientRect()); return { ids: l.map(e => e.id).join(), even: b.every(r => Math.abs(r.top - b[0].top) < 1 && Math.abs(r.width - b[0].width) < 1), fits: b[0].left >= 0 && b[b.length - 1].right <= innerWidth }; });
+  let rn = await rowNow(op); check('...and Lock now joins the bottom row, before Ask Ledger', rn.ids === 'calcToggle,summaryToggle,lockNowBtn,mindBtn,settingsBackBtn' && rn.even && rn.fits && !(await hp.isVisible('#lockNowBtn')), JSON.stringify(rn));
+  const nowSize = op.viewportSize();
+  for(const w of [320, 600, 768, 971, 1024, 1280, 1500]){ await op.setViewportSize({ width: w, height: 860 }); await wait(400); const t = await op.evaluate(()=>{ const l = [...document.querySelectorAll('#settingsCard .settings-topbar .top-right button, #settingsCard .settings-topbar .home-btn')].filter(e => e.offsetParent && !e.closest('.calc-back')).map(e => e.getBoundingClientRect()); return { n: l.length, one: l.every(r => Math.abs(r.top - l[0].top) < 1 && Math.abs(r.width - l[0].width) < 1), fits: Math.min(...l.map(r => r.left)) >= 0 && Math.max(...l.map(r => r.right)) <= innerWidth, over: document.documentElement.scrollWidth - innerWidth }; }); check(`...with every icon in one row at ${w}px`, t.one && t.fits && t.over <= 0, JSON.stringify(t)); if(w === 1280 || w === 600) await op.screenshot({ path: path.join(OUT, `lock-row-${w}.png`) }); }
+  await op.setViewportSize(nowSize); await wait(300);
+  await op.click('#lockNowBtn'); check('a tap on it locks at once', await isLocked(op)); await code(op, '482913'); check('...and the code opens the same page', await until(async()=> !(await isLocked(op))) && await op.isVisible('#lockOn'));
   const kept1 = async (id, who = BOSS) => JSON.stringify((await doc(`businesses/${id}/settings/lock`))?.people.mapValue.fields[who]) || '';
   check('...in every one of their shops, with the code itself kept nowhere', await until(async()=> /"on"/.test(await kept1(BOSS)) && (await kept1(BOSS)) === (await kept1(SECOND))) && !/482913/.test(await kept1(BOSS)) && !(await op.evaluate(()=> JSON.stringify(localStorage))).includes('482913'), await kept1(SECOND));
   check('...and noted in Activity, without the code', await until(async()=>{ const l = JSON.stringify(await list(`businesses/${BOSS}/activity`)); return /Lock screen turned on, after 10 minutes/.test(l) && !/482913/.test(l); }));
@@ -562,7 +569,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await code(hp, '111222'); check('a wrong code says so', await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp), await hp.textContent('#lockStatus'));
   await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'night')); await wait(400); await hp.screenshot({ path: path.join(OUT, 'lock-dark.png') }); await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'day'));
   await code(hp, '482913'); check("...and so is the owner's", await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp));
-  await code(hp, '640728'); check('the right one opens it, just as it was left', await until(async()=> !(await isLocked(hp))) && (await hp.inputValue('#amount')) === '7,500' && !(await hp.evaluate(()=> document.querySelector('#appWrap').inert)), await hp.textContent('#lockStatus'));
+  await code(hp, '640728'); check('the right one opens it, just as it was left, with their own Lock now', await until(async()=> !(await isLocked(hp))) && (await hp.inputValue('#amount')) === '7,500' && await hp.isVisible('#lockNowBtn') && !(await hp.evaluate(()=> document.querySelector('#appWrap').inert)), await hp.textContent('#lockStatus'));
   await age(hp, HELP, 11); await until(()=> isLocked(hp)); await hp.reload();
   await opened(hp); check('a reload does not get past it', await isLocked(hp));
   for(let i = 0; i < 5; i++){ await until(()=> hp.isEnabled('#lockInput')); await code(hp, '90909' + i); await until(async()=> (await hp.inputValue('#lockInput')) === ''); }
@@ -575,7 +582,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.screenshot({ path: path.join(OUT, 'lock-pc.png') }); await op.setViewportSize(pcSize); await code(op, '482913'); await until(async()=> !(await isLocked(op)));
   await age(hp, HELP, 11); await until(()=> isLocked(hp));
   if(!(await op.isVisible(theirs))) await settingsPage(op, 'setCatTeam'); if(!(await op.isVisible('#lockOn'))) await op.click(theirs); await op.uncheck('#lockOn'); await op.click('#lockSaveBtn');
-  check('turned off by the owner, their phone opens by itself', await until(async()=> !(await isLocked(hp)), 15000) && /Off/.test(await op.innerText(theirs)) && (await op.textContent('#lockDesc')) === 'After 10 minutes');
+  check('turned off by the owner, their phone opens by itself, with no Lock now', await until(async()=> !(await isLocked(hp)), 15000) && !(await hp.isVisible('#lockNowBtn')) && /Off/.test(await op.innerText(theirs)) && (await op.textContent('#lockDesc')) === 'After 10 minutes');
 
   // ---------- the platform admin ----------
   const ap = await page(); await signIn(ap, 'owner@test.com', 'owner'); await opened(ap);
