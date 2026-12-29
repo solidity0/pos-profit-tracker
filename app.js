@@ -838,6 +838,8 @@
   // Four tables in one row end where the window does, and scroll inside, so the page itself has nothing to scroll.
   // Not in a window too short to show the form down to its button: there the page scrolls, as in a narrower one.
   const fourAcross = window.matchMedia('(min-width: 1280px)');
+  const markScrolled = () => document.documentElement.classList.toggle('scrolled', window.scrollY > 2);
+  window.addEventListener('scroll', markScrolled, { passive: true }); markScrolled();
   let formNeeds = 430;
   function fitTables(){
     const body = $('#entryBody'), card = $('#entryCard'), root = document.documentElement;
