@@ -4657,6 +4657,7 @@
   window.addEventListener('keydown', e =>{ if(!locked) return; e.stopImmediatePropagation(); if(!e.target.closest || !e.target.closest('#lockScreen')) $('#lockInput').focus({ preventScroll: true }); }, true);
   $('#lockMark').innerHTML = $('#authGate .brand-mark').innerHTML;
   $('#lockInput').addEventListener('input', lockTry);
+  $('#lockNowBtn').addEventListener('click', ()=>{ if(lock && lock.on) lockNow(); });
   $('#lockForgot').addEventListener('click', ()=>{
     // Signing out needs the internet to get back in, and would lose what hasn't been uploaded.
     if(!navigator.onLine) return lockSays('Connect to the internet first, so you can sign in again.');
@@ -4690,7 +4691,9 @@
   }
   function renderLockEditor(){
     const says = l => l && l.on ? `After ${lockTimeText(l.minutes)}` : 'Off', lock = locks[lockWho()];
-    $('#lockDesc').textContent = says(currentUser && locks[currentUser.uid]);
+    const mine = currentUser && locks[currentUser.uid], on = !!(mine && mine.on);
+    $('#lockDesc').textContent = says(mine);
+    $('#lockNowBtn').hidden = !on; document.documentElement.style.setProperty('--locks', on ? 1 : 0); // (one more in the row)
     document.querySelectorAll('.team-lock').forEach(b =>{ b.lastElementChild.textContent = says(locks[b.dataset.uid]); b.setAttribute('aria-expanded', b.dataset.uid === lockFor); });
     if(!lockDraft){ $('#lockOn').checked = !!(lock && lock.on); lockMinutes = (lock && lock.minutes) || 5; $('#lockCode').value = ''; }
     showLockForm();

@@ -690,11 +690,11 @@
      Aa leaves these rows alone (--keep). */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }
   .top-right .mind-row{ zoom: 1; }
-  /* --n: how many stand in the row (staff have two pages fewer). They fill it, up to a size. */
+  /* --n: how many stand in the row (staff have two pages fewer; Lock now is one more). They fill it, up to a size. */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 48px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 12px); }
   /* From 600px across there is room for those three too: twelve, from one edge to the other. */
-  @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --n: calc(12 - var(--fewer, 0)); --most: 60px; --sign: .52; } }
-  @media (min-width: 1024px){ .side-head{ --n: calc(12 - var(--fewer, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
+  @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --n: calc(12 - var(--fewer, 0) + var(--locks, 0)); --most: 60px; --sign: .52; } }
+  @media (min-width: 1024px){ .side-head{ --n: calc(12 - var(--fewer, 0) + var(--locks, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
   .top-nav{ display: contents; }
   .calc-topbar:has(> .top-right) > .calc-back, .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
