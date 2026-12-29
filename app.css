@@ -701,15 +701,15 @@
   .top-bar::before{ content: ''; width: 0; height: var(--tile); margin-right: -12px; }
   .top-nav{ display: contents; }
   /* The order they stand in. The logo is in the middle, with Settings (for staff, Tips) right after it.
-     On a phone: Aa, day/dark, Notifications, Filter, the logo, Settings, Activity, Tips, Sign out. Staff: Aa, Filter, Notifications, the logo, Tips, day/dark, Sign out. */
+     On a phone: Aa, day/dark, Tips, Filter, the logo, Settings, Activity, Notifications, Sign out. Staff: Aa, Filter, Notifications, the logo, Tips, day/dark, Sign out. */
   .top-right > *{ order: 30; } .top-right #textSizeToggle{ order: 1; } .top-right #homeBtn{ order: 10; }
-  .top-right #themeToggle{ order: 2; } .top-right #bellBtn{ order: 3; } .top-right #filterToggle{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #activityToggle{ order: 12; } .top-right #safetyToggle{ order: 13; }
-  html[data-row="staff"] .top-right #filterToggle{ order: 2; } html[data-row="staff"] .top-right #safetyToggle{ order: 11; } html[data-row="staff"] .top-right #themeToggle{ order: 12; }
+  .top-right #themeToggle{ order: 2; } .top-right #safetyToggle{ order: 3; } .top-right #filterToggle{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #activityToggle{ order: 12; } .top-right #bellBtn{ order: 13; }
+  html[data-row="staff"] .top-right #filterToggle{ order: 2; } html[data-row="staff"] .top-right #bellBtn{ order: 3; } html[data-row="staff"] .top-right #safetyToggle{ order: 11; } html[data-row="staff"] .top-right #themeToggle{ order: 12; }
   /* On anything wider: Aa, day/dark, Activity, Tips, Calculator, Performance Overview, the logo, Settings, Ask Ledger, Notifications, Filter, then the back arrow, Lock now and Sign out.
      Staff: Aa, Filter, Calculator, Performance Overview, day/dark, the logo, Tips, Ask Ledger, Notifications. */
   @media (min-width: 600px){
     .top-right #activityToggle{ order: 3; } .top-right #safetyToggle{ order: 4; } .top-right #calcToggle{ order: 5; } .top-right #summaryToggle{ order: 6; } .top-right #mindBtn{ order: 12; } .top-right #bellBtn{ order: 13; } .top-right #filterToggle{ order: 14; }
-    html[data-row="staff"] .top-right #themeToggle{ order: 7; }
+    html[data-row="staff"] .top-right #themeToggle{ order: 7; } html[data-row="staff"] .top-right #bellBtn{ order: 13; }
   }
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
@@ -1519,8 +1519,8 @@
   html:has(#perfCard.tips-full), html:has(#perfCard.tips-full) body{ overflow: hidden; } html:has(#perfCard.tips-full) body{ overflow: clip; }
   /* A message from Ledger is a card on the page, between the shop and Log a Transaction. */
   .mind-card{ position: relative; margin: 0 0 18px; border: 1px solid var(--line-soft); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
-  .mind-open{ display: block; width: 100%; padding: 14px 52px 16px 14px; border: none; border-radius: inherit; background: none; color: inherit; font: 500 14.5px/1.45 'Inter', sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; } .mind-open small{ display: block; margin-top: 6px; color: var(--muted-strong); font-size: 12.5px; } .mind-open small[hidden]{ display: none; }
-  .mind-from{ display: flex; align-items: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted-strong); } .mind-from b{ color: var(--text); } .mind-face{ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--surface); } .mind-face svg{ width: 17px; height: 17px; }
+  .mind-open{ display: block; width: 100%; padding: 14px 48px 16px; border: none; border-radius: inherit; background: none; color: inherit; font: 500 14.5px/1.45 'Inter', sans-serif; text-align: center; overflow-wrap: anywhere; cursor: pointer; } .mind-open small{ display: block; margin-top: 6px; color: var(--muted-strong); font-size: 12.5px; } .mind-open small[hidden]{ display: none; }
+  .mind-from{ display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted-strong); } .mind-from b{ color: var(--text); } .mind-face{ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--surface); } .mind-face svg{ width: 17px; height: 17px; }
   .mind-x{ position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none; background: none; color: var(--text); cursor: pointer; } .mind-x svg{ width: 16px; height: 16px; }
   .mind-btn:focus-visible, .mind-open:focus-visible, .mind-x:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   /* On a computer it sits beside the button, below the Calculator's keys. */
@@ -1532,7 +1532,7 @@
     .top-context > .mind-card{ grid-area: 1 / 2 / 3 / 3; align-self: center; width: clamp(280px, 37vw, 420px); margin: 0 0 0 10px; border-radius: 14px; background: var(--surface-2); box-shadow: none; }
     @media (min-width: 1280px){ /* room enough to stand in the very middle */
       .top-context > .mind-card{ grid-area: auto; position: absolute; inset: 0; width: min(640px, 44%); height: fit-content; max-height: calc(100% - 12px); margin: auto; } .top-context :is(.who-name, .who-biz){ max-width: calc(28vw / var(--app-zoom, 1) - 50px); } }
-    .mind-open{ display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 3px 12px; padding: 9px 50px 10px 14px; line-height: 1.35; } .mind-from{ display: contents; } .mind-face{ grid-row: 1 / 3; } .mind-open small{ grid-area: 1 / 3; margin: 0; }
+    .mind-open{ display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 3px 12px; padding: 9px 50px 10px 14px; line-height: 1.35; text-align: left; } .mind-from{ display: contents; } .mind-face{ grid-row: 1 / 3; } .mind-open small{ grid-area: 1 / 3; margin: 0; }
     #mindText{ grid-area: 2 / 2 / 3 / 4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   }
   @keyframes mind-in{ from{ opacity: 0; transform: translateY(-8px); } }
