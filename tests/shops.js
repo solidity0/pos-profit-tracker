@@ -520,6 +520,47 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('a payment on a debt raised today can be marked as an old one', await until(async()=>{ const d = await old1(), last = d.payments.arrayValue.values.at(-1).mapValue.fields; return nums(d.paid) === 7500 && last.old.booleanValue === true; }));
   check('...and no other question is left open', (await rp.locator('.owed-question').count()) === 0);
 
+  // ---------- the lock screen ----------
+  const isLocked = p => p.isVisible('#lockScreen'), age = (p, uid, mins) => p.evaluate(([k, m])=>{ const v = JSON.parse(localStorage.getItem(k)); v.at = Date.now() - m * 60000; localStorage.setItem(k, JSON.stringify(v)); window.dispatchEvent(new Event('focus')); }, ['ledger_used_' + uid, mins]);
+  const setSays = () => op.textContent('#lockStatusSet'), code = async (p, v) =>{ await p.fill('#lockInput', ''); await p.type('#lockInput', v); };
+  await op.goto('about:blank'); await op.goto(PAGE); await isShop(op, 'First Shop · Big Boss · OWNER'); await opened(hp);
+  await age(hp, HELP, 600); check('with no lock set, Ledger never locks', !(await isLocked(hp)));
+  await settingsPage(op, 'setCatLock');
+  check('the lock screen starts off, with nothing to save', !(await op.isChecked('#lockOn')) && !(await op.isVisible('#lockFields')) && await op.isDisabled('#lockSaveBtn'));
+  await op.check('#lockOn'); await op.click('#lockSaveBtn'); check('...turning it on needs a code', /Enter a 6-digit code/.test(await setSays()), await setSays());
+  await op.fill('#lockCode', '12a34'); await op.click('#lockSaveBtn'); check('...of six digits, figures only', /must be 6 digits/.test(await setSays()) && (await op.inputValue('#lockCode')) === '1234', await setSays());
+  await op.fill('#lockCode', '123456'); await op.click('#lockSaveBtn'); check('...that is not easy to guess', /too easy/.test(await setSays()), await setSays());
+  await op.fill('#lockCode', '482913'); await op.click('#lockAfter [data-val="10"]'); check('...the old message goes as a new code is typed', !(await setSays())); await wait(400); await op.screenshot({ path: path.join(OUT, 'lock-settings.png') }); await op.click('#lockSaveBtn');
+  check('...then it saves, and shows the code once to tell the staff', await until(async()=> /482913/.test(await op.textContent('#lockSaved'))) && (await op.inputValue('#lockCode')) === '' && await op.isDisabled('#lockSaveBtn') && (await op.textContent('#lockDesc')) === 'After 10 minutes', await op.textContent('#lockSaved'));
+  await op.screenshot({ path: path.join(OUT, 'lock-saved.png') });
+  const kept1 = async id => JSON.stringify(await doc(`businesses/${id}/settings/lock`));
+  check('...in every one of their shops, with the code itself kept nowhere', await until(async()=> /"on"/.test(await kept1(BOSS)) && (await kept1(BOSS)) === (await kept1(SECOND))) && !/482913/.test(await kept1(BOSS)) && !(await op.evaluate(()=> JSON.stringify(localStorage))).includes('482913'), await kept1(SECOND));
+  check('...and noted in Activity, without the code', await until(async()=>{ const l = JSON.stringify(await list(`businesses/${BOSS}/activity`)); return /Lock screen turned on, after 10 minutes/.test(l) && !/482913/.test(l); }));
+  check('nobody is locked out in the middle of their work', !(await isLocked(op)));
+  await until(()=> hp.evaluate(()=> Object.keys(localStorage).some(k => /^ledger_lock_/.test(k) && /true/.test(localStorage[k]))));
+  if(await isLocked(hp)) await code(hp, '482913'); await until(async()=> !(await isLocked(hp)));
+  await age(hp, HELP, 9); check('a staff phone stays open for the time the owner chose', !(await isLocked(hp)));
+  await hp.fill('#amount', '7500'); await age(hp, HELP, 11);
+  check('...and locks after it', await until(()=> isLocked(hp)) && await hp.evaluate(()=> document.querySelector('#appWrap').inert && document.activeElement.id === 'lockInput'));
+  await hp.screenshot({ path: path.join(OUT, 'lock-day.png') });
+  await hp.evaluate(()=> document.activeElement.blur()); await hp.keyboard.type('48'); check('...no key reaches the page behind', (await hp.inputValue('#lockInput')).length >= 1 && (await hp.inputValue('#amount')) === '7,500', await hp.inputValue('#lockInput'));
+  await code(hp, '111222'); check('a wrong code says so', await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp), await hp.textContent('#lockStatus'));
+  await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'night')); await wait(400); await hp.screenshot({ path: path.join(OUT, 'lock-dark.png') }); await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'day'));
+  await code(hp, '482913'); check('the right one opens it, just as it was left', await until(async()=> !(await isLocked(hp))) && (await hp.inputValue('#amount')) === '7,500' && !(await hp.evaluate(()=> document.querySelector('#appWrap').inert)), await hp.textContent('#lockStatus'));
+  await age(hp, HELP, 11); await until(()=> isLocked(hp)); await hp.reload();
+  await opened(hp); check('a reload does not get past it', await isLocked(hp));
+  for(let i = 0; i < 5; i++){ await until(()=> hp.isEnabled('#lockInput')); await code(hp, '90909' + i); await until(async()=> (await hp.inputValue('#lockInput')) === ''); }
+  check('five wrong codes bring a wait', await until(async()=> /Too many wrong codes. Try again in \d+ seconds/.test(await hp.textContent('#lockStatus'))) && await hp.isDisabled('#lockInput'), await hp.textContent('#lockStatus'));
+  await hp.reload(); await opened(hp); check('...which a reload does not end', await isLocked(hp) && await hp.isDisabled('#lockInput'));
+  await hp.click('#lockForgot'); await wait(450); await hp.click('#lockForgot'); await hp.waitForSelector('#authForm', { state: 'visible' });
+  check('a forgotten code: signing out leaves the lock', !(await isLocked(hp)));
+  await signIn(hp, 'helper', 'staff'); await opened(hp); await wait(800); check('...and the password opens Ledger again', !(await isLocked(hp)));
+  const pcSize = op.viewportSize(); await op.setViewportSize({ width: 1280, height: 860 }); await age(op, BOSS, 11); check("the owner's locks too", await until(()=> isLocked(op)));
+  await op.screenshot({ path: path.join(OUT, 'lock-pc.png') }); await op.setViewportSize(pcSize); await code(op, '482913'); await until(async()=> !(await isLocked(op)));
+  await age(hp, HELP, 11); await until(()=> isLocked(hp));
+  if(!(await op.isVisible('#lockOn'))) await settingsPage(op, 'setCatLock'); await op.uncheck('#lockOn'); await op.click('#lockSaveBtn');
+  check('turned off by the owner, every phone opens by itself', await until(async()=> !(await isLocked(hp)), 15000) && (await op.textContent('#lockDesc')) === 'Off');
+
   // ---------- the platform admin ----------
   const ap = await page(); await signIn(ap, 'owner@test.com', 'owner'); await opened(ap);
   await settingsPage(ap, 'setCatAdmin'); await ap.click('#adminRefreshBtn');

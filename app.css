@@ -1187,6 +1187,24 @@
   .status-line.error{ color: var(--loss); font-weight:700; }
   #customerFee{ border-color: var(--deepgreen) !important; background: var(--deepgreen-tint) !important; color: var(--deepgreen); font-weight:600; }
   #customerFee::placeholder{ color: var(--deepgreen); opacity:0.6; }
+  /* The lock screen: one card near the top, clear of the phone's number keys. */
+  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + clamp(28px, 13vh, 130px)) 16px 24px; }
+  .lock-screen[hidden]{ display: none; }
+  html.is-locked, html.is-locked body{ overflow: hidden; }
+  .lock-card{ max-width: 400px; margin: 0 auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
+  .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
+  .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
+  .lock-text{ display: block; margin: 18px 0 16px; font-size: 14px; line-height: 1.45; color: var(--muted-strong); }
+  .lock-card input{ width: 100%; height: 54px; margin: 0; padding: 0 12px; border: 1.5px solid var(--text); border-radius: 14px; background: var(--bg); color: var(--text); font-size: 20px; letter-spacing: .3em; text-indent: .3em; text-align: center; }
+  .lock-card input::placeholder{ font-size: 16px; letter-spacing: 0; text-indent: 0; color: var(--muted); }
+  .lock-card input:focus{ outline: 3px solid var(--line-soft); outline-offset: 0; box-shadow: none; }
+  .lock-card input:disabled{ opacity: .5; }
+  .lock-screen.wrong input{ border-color: var(--loss); }
+  .lock-status{ min-height: 20px; margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--loss); }
+  .lock-forgot{ min-height: 44px; margin-top: 2px; padding: 0 12px; border: 0; background: none; color: var(--muted-strong); font: inherit; font-size: 13.5px; cursor: pointer; }
+  .lock-forgot:focus-visible{ outline: 2px solid var(--text); border-radius: 10px; }
+  #lockFields[hidden], #lockSaved[hidden]{ display: none; }
+  #lockSaved strong{ color: var(--text); letter-spacing: .08em; }
   /* Sign-in screen: a soft glow behind a frosted card, the app's mark, a segmented
      owner/salesperson choice, fields with icons, and the legal links under the card. */
   .auth-gate{ position:relative; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 36px 16px 22px; overflow:hidden; isolation:isolate; }

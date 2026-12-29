@@ -1853,7 +1853,6 @@
     if(!stepped) goHome(then);
   }
   $('#homeBtn').addEventListener('click', ()=>{
-    if(openPageName() === 'filter' && Date.now() - sideOpenedAt < 600) return pushSideHistory(); // (just opened by pointing: the click keeps it open)
     goHome();
   });
   $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
@@ -4246,6 +4245,7 @@
     stopPresence();
     stopMails();
     stopShops();
+    stopLock();
   }
 
   // ---------- Who has the app open ----------
@@ -4522,6 +4522,153 @@
     stopPresence(); dropAlerts();
     return fb.signOut(fb.auth);
   }
+
+  // ---------- Lock screen ----------
+  // Ledger closes behind a 6-digit code once it hasn't been used for a while, on every phone and computer of
+  // the shop. The owner sets the code and the time (Settings → Lock screen), the same for all their shops, and
+  // tells the staff the code. Only a scrambled copy of the code is kept. A locked Ledger stays locked through a
+  // reload; signing in again with a password opens it, which is the way back in for a forgotten code.
+  const LOCK_TRIES = 5, lockKey = () => `${LS_PREFIX}lock_${bizId}`, usedKey = () => `${LS_PREFIX}used_${currentUser.uid}`;
+  let lock = null, lockUnsub = null, lockTimer = null, lockWait = null, locked = false, lockBusy = false, usedHere = null, usedSeen = 0;
+  const lockRead = k =>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
+  const lockKeep = (k, v) =>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+  // When Ledger was last used on this device (0 = locked), and the wrong codes since.
+  const usedNow = () => lockRead(usedKey()) || usedHere;
+  function keepUsed(v){ usedHere = Object.assign({ wrong: 0, until: 0 }, usedNow(), v); lockKeep(usedKey(), usedHere); }
+  async function lockHash(code, salt){
+    const bytes = s => new TextEncoder().encode(s), key = await crypto.subtle.importKey('raw', bytes(code), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(salt), iterations: 100000 }, key, 256);
+    return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  function lockDue(){
+    if(!lock || !lock.on) return false;
+    const u = usedNow(), gone = u && u.at ? Date.now() - u.at : Infinity;
+    return gone >= lock.minutes * 60000 || gone < -60000; // (the clock was put back)
+  }
+  function lockCheck(){
+    if(!role || !currentUser) return;
+    if(!locked && lockDue()) lockNow();
+    else if(locked && !lockDue()) lockHide(); // opened in another tab, or switched off by the owner
+  }
+  // Any tap, key or scroll counts as using Ledger. The first one after too long finds it locked.
+  function lockTouch(){
+    if(locked || !role || !currentUser || Date.now() - usedSeen < 1000) return;
+    if(lockDue()) return lockNow();
+    usedSeen = Date.now(); keepUsed({ at: usedSeen });
+  }
+  function lockNow(){
+    locked = true; keepUsed({ at: 0 });
+    if(document.activeElement) document.activeElement.blur();
+    $('#appWrap').inert = true; $('#lockScreen').hidden = false; document.documentElement.classList.add('is-locked');
+    $('#lockInput').value = ''; lockSays(''); lockPause();
+    $('#lockInput').focus({ preventScroll: true });
+  }
+  function lockHide(){
+    locked = false; clearInterval(lockWait); lockWait = null;
+    $('#appWrap').inert = false; $('#lockScreen').hidden = true; document.documentElement.classList.remove('is-locked');
+    $('#lockInput').value = ''; $('#lockInput').blur();
+  }
+  function lockSays(text){ $('#lockStatus').textContent = text; $('#lockScreen').classList.toggle('wrong', !!text); }
+  // After 5 wrong codes each further try waits, longer every time.
+  function lockPause(){
+    clearInterval(lockWait);
+    const tick = ()=>{
+      const left = Math.ceil((((usedNow() || {}).until || 0) - Date.now()) / 1000), box = $('#lockInput');
+      if(left > 0){ box.disabled = true; lockSays(`Too many wrong codes. Try again in ${left > 90 ? `${Math.ceil(left / 60)} minutes` : `${left} second${left === 1 ? '' : 's'}`}.`); return; }
+      clearInterval(lockWait); lockWait = null;
+      if(box.disabled){ box.disabled = false; lockSays(''); box.focus({ preventScroll: true }); }
+    };
+    lockWait = setInterval(tick, 1000); tick();
+  }
+  async function lockTry(){
+    const box = $('#lockInput'), code = box.value.replace(/\D/g, '').slice(0, 6);
+    if(box.value !== code) box.value = code;
+    if(code) lockSays('');
+    if(code.length < 6 || lockBusy || !lock) return;
+    lockBusy = true;
+    try{
+      const right = (await lockHash(code, lock.salt)) === lock.hash;
+      if(!locked || !currentUser) return;
+      if(right){ usedSeen = Date.now(); keepUsed({ at: usedSeen, wrong: 0, until: 0 }); return lockHide(); }
+      const wrong = ((usedNow() || {}).wrong || 0) + 1, left = LOCK_TRIES - wrong;
+      keepUsed({ wrong, until: left > 0 ? 0 : Date.now() + Math.min(30 * 2 ** -left, 900) * 1000 });
+      box.value = '';
+      if(left > 0) lockSays(left > 2 ? 'Wrong code. Try again.' : `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left before a short wait.`); else lockPause();
+    }catch(e){ lockSays("The code couldn't be checked. Reload Ledger, then try again."); }
+    finally{ lockBusy = false; }
+  }
+  // fresh: they have just signed in with their password.
+  function startLock(fresh){
+    stopLock();
+    lock = lockRead(lockKey());
+    if(fresh || !usedNow()) keepUsed({ at: Date.now(), wrong: 0, until: 0 });
+    if(lockDue()) lockNow();
+    lockUnsub = fb.onSnapshot(bdoc('settings', 'lock'), snap =>{
+      if(!snap.exists() && snap.metadata.fromCache) return;
+      lock = snap.exists() ? snap.data() : null; lockKeep(lockKey(), lock);
+      lockCheck(); renderLockEditor();
+    }, ()=>{});
+    lockTimer = setInterval(lockCheck, 5000);
+    renderLockEditor();
+  }
+  function stopLock(){ if(lockUnsub) lockUnsub(); clearInterval(lockTimer); lockUnsub = lockTimer = null; lock = null; lockDraft = false; usedHere = null; usedSeen = 0; lockHide(); }
+  ['pointerdown', 'keydown', 'input', 'scroll', 'wheel'].forEach(ev => window.addEventListener(ev, lockTouch, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') lockCheck(); });
+  ['pageshow', 'focus', 'storage'].forEach(ev => window.addEventListener(ev, lockCheck));
+  // While it's locked no key reaches the page behind.
+  window.addEventListener('keydown', e =>{ if(!locked) return; e.stopImmediatePropagation(); if(!e.target.closest || !e.target.closest('#lockScreen')) $('#lockInput').focus({ preventScroll: true }); }, true);
+  $('#lockMark').innerHTML = $('#authGate .brand-mark').innerHTML;
+  $('#lockInput').addEventListener('input', lockTry);
+  $('#lockForgot').addEventListener('click', ()=>{
+    // Signing out needs the internet to get back in, and would lose what hasn't been uploaded.
+    if(!navigator.onLine) return lockSays('Connect to the internet first, so you can sign in again.');
+    if(pendingUploads > 0) return lockSays(`${pendingUploads} transaction${pendingUploads === 1 ? '' : 's'} not uploaded yet. Wait a moment, then try again.`);
+    armTapTwice($('#lockForgot'), 'Forgot the code? Sign out', 'Tap again to sign out', async ()=>{
+      await Promise.race([logActivity('logout'), new Promise(done => setTimeout(done, 1500))]);
+      signOutNow();
+    });
+  });
+
+  // --- Settings → Lock screen (owners)
+  const lockTimeText = m => `${m} minute${m === 1 ? '' : 's'}`;
+  let lockDraft = false, lockMinutes = 5; // lockDraft: changed on the page but not saved yet
+  function showLockForm(){
+    const on = $('#lockOn').checked, code = $('#lockCode').value;
+    $('#lockFields').hidden = !on;
+    $('#lockCode').placeholder = lock && lock.hash ? 'Leave empty to keep it' : '6 digits';
+    $('#lockAfter').querySelectorAll('button').forEach(b =>{ const at = +b.dataset.val === lockMinutes; b.classList.toggle('active', at); b.setAttribute('aria-pressed', at); });
+    const was = lock || { on: false }, same = !on ? !was.on : was.on && was.minutes === lockMinutes && !code;
+    $('#lockSaveBtn').disabled = same; $('#lockSaveBtn').textContent = same && lock ? 'Saved' : 'Save';
+  }
+  function renderLockEditor(){
+    $('#lockDesc').textContent = lock && lock.on ? `After ${lockTimeText(lock.minutes)}` : 'Off';
+    if(!lockDraft){ $('#lockOn').checked = !!(lock && lock.on); lockMinutes = (lock && lock.minutes) || 5; $('#lockCode').value = ''; }
+    showLockForm();
+  }
+  $('#lockOn').addEventListener('change', ()=>{ lockDraft = true; $('#lockSaved').hidden = true; showLockForm(); });
+  $('#lockCode').addEventListener('input', e =>{ e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); lockDraft = true; $('#lockSaved').hidden = true; cashStatus('#lockStatusSet', ''); showLockForm(); });
+  $('#lockAfter').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b){ lockMinutes = +b.dataset.val; lockDraft = true; showLockForm(); } });
+  $('#lockSaveBtn').addEventListener('click', async ()=>{
+    if(role !== 'owner') return;
+    const on = $('#lockOn').checked, code = on ? $('#lockCode').value : '', was = lock || {}, bad = t => cashStatus('#lockStatusSet', t, 'error');
+    if(on && !code && !was.hash) return bad('Enter a 6-digit code.');
+    if(code && code.length < 6) return bad('The code must be 6 digits.');
+    if(code && (/^(\d)\1{5}$/.test(code) || '01234567890'.includes(code) || '09876543210'.includes(code))) return bad('That code is too easy to guess. Choose another.');
+    const now = { on, minutes: lockMinutes, salt: was.salt || '', hash: was.hash || '' }, uid = currentUser.uid;
+    if(code){
+      $('#lockSaveBtn').disabled = true;
+      now.salt = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+      try{ now.hash = await lockHash(code, now.salt); }catch(e){ showLockForm(); return bad("It couldn't be saved. Reload Ledger, then try again."); }
+      if(!currentUser || currentUser.uid !== uid) return;
+    }
+    lock = now; lockKeep(lockKey(), now); lockDraft = false; usedSeen = Date.now(); keepUsed({ at: usedSeen, wrong: 0, until: 0 });
+    // One code for all of the owner's shops.
+    [...new Set([bizId, ...shopList().filter(s => !shopOff(s)).map(s => s.id)])].forEach(id =>
+      fb.setDoc(fb.doc(fb.db, 'businesses', id, 'settings', 'lock'), now).catch(()=>{ if(id === bizId) bad("It couldn't be saved online. Check your internet connection, then try again."); }));
+    logActivity('settings', !on ? 'Lock screen turned off' : !was.on ? `Lock screen turned on, after ${lockTimeText(now.minutes)}` : [code && 'Lock screen code changed', now.minutes !== was.minutes && `Ledger now locks after ${lockTimeText(now.minutes)}`].filter(Boolean).join(' · '));
+    renderLockEditor(); cashStatus('#lockStatusSet', 'Saved ✓', 'ok');
+    $('#lockSaved').hidden = !code; $('#lockSaved').innerHTML = code ? `The new code is <strong>${code}</strong>. Tell your staff now, because Ledger won't show it again.` : '';
+  });
 
   // ---------- Pending and Daily Reports ----------
   // What the shop holds = cash + every terminal's balance + what customers still owe. Logging
@@ -6521,6 +6668,7 @@
   });
 
   function showGate(mode, message){
+    if(locked) lockHide(); // (nothing of the ledger shows here, and it's checked again on the way in)
     $('#appWrap').style.display = 'none';
     $('#authGate').style.display = '';
     $('#authLoading').style.display = mode === 'loading' ? '' : 'none';
@@ -7143,6 +7291,7 @@
     role = newRole;
     document.body.dataset.role = role;
     settingsUnlocked = role === 'owner';
+    startLock(signingIn);
     placeSideCards();
     // Staff open on their own figures ("how am I doing today?"); Everyone is one tap away.
     state.loggedByFilter = role === 'staff' && currentUser ? currentUser.uid : 'All';
@@ -7594,6 +7743,7 @@
     batch.set(doc(), Object.assign({ name, ownerUid: uid, createdAt: fb.serverTimestamp() }, details));
     batch.set(doc('staff', uid), { name: ownerMeta.ownerName || '', email: currentUser.email || '' });
     batch.set(doc('settings', 'shop'), { json, updatedAt: fb.serverTimestamp() });
+    if(lock) batch.set(doc('settings', 'lock'), lock);
     btn.disabled = true; newShopSays('Adding…');
     try{
       await batch.commit();
@@ -10230,6 +10380,7 @@
     if(r.more === 'capital') return say('In Settings, under Capital.', ['Type the new total: what is there now, and what you brought.', 'Leave Money added on, with the time you added it. The next report allows for it, so nothing looks over.', 'Save it.'], ['How much is my capital?', 'How much did I take out?']);
     if(r.more === 'staffpass') return say('In Settings, under Team.', ['If they have an email, tap Send password reset email beside their name.', 'If they have only a username, remove them, then add them again with a new password. What they logged stays.', 'Tell it to them in person, not in a message others can read.'], ['How are my staff doing?']);
     if(r.more === 'staffout') return say('In Settings, under Team.', ['Tap Remove access beside their name, then tap again. They are blocked straight away.', 'Everything they logged stays, with their name on it.', 'Change your terminal PINs too, if they knew them.'], ['How are my staff doing?', 'Were we short?']);
+    if(r.more === 'lock') return own ? say('In Settings, under Lock screen.', ['Turn on Lock Ledger, type a 6-digit code, choose how long Ledger waits before it locks, then tap Save.', 'It works on every phone and computer that uses your shop. Tell your staff the code yourself.', 'Forgot the code? Sign out on the lock screen, sign in with your password, then set a new one.']) : say('Only the owner can set the lock code.', ['If you forgot it, ask the owner. You can also sign out on the lock screen and sign in with your password.']);
     if(r.more === 'addstaff') return say('In Settings, under Team.', ['Under Add staff, type their name, a username or an email, and a password. Then tap Add staff.', 'Tell them the password yourself. They can sign in on their own phone, or on the shop\'s.', 'They see only their own work.'], ['Can staff see my profit?']);
     if(r.more === 'pastreports') return say('Open Daily Reports, then pick the day.', ['Every saved report is kept there, with who saved it and when.', 'You can also ask me, such as: tell me about yesterday\'s Night report.'], ['Tell me about the last report', 'Were we short this week?']);
     if(r.more === 'pasttx') return say('In the Transaction Log.', ['Use Filter to pick the dates, the terminal, or who logged it.', 'Tap a transaction to see all its details.', 'Or tell me the amount, and I will look for it.'], ['What was the last transaction?', 'Biggest transaction this month']);
@@ -10382,6 +10533,7 @@
     ['more:capital', 'i want to add more capital|add money to the business|increase my capital|put more money in the shop|how do i add capital|i brought more money|top up capital|change my capital|i added money'],
     ['more:staffpass', 'how do i change a staff password|staff forgot password|reset staff password|new password for {who}|{who} forgot password|{who} cant sign in|my staff cannot login'],
     ['more:staffout', 'how do i stop a staff from logging in|remove a staff|sack a staff remove access|block {who}|remove {who}|disable {who} account|take away staff access|{who} has left the job|my staff resigned|delete staff account|stop {who} from using ledger'],
+    ['more:lock', 'how do i lock ledger|set a lock code|change the lock code|lock screen|i forgot the lock code|i forgot the pin|change the pin|set a pin|how do i put a password on ledger'],
     ['more:addstaff', 'how do i add a staff|add new worker|create staff account|new staff|register my staff|give {who} access|i employed someone|i hired a new staff'],
     ['more:pastreports', 'where do i see past reports|old reports|previous reports|report history|see last week reports|check older reports|where are my saved reports'],
     ['more:pasttx', 'where do i see old transactions|transaction history|previous transactions|older transactions|see last month transactions|find an old transaction|where is the transaction log'],
