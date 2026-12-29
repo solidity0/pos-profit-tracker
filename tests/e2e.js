@@ -72,7 +72,7 @@ async function reachSettings(p, realClick, sel){
 function sideAware(p){
   const realClick = p.click.bind(p);
   p.click = async (sel, opts) => {
-    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
+    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
       // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
       let inSide = null;
@@ -794,7 +794,7 @@ function sideAware(p){
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
     await pc.keyboard.press('Escape'); await until(async()=> (await title()) === 'Settings');
     await pc.click('#setCatRates .settings-row');
-    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsBackBtn') && (await pc.getAttribute('#settingsBackBtn', 'aria-label')) === 'Back to settings' && (await pc.locator('#settingsCard .settings-topbar .calc-back').count()) === 1, await title());
+    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsBackBtn') && (await pc.getAttribute('#settingsBackBtn', 'aria-label')) === 'Back' && (await pc.locator('#settingsCard .settings-topbar .calc-back').count()) === 1, await title());
     await pc.keyboard.press('Escape');
     check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee'))) && await settingsFull());
     await pc.click('#setCatRates .settings-row'); await wait(300); await pc.goBack();
@@ -837,12 +837,13 @@ function sideAware(p){
     { const [x, y] = await centre('#safetyToggle'); await pc.mouse.move(x, y, { steps: 10 }); } await pc.waitForTimeout(200);
     await pc.mouse.move(1500, 600, { steps: 10 }); await wait(1200);
     check('...it stays open while the pointer is away', await pc.isVisible('#sideDrawer'));
-    await pc.mouse.click(1500, 600, { delay: 20 });
-    check('...until a click outside it', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
+    await pc.mouse.click(1500, 600, { delay: 20 }); await wait(400);
+    check('...and it is a page of its own: a click beside its card leaves it open, over the whole screen', await pc.isVisible('#sideDrawer') && await pc.evaluate(()=>{ const r = document.getElementById('sideDrawer').getBoundingClientRect(); return r.left === 0 && Math.abs(r.right - innerWidth) < 2 && r.bottom >= innerHeight - 1; }));
+    await pointAndClick('#sideCloseBtn'); check('...until its X', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
     await pc.setViewportSize({ width: 1500, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1200, 600); await pc.waitForTimeout(900);
     await openFilter();
-    check('on a computer the menu has no × button', !(await pc.isVisible('#sideCloseBtn')));
+    check('on a computer its X is in the top row, just before Sign out', await pc.isVisible('#sideCloseBtn') && await pc.evaluate(()=> document.querySelector('#sideDrawer .top-right #sideCloseBtn') && [...document.querySelectorAll('.top-right button')].filter(e => e.offsetParent).slice(-2).map(e => e.id).join() === 'sideCloseBtn,signOutBtn'));
     check('on a computer Aa is on to begin with (78%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.78' && await pc.getAttribute('#textSizeToggle', 'aria-pressed') === 'true');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300); // (straight, so the open menu stays open)
     check('...and off, a gentle step bigger (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
@@ -866,8 +867,9 @@ function sideAware(p){
   {
     await op.click('#settingsToggle');
     const full = await op.evaluate(()=>{ const r = document.getElementById('settingsCard').getBoundingClientRect(); return r.top === 0 && Math.round(r.height) === innerHeight; });
-    check('settings open full screen with an X button', full && (await op.textContent('#settingsBackBtn')).trim() === '' && (await op.getAttribute('#settingsBackBtn', 'aria-label')) === 'Close settings' && await op.isVisible('#settingsBackBtn') && await op.isVisible('#settingsContent'));
+    check('settings open full screen with a back arrow', full && (await op.textContent('#settingsBackBtn')).trim() === '' && (await op.getAttribute('#settingsBackBtn', 'aria-label')) === 'Back' && await op.isVisible('#settingsBackBtn') && await op.isVisible('#settingsContent'));
     await op.click('#settingsBackBtn');
+    check('every page has the back arrow, none an X', await op.evaluate(()=>{ const l = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose', 'calcBackBtn'].map(id => document.getElementById(id)); return l.every(b => b.getAttribute('aria-label') === 'Back' && b.innerHTML === l[0].innerHTML && /M20 12H4/.test(b.innerHTML)); }));
     check('Back closes settings', !(await op.isVisible('#settingsContent')) && await op.isVisible('#settingsToggle'));
     await op.click('#settingsToggle'); await op.goBack();
     check("the phone's back button closes settings too", await until(async()=> !(await op.isVisible('#settingsContent')) && await op.isVisible('#appWrap')));

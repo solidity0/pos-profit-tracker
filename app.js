@@ -1610,7 +1610,7 @@
     // (A page inside Settings is one more step back.)
     if(fromHistory !== true && history.state && history.state.ledgerSettings){ try{ history.go(history.state.page ? -2 : -1); }catch(e){} }
   }
-  // Settings is a list; each row opens its own page. The X, Esc and the phone's back
+  // Settings is a list; each row opens its own page. The back arrow, Esc and the phone's back
   // button return to the list where it was left, then to wherever Settings was opened from.
   let settingsPage = null, settingsListTop = 0;
   function showSettingsList(){
@@ -1619,7 +1619,6 @@
     document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
     $('#settingsContent').classList.remove('in-page');
     $('#settingsTitle').textContent = 'Settings';
-    $('#settingsBackBtn').setAttribute('aria-label', 'Close settings');
     settingsPage = null;
     renderSettingsValues();
   }
@@ -1633,7 +1632,6 @@
     sec.closest('.settings-group').classList.add('has-open');
     $('#settingsContent').classList.add('in-page');
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
-    $('#settingsBackBtn').setAttribute('aria-label', 'Back to settings');
     $('#settingsContent').scrollTop = 0;
     if(fromHistory !== true) addStep({ ledgerSettings: true, page: cat, ...((history.state || {}).over && { over: true }) }, another);
     $('#settingsBackBtn').focus({ preventScroll: true });
@@ -1781,20 +1779,22 @@
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
   const wideQuery = window.matchMedia('(min-width: 600px)');
-  // One X: on a phone the open page's own is the last in the bottom row, whatever the page. The Calculator's
-  // is under its keys, and Ask Ledger's stays at the top, away from what is being typed.
+  // One back arrow: on a phone the open page's own is the last in the bottom row, whatever the page; on anything wider it is
+  // in the top row, before Lock now and Sign out. The Calculator's is by its title or under its keys, and Ask Ledger's stays at the top, away from what is being typed.
   const closers = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose'].map(id =>{
-    const btn = $('#' + id), home = document.createComment('X'); btn.before(home); return { btn, home };
+    const btn = $('#' + id), home = document.createComment('back arrow'); btn.before(home); return { btn, home };
   });
   function placeClosers(){
     for(const { btn, home } of closers){
       const low = !wideQuery.matches && !(btn.id === 'sheetClose' && document.documentElement.dataset.sheet === 'ask');
-      if(low) bottomRow.append(btn); else if(home.nextSibling !== btn) home.after(btn);
+      if(low) bottomRow.append(btn);
+      else if(btn.id === 'sheetClose'){ if(home.nextSibling !== btn) home.after(btn); }
+      else if(btn.parentNode !== topTools) $('#lockNowBtn').before(btn);
     }
   }
   function placeBottomRow(){
     const wide = wideQuery.matches;
-    if(wide) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow);
+    if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); $('#mindBtn').before($('#lockNowBtn')); }
     placeClosers();
     $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
   }
@@ -1805,13 +1805,11 @@
   function placeTopTools(){
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
-    const rowWas = topTools.offsetWidth;
     drawTopNav();
     const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
     if(topTools.parentNode === host) return;
-    if(topTools.parentNode === topToolsHome) topToolsHome.style.setProperty('--row', rowWas + 'px'); // its room is kept, so the logo stays put behind the Filter
     if(host === topToolsHome) host.appendChild(topTools);
-    else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close')); // (none in the Filter on a phone: then it goes last)
+    else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-title'));
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
   ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
@@ -1821,7 +1819,7 @@
     if(history.state && history.state.ledgerSide) return;
     addStep({ ledgerSide: true });
   }
-  // Opens a page from its icon. The X, Esc and the phone's back button then return to the page it was opened from,
+  // Opens a page from its icon. The back arrow, Esc and the phone's back button then return to the page it was opened from,
   // one at a time, and the logo goes straight home.
   let navDirect = false;
   const pageStep = () =>{ const at = pageFrom; return { ...(at && at !== 'inside' && { prev: at }), ...(sideOpen() && !navDirect && !stepOver && { over: true }) }; };
@@ -1899,7 +1897,6 @@
   // The Ledger logo is the home button everywhere (#homeBtn on a page): here it goes back to the top. The Filter has its own icon.
   $('#sideMenuBtn').addEventListener('click', ()=> goHome(()=> window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
   $('#sideCloseBtn').addEventListener('click', ()=> stepBack(closeSide));
-  $('#sideBackdrop').addEventListener('click', ()=> stepBack(closeSide));
   document.addEventListener('keydown', (e)=>{
     if(e.defaultPrevented) return; // Esc already closed a full-screen Settings / Tips / Calculator
     if(e.key === 'Escape' && sideOpen() && !menuCardFull() && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); stepBack(closeSide); }

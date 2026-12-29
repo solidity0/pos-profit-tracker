@@ -33,7 +33,7 @@ async function reachSettings(p, realClick, sel){
 function sideAware(p){
   const realClick = p.click.bind(p);
   p.click = async (sel, opts) => {
-    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn' && sel !== '#sideBackdrop'){
+    if(typeof sel === 'string' && sel !== '#filterToggle' && sel !== '#sideCloseBtn'){
       // (Found the way Playwright finds it, so selectors like :has-text() work too.)
       // (Asked again if a list was redrawn just then, and the one found is no longer on the page.)
       let inSide = null;

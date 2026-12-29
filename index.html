@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=eb7c78fe" />
+<link rel="stylesheet" href="app.css?v=2ac0cf9f" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -379,7 +379,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="card" id="safetyCard">
     <div class="calc-topbar tips-topbar">
-      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Close tips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <button class="calc-back" id="tipsBackBtn" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
       <span class="calc-topbar-title">Educational &amp; Safety Tips</span>
       <span></span>
     </div>
@@ -422,7 +422,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="card" id="calcCard">
     <div class="calc-topbar">
-      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Close calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <button class="calc-back" id="calcBackBtn" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
       <span class="calc-topbar-title">Calculator</span>
       <span></span>
     </div>
@@ -465,7 +465,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <div class="stack-col">
   <div class="card" id="perfCard">
     <div class="calc-topbar tips-topbar">
-      <button class="calc-back" id="perfBackBtn" type="button" aria-label="Close Performance Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <button class="calc-back" id="perfBackBtn" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
       <span class="calc-topbar-title">Performance Overview</span>
     </div>
 
@@ -559,7 +559,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <div class="card owner-only" id="settingsCard">
     <div class="calc-topbar settings-topbar">
-      <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
       <span class="calc-topbar-title" id="settingsTitle" aria-live="polite">Settings</span>
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -889,11 +889,10 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <!-- Filter: opened from its icon in the top bar. Activity, Settings and
        Educational & Safety Tips live in here too, and show only as pages of their own. -->
-  <div class="side-backdrop" id="sideBackdrop"></div>
   <aside class="side-drawer" id="sideDrawer" aria-hidden="true" aria-label="Filter">
     <div class="side-head">
       <span class="side-title">Filter</span>
-      <button type="button" class="side-close" id="sideCloseBtn" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <button type="button" class="side-close" id="sideCloseBtn" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
     </div>
     <div class="side-cards" id="sideCards">
       <!-- Filter (everyone): period, provider and person for the log and Performance Overview. -->
@@ -933,7 +932,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <!-- Activity (owner): who's on now, last sign-ins, and everything done in Ledger. -->
       <div class="card owner-only" id="activityCard">
         <div class="calc-topbar tips-topbar">
-          <button class="calc-back" id="activityBackBtn" type="button" aria-label="Close activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+          <button class="calc-back" id="activityBackBtn" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button>
           <span class="calc-topbar-title">Activity</span>
           <span></span>
         </div>
@@ -967,7 +966,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <!-- Your shops, All shops, Add a shop and Notifications: one page over everything, filled in by app.js. -->
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
     <div class="sheet-in">
-      <div class="sheet-top"><h2 id="sheetTitle"></h2><button type="button" class="ask-clear" id="askClear" hidden>Clear chat</button><button type="button" class="sheet-x" id="sheetClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+      <div class="sheet-top"><h2 id="sheetTitle"></h2><button type="button" class="ask-clear" id="askClear" hidden>Clear chat</button><button type="button" class="sheet-x" id="sheetClose" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5l-7 7 7 7"/></svg></button></div>
       <div id="sheetBody"></div>
     </div>
   </div>
@@ -983,6 +982,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 </div>
 
-<script src="app.js?v=76c4428a"></script>
+<script src="app.js?v=c824f7f3"></script>
 </body>
 </html>
