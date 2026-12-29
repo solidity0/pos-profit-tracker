@@ -179,7 +179,9 @@
   function applyAppScale(scale){
     appScale = scale;
     const zoom = desktopView.matches ? (scale < 1 ? DESKTOP_SMALL_SCALE : DESKTOP_SCALE) : scale;
-    document.documentElement.style.setProperty('--app-zoom', zoom);
+    // The icon rows undo what Aa takes off, so they stay the size and place they have without it.
+    const aa = zoom / (desktopView.matches ? DESKTOP_SCALE : 1), root = document.documentElement.style;
+    root.setProperty('--app-zoom', zoom); root.setProperty('--aa', aa); root.setProperty('--keep', 1 / aa);
     const btn = $('#textSizeToggle');
     btn.setAttribute('aria-pressed', scale < 1 ? 'true' : 'false');
   }
@@ -1512,7 +1514,7 @@
     if(!role || !currentUser || switching) return;
     try{
       sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), card: cardInView(), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
-        panels: PLACE_PANELS.map(p => $(p).scrollTop) }));
+        panels: PLACE_PANELS.map(p => $(p).scrollTop), cards: PLACE_CARDS.map(id => $(`#${id}Content`).scrollTop) }));
     }catch(e){}
   });
   // The card at the top of the screen, and how far its own top is from there.
@@ -1572,6 +1574,8 @@
         if(top) returnTo(top, y => $(PLACE_PANELS[panel]).scrollHeight - $(PLACE_PANELS[panel]).clientHeight >= y, y =>{ $(PLACE_PANELS[panel]).scrollTop = y; });
       }
     }finally{ returning = false; }
+    // On a computer the cards scroll inside: each goes back to where it was.
+    if(mine && at.cards) PLACE_CARDS.forEach((id, i)=>{ const el = $(`#${id}Content`); if(at.cards[i]) returnTo(at.cards[i], y => el.scrollHeight - el.clientHeight >= y, y =>{ el.scrollTop = y; }); });
     // With every card closed, or barely moved, the main screen opens at the top.
     if(!mine || !(at.open || []).length || !(at.y > 120)) return;
     if(at.card && document.getElementById(at.card.id)) returnToCard(at.card);
@@ -1762,22 +1766,34 @@
   const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : perfOpen() ? 'performance' : '';
   // Filter, Activity, Settings and Tips, without the one that is open. Staff have Filter and Tips.
   function drawTopNav(){
+    document.documentElement.style.setProperty('--fewer', role === 'owner' ? 0 : 2);
     const at = openPageName();
     $('#topNav').hidden = !role;
     $('#homeBtn').hidden = !at;
     $('#summaryToggle').hidden = perfOpen(); // the bottom row leaves out the open page too
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = b.dataset.page === at || (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
-  // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on a computer, where there is room.
+  // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
-  function placeBottomRow(){ if(desktopQuery.matches) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow); }
-  placeBottomRow(); desktopQuery.addEventListener('change', placeBottomRow);
+  const wideQuery = window.matchMedia('(min-width: 600px)');
+  // On a phone the X of Performance Overview is the last in the bottom row, and the Calculator's is under its keys.
+  function placeBottomRow(){
+    const wide = wideQuery.matches;
+    if(wide) $('#topNav').after(bottomRow); else bottomHome.append(bottomRow);
+    (wide ? $('#perfCard .calc-topbar') : bottomRow)[wide ? 'prepend' : 'append']($('#perfBackBtn'));
+    $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
+  }
+  placeBottomRow(); wideQuery.addEventListener('change', placeBottomRow);
+  // Ledger's message: under the shop card, or inside it on a computer.
+  function placeMindCard(){ if(desktopQuery.matches) $('.top-context').append($('#mindCard')); else $('#remindBar').after($('#mindCard')); }
+  placeMindCard(); desktopQuery.addEventListener('change', placeMindCard);
   function placeTopTools(){
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
     drawTopNav();
     const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
     if(topTools.parentNode === host) return;
+    if(topTools.parentNode === topToolsHome) topToolsHome.style.setProperty('--row', topTools.offsetWidth + 'px'); // its room is kept, so the logo stays put behind the Filter
     if(host === topToolsHome) host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-close'));
   }
@@ -1840,7 +1856,6 @@
   function closeSide(fromHistory){
     if(!sideOpen()) return;
     navDirect = false;
-    sideClosedAt = Date.now();
     // A back swipe has already slid the page away, so the menu goes at once.
     const root = document.documentElement;
     if(fromHistory === true){ root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60); }
@@ -1852,8 +1867,8 @@
   }
   // Something from the menu (Activity, Tips or Settings) is open full screen.
   const menuCardFull = () => !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full');
-  let sideOpenedAt = 0, sideClosedAt = 0;
-  // A click straight after pointing at the logo (which already opened it) keeps it open.
+  let sideOpenedAt = 0;
+  // A second click straight after the first keeps it open.
   $('#sideMenuBtn').addEventListener('click', ()=>{
     if(!sideOpen()) openSide();
     else if(Date.now() - sideOpenedAt > 600) closeSide();
@@ -1861,11 +1876,6 @@
   });
   $('#sideCloseBtn').addEventListener('click', ()=> closeSide());
   $('#sideBackdrop').addEventListener('click', ()=> closeSide());
-  // Pointing (computers with a mouse) at the logo opens it. It stays open until a click
-  // outside it (on the dimmed page) or Esc, wherever the pointer goes meanwhile.
-  const canHover = window.matchMedia('(hover: hover) and (pointer: fine)');
-  // (Not straight after closing: the dimmed layer going away can leave the pointer on the logo.)
-  $('#sideMenuBtn').addEventListener('mouseenter', ()=>{ if(canHover.matches && Date.now() - sideClosedAt > 800) openSide(true); });
   document.addEventListener('keydown', (e)=>{
     if(e.defaultPrevented) return; // Esc already closed a full-screen Settings / Tips / Calculator
     if(e.key === 'Escape' && sideOpen() && !menuCardFull() && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); closeSide(); }
@@ -6103,6 +6113,14 @@
     if(m.trainee && (m.traineeSince === null || ms >= m.traineeSince)) return true;
     return m.traineeHistory.some(p => (p.from === null || p.from === undefined || ms >= p.from) && ms < p.to);
   }
+  // Whether the business name needs two lines on a phone, which moves the owner's name (see .long).
+  const shopCard = $('.top-context'); let shopCardW = 0;
+  function fitShopCard(){
+    shopCard.classList.toggle('own', role === 'owner'); shopCard.classList.remove('long');
+    const biz = shopCard.querySelector('.who-biz');
+    if(biz) shopCard.classList.toggle('long', biz.offsetHeight > parseFloat(getComputedStyle(biz).lineHeight) * 1.6);
+  }
+  if('ResizeObserver' in window) new ResizeObserver(()=>{ if(shopCard.clientWidth !== shopCardW){ shopCardW = shopCard.clientWidth; fitShopCard(); } }).observe(shopCard);
   function updateWhoLabel(){
     $('#shopsBtn').hidden = role !== 'owner'; $('#bellBtn').hidden = !role; drawMind();
     if(!currentUser || !role) { $('#whoLabel').textContent = ''; return; }
@@ -6110,9 +6128,10 @@
     const name = teamNames[currentUser.uid];
     // Reads as "Business · Name · Role" (the separators are hidden; the layout splits it in two rows).
     const sep = '<span class="who-sep"> · </span>';
-    const chip = `<span class="role-chip ${role}">${roleLabel}</span>`;
+    const chip = role === 'owner' ? `<button type="button" class="role-chip owner" title="My business" aria-label="${roleLabel}, open My business">${roleLabel}</button>` : `<span class="role-chip ${role}">${roleLabel}</span>`;
     const person = `<span class="who-person">${name ? `<span class="who-name">${escapeHtml(name)}</span>${sep}` : ''}${chip}</span>`;
     $('#whoLabel').innerHTML = bizName ? `<span class="who-biz">${escapeHtml(bizName)}</span>${sep}${person}` : person;
+    fitShopCard();
     const bizInput = $('#bizNameInput');
     if(bizInput && document.activeElement !== bizInput) bizInput.value = bizName;
   }
@@ -7413,6 +7432,7 @@
   // (Ahead of the Esc of whatever is under it.)
   document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet(); } }, true);
   $('#shopsBtn').addEventListener('click', ()=> openSheet('shops'));
+  $('#whoLabel').addEventListener('click', e =>{ if(e.target.closest('button.role-chip')) openSettingsAt('setCatBusiness'); });
   $('#bellBtn').addEventListener('click', ()=>{ if(sheet !== 'bell') openSheet('bell'); });
 
   function renderSheet(){
@@ -11934,16 +11954,26 @@
         if(mindOn.note && l.some(x => x.key === mindOn.note.key)) Object.assign(mindOn, { keys: l.map(x => x.key).concat(hello), more: l.length - 1 });
       }
       else if(l.length) mindOn = { keys: l.map(x => x.key).concat(hello), text: mindWords(l[0]), more: l.length - 1, note: l[0] };
-      else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }, 20000); talkKeep({ at: Date.now() }); }
+      else if(txReady && !said.includes(hello)){ mindOn = { keys: [hello], text: `${dayPart()}${chatName()}. How can I help you today?`, more: 0 }; mindLater(20000, ()=>{ if(mindOn && !mindOn.note){ mindDone(); drawMind(); } }); talkKeep({ at: Date.now() }); }
       else if(txReady && !document.hidden && said.includes(hello) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName) && Date.now() - talkSaid().at > TALK_GAP && talkSaid().off !== dayKey(new Date())){
-        const o = talkPick(); mindOn = { keys: [], text: o.text, more: 0, talk: o }; clearTimeout(mindTimer); mindTimer = setTimeout(()=>{ if(mindOn && mindOn.talk){ mindOn = null; drawMind(); } }, 30000);
+        const o = talkPick(); mindOn = { keys: [], text: o.text, more: 0, talk: o }; mindLater(30000, ()=>{ if(mindOn && mindOn.talk){ mindOn = null; drawMind(); } });
       }
     }
     const card = $('#mindCard'), show = !!mindOn && !sheet;
+    // On a phone it stands in the page, so it waits for a pause: nothing moves under a finger or while something is typed.
+    if(show && card.hidden && !desktopQuery.matches && handsOn()){ clearTimeout(mindWait); mindWait = setTimeout(drawMind, 1500); return; }
+    const row = $('.dashboard-row'), was = row.getBoundingClientRect().top;
     if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
     if(show){ $('#mindMore').textContent = mindOn.more ? `and ${mindOn.more} more` : ''; $('#mindMore').hidden = !mindOn.more; }
     card.hidden = !show;
+    // Further down the page, what is being looked at stays where it is (Safari does not see to that itself).
+    if(!sheet && was < 0 && !CSS.supports('overflow-anchor', 'auto')) window.scrollBy(0, row.getBoundingClientRect().top - was);
   }
+  let mindWait = null, lastTouch = 0;
+  ['pointerdown', 'input'].forEach(e => document.addEventListener(e, ()=>{ lastTouch = Date.now(); }, { capture: true, passive: true }));
+  function handsOn(){ return Date.now() - lastTouch < (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName) ? 6000 : 1500); }
+  // A hello, or something to talk about, goes by itself after a while.
+  function mindLater(ms, gone){ clearTimeout(mindTimer); mindTimer = setTimeout(()=> handsOn() && mindOn ? mindLater(2000, gone) : gone(), ms); }
   function openMind(){
     const m = mindOn; mindDone(); drawMind();
     openSheet('ask');

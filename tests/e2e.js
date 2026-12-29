@@ -770,9 +770,11 @@ function sideAware(p){
     await pc.click('#logToggle');
     check('...the Transaction Log closes too', await until(async()=> !(await pc.isVisible('#logContent'))));
     await pc.click('#logToggle');
-    // The side menu on a computer: pointing at the logo opens it; it stays open until a click outside.
-    await pc.hover('#sideMenuBtn');
-    check('on a computer pointing at the Ledger logo opens the side menu', await until(()=> pc.isVisible('#settingsToggle')));
+    // The Filter on a computer: only a click opens it, never the mouse passing over the logo; it stays open until a click outside.
+    const logoAt = () => pc.evaluate(()=> Math.round(document.querySelector('.top-bar .brand-mark').getBoundingClientRect().left)), logoWas = await logoAt();
+    await pc.hover('#sideMenuBtn'); await wait(700); check('on a computer pointing at the Ledger logo opens nothing', !(await pc.isVisible('#sideDrawer')));
+    await pc.click('#filterToggle'); check('...the Filter icon opens the Filter', await until(()=> pc.isVisible('#sideDrawer'))); await wait(400);
+    check('...and the logo behind it stays where it was', Math.abs(await logoAt() - logoWas) <= 1, `${logoWas} ${await logoAt()}`);
     await pc.mouse.move(1200, 600, { steps: 10 }); await wait(1200);
     check('...and it stays open when the pointer moves away', await pc.isVisible('#sideDrawer'));
     await pc.mouse.click(1200, 600, { delay: 20 });
@@ -784,6 +786,7 @@ function sideAware(p){
     check('on a computer settings open full screen, with an X and no full-screen button', await until(settingsFull) && await pc.isVisible('#settingsBackBtn') && !(await pc.isVisible('#settingsExpandBtn')));
     const shows = sel => pc.locator(sel).first().isVisible(), title = () => pc.textContent('#settingsTitle');
     check('settings is a list in four groups, with every page closed', (await pc.$$eval('.settings-group-title', l => l.map(e => e.textContent).join())) === 'Your shop,Money and reports,Fees,More' && await pc.$$eval('.settings-cat-body', l => l.every(e => !e.offsetParent)));
+    check('...My business last in its group, Backups and emails last of all', (await pc.$$eval('.settings-cat .settings-row-title', l => l.map(e => e.textContent).join())) === 'Team,Terminals,My business,Capital,Deductions,Transactions in reports,What you charge,What providers charge,Safety tips,Master admin,Backups and emails');
     check('...each row showing what is set now', await pc.$$eval('.settings-cat:not([style*="none"]) .settings-row-value', l => l.length >= 10 && l.every(e => e.textContent.trim())), await pc.$$eval('.settings-row-value', l => l.map(e => e.textContent).join(' | ')));
     await pc.click('#setCatTips .settings-row');
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
@@ -810,7 +813,7 @@ function sideAware(p){
     check('...Esc closes them, back to the main screen', await until(async()=> !(await tipsFull()) && !(await pc.isVisible('#sideDrawer'))));
     await pc.click('#safetyToggle'); await until(tipsFull); await pc.click('#tipsBackBtn');
     check('...so does Back', await until(async()=> !(await tipsFull())));
-    // Opened by pointing (no history step of its own), Back from Tips / Settings still returns to the menu.
+    // Back from Tips / Settings, opened over the Filter, returns to the Filter.
     await pc.keyboard.press('Escape'); await until(async()=> !(await pc.isVisible('#sideDrawer')));
     // (Real pointer moves: on a wide screen the full-screen Back button sits beside the menu.)
     const centre = async sel => {
@@ -820,12 +823,12 @@ function sideAware(p){
     const pointAndClick = async sel => { const [x, y] = await centre(sel); await pc.mouse.move(x, y, { steps: 10 }); await pc.mouse.down(); await pc.mouse.up(); };
     await pc.setViewportSize({ width: 1920, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1500, 600, { steps: 5 }); await pc.waitForTimeout(900);
-    const openByPointing = async () => { const [x, y] = await centre('#sideMenuBtn');
-      for(let i = 0; i < 4; i++){ await pc.mouse.move(x, y, { steps: 10 }); if(await until(()=> pc.locator('#periodTabs').isVisible(), 2500)) return; await pc.mouse.move(1200, 600, { steps: 5 }); await wait(1000); } };
-    await openByPointing();
+    const openFilter = async () => {
+      await pointAndClick('#filterToggle'); await until(()=> pc.locator('#periodTabs').isVisible()); await wait(400); };
+    await openFilter();
     await pointAndClick('#safetyToggle'); await until(tipsFull); await pointAndClick('#tipsBackBtn');
     await until(async()=> !(await tipsFull())); await pc.waitForTimeout(1000);
-    check('opened by pointing, Back from Tips returns to the menu (not the home page)', await pc.isVisible('#sideDrawer') && await pc.isVisible('#safetyToggle'), await pc.evaluate(()=> JSON.stringify([history.state, document.getElementById('sideDrawer').className, document.getElementById('safetyCard').className])));
+    check('Back from Tips returns to the Filter it was opened over (not the home page)', await pc.isVisible('#sideDrawer') && await pc.isVisible('#safetyToggle'), await pc.evaluate(()=> JSON.stringify([history.state, document.getElementById('sideDrawer').className, document.getElementById('safetyCard').className])));
     await pointAndClick('#settingsToggle'); await until(settingsFull); await pointAndClick('#settingsBackBtn');
     await until(async()=> !(await settingsFull())); await pc.waitForTimeout(1000);
     check('...and so does Back from Settings', await pc.isVisible('#sideDrawer') && await pc.isVisible('#settingsToggle'));
@@ -836,7 +839,7 @@ function sideAware(p){
     check('...until a click outside it', await until(async()=> !(await pc.isVisible('#sideDrawer'))));
     await pc.setViewportSize({ width: 1500, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1200, 600); await pc.waitForTimeout(900);
-    await openByPointing();
+    await openFilter();
     check('on a computer the menu has no × button', !(await pc.isVisible('#sideCloseBtn')));
     check('on a computer the app is drawn a step smaller to begin with (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300); // (straight, so the open menu stays open)

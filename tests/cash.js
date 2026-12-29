@@ -100,12 +100,13 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('on a phone the main screen has four tables: log, transactions, reports, pending', (await order()) === 'entryCard,txLogCard,countCard,pendingCard' && !(await op.isVisible('#calcCard')) && !(await op.isVisible('#perfCard')), await order());
   await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
   // On a computer the wheel moves the page, even with the mouse over a card that has nothing more to scroll.
+  await op.setViewportSize({ width: 1500, height: 600 }); await wait(300); // (shorter than the page)
   for(const box of ['#entryBody']){
     await op.evaluate(q =>{ scrollTo(0, 0); const e = document.querySelector(q); e.scrollTop = e.scrollHeight; }, box); await wait(300);
-    const r = await op.locator(box).boundingBox(); await op.mouse.move(r.x + r.width / 2, Math.min(r.y + r.height / 2, 800)); await op.mouse.wheel(0, 200);
+    const r = await op.locator(box).boundingBox(); await op.mouse.move(r.x + r.width / 2, Math.min(r.y + r.height / 2, 500)); await op.mouse.wheel(0, 200);
     check(`the wheel over ${box} moves the page`, await until(()=> op.evaluate(()=> scrollY > 0), 3000), String(await op.evaluate(()=> [scrollY, document.documentElement.scrollHeight, innerHeight])));
   }
-  await op.evaluate(()=> scrollTo(0, 0));
+  await op.evaluate(()=> scrollTo(0, 0)); await op.setViewportSize({ width: 1500, height: 900 }); await wait(300);
   check('on a computer they stand side by side in the same order', (await order()) === 'entryCard,txLogCard,countCard,pendingCard', await order());
   await op.setViewportSize(phone); await wait(300);
   const labels = () => op.$$eval('#countFields label', e => e.map(x => x.textContent));
@@ -505,7 +506,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const toldBrief = /₦[\d,]+ was missing when Boss counted for the Morning report\.Boss counted ₦[\d,]+\. It should have been ₦[\d,]+\.[\s\S]*before you took over[\s\S]*Boss's note \(\d{1,2}:\d{2} [ap]m\):“A customer sent ₦5,100 and has not collected their cash yet\.”/;
   check('the next person is told of the shortage and the note, over the report they are to count', await until(async()=> toldBrief.test(await text(sp, '#countHandover .hand-brief'))), await text(sp, '#countHandover'));
   await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-report.png') });
-  check('...it speaks first about it, in the corner', await until(async()=> /Boss/.test(await text(sp, '#mindText')) && await sp.isVisible('#mindCard')), await text(sp, '#mindText'));
+  check('...it speaks first about it, above Log a Transaction', await until(async()=> /Boss/.test(await text(sp, '#mindText')) && await sp.isVisible('#mindCard')), await text(sp, '#mindText'));
   await sp.screenshot({ path: path.join(OUT, 'brief-corner.png') });
   await sp.click('#mindBtn');
   check('...and in Ask Ledger, once', await until(async()=> toldBrief.test(await text(sp, '#askLog'))) && (await sp.$$('#askLog .ask-it')).length === 1, await text(sp, '#askLog'));
@@ -728,15 +729,15 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.evaluate(()=> document.querySelectorAll('[data-theme]').forEach(e => { e.dataset.was = e.getAttribute('data-theme'); e.setAttribute('data-theme', 'night'); })); await wait(300);
   await op.screenshot({ path: path.join(OUT, 'settings-list-dark.png') });
   await op.evaluate(()=> document.querySelectorAll('[data-was]').forEach(e => { e.setAttribute('data-theme', e.dataset.was); delete e.dataset.was; }));
-  await sp.evaluate(()=> scrollTo(0, 900)); await wait(300);
+  const tallPc = sp.viewportSize(); await sp.setViewportSize({ width: tallPc.width, height: 500 }); await wait(300); await sp.evaluate(()=> scrollTo(0, 900)); await wait(300); // (shorter than the page)
   const barAt = p => p.evaluate(()=>{ const b = document.querySelector('.top-bar'), r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { y: scrollY, top: Math.round(r.top), over: b.contains(at), out: document.getElementById('signOutBtn').getBoundingClientRect().top > 0 }; });
   const pcBar = await barAt(sp); await sp.screenshot({ path: path.join(OUT, 'bar-pc.png') });
   check('on a computer the Ledger bar stays on top while scrolling, with the page behind it', pcBar.y > 0 && pcBar.top === 0 && pcBar.over && pcBar.out, JSON.stringify(pcBar));
   // (Moved by hand: Playwright's own hover scrolls the page first.)
   await sp.evaluate(()=>{ window._sc = []; addEventListener('scroll', ()=> _sc.push([scrollY, document.documentElement.scrollHeight, document.documentElement.className])); });
-  const logo = await sp.evaluate(()=>{ const r = document.getElementById('sideMenuBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
-  await sp.mouse.move(700, 500); await wait(900); await sp.mouse.move(logo[0], logo[1], { steps: 8 }); await wait(700); const withMenu = Object.assign(await barAt(sp), { open: await sp.evaluate(()=> document.documentElement.classList.contains('side-open')), sc: await sp.evaluate(()=> _sc.slice(0, 4)) }); check('...and stays put when the menu opens', withMenu.open && withMenu.top === 0 && withMenu.y === pcBar.y, JSON.stringify(withMenu));
-  if(await sp.isVisible('#sideDrawer')){ await sp.keyboard.press('Escape'); await wait(400); } await sp.evaluate(()=> scrollTo(0, 0));
+  const logo = await sp.evaluate(()=>{ const r = document.getElementById('filterToggle').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await sp.mouse.click(logo[0], logo[1]); await wait(700); const withMenu = Object.assign(await barAt(sp), { open: await sp.evaluate(()=> document.documentElement.classList.contains('side-open')), sc: await sp.evaluate(()=> _sc.slice(0, 4)) }); check('...and stays put when the menu opens', withMenu.open && withMenu.top === 0 && withMenu.y === pcBar.y, JSON.stringify(withMenu));
+  if(await sp.isVisible('#sideDrawer')){ await sp.keyboard.press('Escape'); await wait(400); } await sp.evaluate(()=> scrollTo(0, 0)); await sp.setViewportSize(tallPc);
   await op.click('#settingsCapital'); check('the figure on top opens Capital', await until(()=> op.isVisible('#takeBtn')));
   await wait(400); await op.screenshot({ path: path.join(OUT, 'settings-capital-page.png') });
   await leaveSettings(op); await wait(300);
