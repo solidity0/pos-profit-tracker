@@ -6,6 +6,10 @@
     --radius: 18px;
     --radius-sm: 12px;
     --app-zoom: 1;
+    /* What Aa takes off, and what puts it back: the icon rows and the edges of the page keep their
+       size and place when Aa is on. Only what is between them gets smaller. */
+    --aa: 1; --keep: 1;
+    --page-w: 720px; /* Settings, Tips, Activity and Performance Overview */
     --profit: #34D399;
     --chart-up: #13A874; --chart-down: #FF3B30; /* bar colours, checked against the dark card */
     --deepgreen: #16A34A; --deepgreen-tint: rgba(22,163,74,0.13);
@@ -74,7 +78,7 @@
   }
   h1,h2,h3, .display{ font-family: 'Space Grotesk', sans-serif; }
   .num{ font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
-  .wrap{ max-width: 560px; margin: 0 auto; padding: 28px 18px 8px; zoom: var(--app-zoom); }
+  .wrap{ max-width: calc(680px * var(--keep)); margin: 0 auto; padding: calc(28px * var(--keep)) calc(18px * var(--keep)) 8px; zoom: var(--app-zoom); }
   .text-size-toggle{ min-width:34px; height:34px; padding:0 8px; border-radius:10px; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:12.5px; transition: background 0.15s, border-color 0.15s; }
   .text-size-toggle:hover{ border-color: var(--theme); color: var(--theme-soft); }
   .text-size-toggle[aria-pressed="true"]{ background: var(--theme); border-color: var(--theme); color: var(--theme-text); }
@@ -87,24 +91,57 @@
   .top-bar{ display:flex; align-items:center; justify-content:space-between; gap: 12px; position: sticky; top: 0; z-index: 800; background: var(--bg);
     margin: -12px -18px 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 10px; }
   .top-bar::after{ content:''; position:absolute; left:0; right:0; top:100%; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events:none; }
-  html{ scroll-padding-top: calc(80px * var(--app-zoom, 1)); }
+  html{ scroll-padding-top: calc(80px * var(--app-zoom, 1) * var(--keep)); }
   header.top .brand{ display:flex; align-items:center; gap:10px; min-width:0; }
   .top-right{ position: relative; display:flex; align-items:center; gap: 8px; flex-shrink:0; }
   #topNote{ position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 250px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); text-align: center; }
   #topNote:empty{ display: none; }
   /* The shop card: its name beside the connection and date, then who's signed in beside Shops. Each
      is a row of its own (the empty line between them breaks it), so a long name never moves the other. */
-  .top-context{ display:flex; flex-wrap: wrap; align-items:center; gap: 6px 12px; margin: 4px 0 18px; padding: 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
+  .top-context{ display:flex; align-items: stretch; gap: 6px 12px; margin: 4px 0 18px; padding: 14px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-sm); }
   .top-context:has(#whoLabel:empty){ display:none; }
-  .top-context::before{ content:''; order: 3; flex: 0 0 100%; height: 0; }
-  .top-context .who{ display: contents; }
-  .top-context .who-biz{ order: 1; flex: 1 1 0; min-width: 0; }
-  .top-context .top-meta{ order: 2; margin-left: auto; }
-  .top-context .who-person{ order: 4; flex: 1 1 0; min-width: 0; }
-  .shops-btn{ order: 5; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; width: 86px; height: 28px; padding: 0; border: none; border-radius: 999px; background: var(--text); color: var(--surface); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; position: relative; }
+  /* Staff phones: two columns of 28px lines, who is signed in over the business name, and Connected
+     over the date. The first lines sit level, and so do the last. */
+  @media (max-width: 599px){
+    .top-context .who{ flex: 1 1 0; flex-direction: column-reverse; justify-content: space-between; gap: 2px; }
+    .top-context .who > :only-child{ margin-bottom: auto; }
+    .top-context .who-biz{ padding: 3px 0; }
+    .top-context .who-person{ min-height: 28px; }
+    .top-context .top-meta{ justify-content: space-between; gap: 2px; }
+    .top-context .top-meta > :is(.sync-badge, .today){ display: flex; align-items: center; min-height: 28px; }
+  }
+  /* Anything wider: the names on the left, a message from Ledger in the middle (on a computer), and on
+     the right the badge and Shops beside Connected and the date. */
+  @media (min-width: 600px){
+    .top-context{ display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 5px 8px; min-height: 84px; }
+    .top-context :is(.who, .who-person, .top-meta){ display: contents; }
+    .top-context .who-name{ grid-area: 1 / 1; align-self: end; font-size: 13px; line-height: 1.3; }
+    .top-context .who-biz{ grid-area: 2 / 1; align-self: start; }
+    .top-context .role-chip{ grid-area: 1 / 3 / 3 / 4; align-self: center; margin-left: 10px; }
+    .top-context .shops-btn{ grid-area: 1 / 4 / 3 / 5; align-self: center; }
+    .top-context .sync-badge{ grid-area: 1 / 5; align-self: end; justify-self: end; margin-left: 10px; }
+    .top-context .today{ grid-area: 2 / 5; align-self: start; margin: 3px 0 0 10px; }
+  }
+  .shops-btn{ display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; width: 86px; height: 28px; padding: 0; border: none; border-radius: 999px; background: var(--text); color: var(--surface); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; position: relative; }
   .shops-btn::after{ content:''; position: absolute; inset: -9px -8px; } /* easier to tap than it looks */
   .shops-btn[hidden], .bell-btn[hidden]{ display: none; }
   .shops-btn svg{ width: 15px; height: 15px; }
+  /* On an owner's phone the badge and Shops share the first line, half each. Below them the owner's
+     name is over the business name; a business name of two lines (.long) has the left side to itself,
+     and the owner's name goes under Connected. */
+  @media (max-width: 599px){
+    .top-context.own{ display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; }
+    .top-context.own :is(.who, .who-person, .top-meta){ display: contents; }
+    .top-context.own :is(.role-chip, .shops-btn){ grid-area: 1 / 1 / 2 / 3; width: calc(50% - 5px); min-width: 0; height: 34px; margin-bottom: 7px; font-size: 12.5px; }
+    .top-context.own .shops-btn{ justify-self: end; }
+    .top-context.own .who-name{ grid-area: 2 / 1; font-size: 13px; line-height: 1.3; }
+    .top-context.own .who-biz{ grid-area: 3 / 1; padding: 0; }
+    .top-context.own .sync-badge{ grid-area: 2 / 2; justify-self: end; min-height: 0; }
+    .top-context.own .today{ grid-area: 3 / 2; justify-self: end; min-height: 0; }
+    .top-context.own.long .who-biz{ grid-area: 2 / 1 / 5 / 2; }
+    .top-context.own.long .who-name{ grid-area: 3 / 2; justify-self: end; max-width: 120px; font-size: 12px; }
+    .top-context.own.long .today{ grid-area: 4 / 2; }
+  }
   /* What is chosen is outlined in black or white, never in the browser's own colour. Any rule of its own comes first. */
   :where(input, textarea, select, button, a, summary, [tabindex]):where(:focus-visible){ outline: 2px solid var(--text); outline-offset: 1px; }
   .ask-form input:focus, .mail-box:focus, .teach :is(input, textarea):focus{ border-color: var(--text); outline: none; }
@@ -177,6 +214,7 @@
      which reliably correlate with the page's overall viewport width. */
   .field input:not([type="checkbox"]){ width:100%; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); caret-color: var(--text); font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums; font-size: calc(16px / var(--app-zoom, 1)); font-weight:500; padding: 12px 13px; border-radius: var(--radius-sm); outline: none; transition: border-color 0.15s; -webkit-appearance: none; appearance: none; box-sizing: border-box; text-align: center; }
   .field input[type="checkbox"]{ width:19px; height:19px; margin:0; accent-color: var(--theme); -webkit-appearance: checkbox; appearance: checkbox; }
+  input::placeholder{ text-overflow: ellipsis; } input:placeholder-shown{ text-overflow: ellipsis; }
   .field input::placeholder{ color: var(--muted-2); }
   .field input:focus{ border-color: var(--theme); }
   #customStartDate, #customEndDate{ color-scheme: dark; }
@@ -206,7 +244,7 @@
      vertically via CSS order (DOM order stays untouched, so mobile is unaffected).
      Scoped entirely to min-width: 1024px so the phone/mobile layout above is untouched. */
   @media (min-width: 1024px){
-    .wrap{ max-width: 100%; width: 100%; padding: 28px 32px 8px; }
+    .wrap{ max-width: 100%; width: 100%; padding: calc(28px * var(--keep)) calc(32px * var(--keep)) 8px; }
     .top-bar{ margin-left: -32px !important; margin-right: -32px !important; padding-left: 32px !important; padding-right: 32px !important; }
     /* Log a Transaction, Transaction Log, Daily Reports and Pending: side by side, or two by two in a narrower window. */
     .dashboard-row{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; padding-bottom: 10px; }
@@ -215,9 +253,13 @@
       min-width: 0;
       margin-bottom: 0;
     }
-    /* The open Transaction Log matches the Log a Transaction card's height (measured by the page) and scrolls inside. */
-    #txLogCard:has(#logContent[style*="block"]){ height: var(--entry-card-h, auto); display:flex; flex-direction:column; }
-    #txLogCard:has(#logContent[style*="block"]) #logContent{ flex:1; min-height:0; max-height:none; }
+    /* The other three, when open, are as tall as Log a Transaction (measured by the page) and scroll inside. */
+    #txLogCard:has(#logContent[style*="block"]), #countCard:has(#countContent[style*="block"]), #pendingCard:has(#pendingContent[style*="block"]){ height: var(--entry-card-h, auto); display:flex; flex-direction:column; }
+    :is(#txLogCard, #countCard, #pendingCard) > .log-toggle{ flex: none; }
+    :is(#logContent, #countContent, #pendingContent)[style*="block"]{ flex:1; min-height:0; max-height:none; overflow-y: auto; scrollbar-width: none; }
+    :is(#countContent, #pendingContent)::-webkit-scrollbar{ display: none; }
+    /* What is further down fades out at the foot of the card; at the end there is only a gap there. */
+    :is(#logContent, #countContent, #pendingContent)::after{ content: ''; position: sticky; bottom: 0; z-index: 3; display: block; height: 30px; background: linear-gradient(transparent, var(--surface)); pointer-events: none; }
     /* Settings open as a dropdown of the same height, scrolling inside; the full-screen
        button (top left) opens them full screen. */
     #settingsCard.settings-open-inline:not(.settings-full){ height: var(--entry-card-h, auto); display:flex; flex-direction:column; position:relative; }
@@ -242,7 +284,7 @@
       align-self: stretch;
     }
     /* Visual reorder only — DOM order is unchanged, so mobile stacking is unaffected. */
-    #txLogCard{ order: 1; margin-bottom: 18px; }
+    #txLogCard{ order: 1; } .dashboard-row > .stack-col > #txLogCard{ margin-bottom: 0; }
     #safetyCard{ order: 2; margin-bottom: 0; }
     .dashboard-row > #settingsCard{ order: 3; }
     .dashboard-row > .cash-card{ order: 2; }
@@ -426,6 +468,8 @@
   .settings-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; border-radius: 14px; }
   @media (hover: hover){ .settings-row:hover{ background: var(--surface-2); } }
   .settings-row:active{ background: var(--surface-2); }
+  /* The narrowest phones: the longest names stand alone, without the few words beside them. */
+  @media (max-width: 350px){ .settings-row{ gap: 10px; padding-left: 12px; padding-right: 12px; } :is(#setValMoves, #setValRates){ display: none; } .settings-row:has(#setValMoves, #setValRates) svg:last-child{ margin-left: auto; } }
   /* The one figure an owner looks for first. */
   .settings-capital{ display: block; width: 100%; margin: 0 0 20px; padding: 16px 12px; border: none; border-radius: 16px; text-align: center; cursor: pointer; color: var(--profit); background: color-mix(in srgb, var(--profit) 13%, var(--bg)); font-family:'Inter',sans-serif; -webkit-tap-highlight-color: transparent; }
   .settings-capital.below{ color: var(--loss); background: color-mix(in srgb, var(--loss) 11%, var(--bg)); }
@@ -548,9 +592,9 @@
   .calc-expand:hover, .settings-expand:hover{ color: var(--text); border-color: var(--mp); }
   /* Full-screen Educational & Safety Tips (like Settings). */
   :is(#safetyCard, #activityCard, #perfCard).tips-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; height:auto !important; border:none; border-radius:0; box-shadow:none; background: var(--bg);
-    display:flex !important; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-  :is(#safetyCard, #activityCard, #perfCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width:720px; padding-bottom: 8px; }
+    display:flex !important; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)) calc(16px * var(--keep)) calc(env(safe-area-inset-bottom, 0px) + 12px); }
+  :is(#safetyCard, #activityCard, #perfCard).tips-full .tips-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width: var(--page-w); margin: 0 auto 14px; flex:none; }
+  :is(#safetyCard, #activityCard, #perfCard).tips-full :is(#safetyContent, #activityContent, #summaryContent){ flex:1; min-height:0; max-height:none !important; overflow-y:auto !important; overscroll-behavior: contain; margin: 0 auto !important; width:100%; max-width: calc(var(--page-w) * var(--keep)); padding-bottom: 8px; }
   /* Month against last month (Performance Overview). */
   .month-head{ text-align: center; margin: 2px 0 14px; }
   .month-head strong{ display: block; font-family: 'Space Grotesk', sans-serif; font-size: 21px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -626,13 +670,14 @@
   .activity-empty{ color: var(--muted); font-size: 12.5px; padding: 6px 2px; }
   .provider-filter.activity-kind{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .provider-filter.activity-kind button{ flex: 1 1 auto; padding: 9px 10px; }
+  @media (max-width: 480px){ .provider-filter.activity-kind button{ flex-basis: 30%; } } /* three, then two */
   .provider-filter.activity-range{ grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
   .activity-range button{ padding: 9px 2px; font-size: 11.5px; }
   /* Full-screen settings. */
   #settingsCard.settings-full{ position:fixed; inset:0; z-index:1000; margin:0 !important; max-width:none !important; min-width:0 !important; width:auto; border:none; border-radius:0; box-shadow:none; background: var(--bg);
-    display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-  #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width:720px; margin: 0 auto 14px; flex:none; }
-  #settingsCard.settings-full .settings-gate{ flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width:720px; margin:0 auto; }
+    display:flex; flex-direction:column; padding: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)) calc(16px * var(--keep)) calc(env(safe-area-inset-bottom, 0px) + 12px); }
+  #settingsCard.settings-full .settings-topbar{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:12px; width:100%; max-width: var(--page-w); margin: 0 auto 14px; flex:none; }
+  #settingsCard.settings-full .settings-gate{ flex:1; min-height:0; display:flex; flex-direction:column; width:100%; max-width: calc(var(--page-w) * var(--keep)); margin:0 auto; }
   #settingsCard.settings-full #settingsContent{ flex:1; min-height:0; max-height:none; overflow-y:auto; overscroll-behavior: contain; margin-top: 0; padding-bottom: 8px; }
   /* The page behind the calculator is left scrollable (and given a little extra length) on
      purpose: on an iPhone, a swipe up then lets Safari shrink its address bar and toolbar,
@@ -646,11 +691,15 @@
   .calc-topbar-title{ grid-column: 2; text-align: center; }
   /* The top bar, the same on every page: the logo (home) on the left, then the pages (without the
      one that is open), Notifications, Aa, day/dark and Sign out, and the X where there is one.
-     All one size, the logo's: 42px, or as big as lets all nine stand in one row on a phone.
-     Room is measured in the bar itself, so the smaller text size (Aa) counts too. */
-  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind{ container-type: inline-size; --tile: min(42px, (100cqw - 32px) / 9); --tile-gap: clamp(4px, (100cqw - 378px) / 8, 8px); }
-  /* On a computer Calculator, Performance Overview and Ask Ledger stand in it too. */
-  @media (min-width: 1024px){ .side-head{ --tile: min(42px, (100cqw - 40px) / 11); --tile-gap: clamp(4px, (100cqw - 462px) / 10, 8px); } .mind{ container-type: normal; } }
+     All one size, the logo's: 43px, or as big as lets all nine stand in one row on a phone.
+     Aa leaves these rows alone (--keep). */
+  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ zoom: var(--keep); }
+  .top-right .mind-row{ zoom: 1; }
+  /* --n: how many stand in the row (staff have two pages fewer). They fill it, up to a size. */
+  .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 48px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 12px); }
+  /* From 600px across there is room for those three too: twelve, from one edge to the other. */
+  @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --n: calc(12 - var(--fewer, 0)); --most: 60px; --sign: .52; } }
+  @media (min-width: 1024px){ .side-head{ --n: calc(11 - var(--fewer, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
   .top-nav{ display: contents; }
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
@@ -660,25 +709,41 @@
   @media (hover: hover){ :is(.top-nav button, .mind-btn):hover{ background: var(--surface-3); border-color: var(--muted); } }
   .top-right :is(.top-nav button, .theme-toggle, .text-size-toggle, .signout-btn, .home-btn), .mind-btn, .top-bar .brand-btn .brand-mark, :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tile); min-width: 0; height: var(--tile); padding: 0; border-radius: calc(var(--tile) * .3); -webkit-tap-highlight-color: transparent; }
-  :is(.top-right :is(.top-nav button, .theme-toggle), .mind-btn) svg{ flex: none; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); }
+  :is(.top-right :is(.top-nav button, .theme-toggle), .mind-btn) svg{ flex: none; width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
   .top-right :is(.theme-toggle, .signout-btn, .text-size-toggle:not([aria-pressed="true"])):not(:hover, .armed){ color: var(--text); background: var(--surface-2); }
+  .top-right .text-size-toggle{ font-size: calc(var(--tile) * .38); }
   .home-btn{ margin-right: auto; border: none; background: none; cursor: pointer; }
   .home-btn .brand-mark{ width: 100%; height: 100%; border-radius: inherit; }
   #activityToggle.live::after{ content: ''; position: absolute; top: 15%; right: 15%; width: 8px; height: 8px; border-radius: 50%; background: var(--profit); box-shadow: 0 0 0 2px var(--surface-2); }
   /* Sign out is an icon like the others, and says so in words to confirm. */
   .top-right .signout-btn:not(.armed){ font-size: 0; }
-  .top-right .signout-btn:not(.armed)::before{ content: ''; width: calc(var(--tile) * .46); height: calc(var(--tile) * .46); background: currentColor; -webkit-mask: var(--out) center/contain no-repeat; mask: var(--out) center/contain no-repeat;
+  .top-right .signout-btn:not(.armed)::before{ content: ''; width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); background: currentColor; -webkit-mask: var(--out) center/contain no-repeat; mask: var(--out) center/contain no-repeat;
     --out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5.500A1.500 1.500 0 0 0 4 5.500v13A1.500 1.500 0 0 0 5.500 20H10M15 8l4 4-4 4M19 12H9.500'/%3E%3C/svg%3E"); }
   .top-right .signout-btn.armed{ width: auto; padding: 0 11px; }
-  @container (max-width: 480px){ .top-right:has(.signout-btn.armed) .top-nav{ display: none; } }
-  :is(.calc-topbar, .side-head):has(> .top-right){ display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 12px 0 !important; }
+  @container (max-width: 640px){ .top-right:has(.signout-btn.armed) .top-nav{ display: none; } }
+  :is(.calc-topbar, .side-head):has(> .top-right){ display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 8px 0 !important; margin-bottom: 14px !important; }
   :is(.calc-topbar, .side-head) > .top-right{ grid-column: 1; grid-row: 1; }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
-  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; text-align: center; }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; display: grid; place-items: center; min-height: min(44px, var(--tile)); text-align: center; }
+  :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
   /* The arrow back to the Settings list stands beside the page's title. */
-  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; }
-  /* Performance Overview has all four page icons in its row, so its X stands beside the title. */
-  #perfCard .calc-topbar:has(> .top-right) > .calc-back{ grid-row: 2; grid-column: 1 / -1; justify-self: end; margin: 0; position: relative; z-index: 1; }
+  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; width: min(44px, var(--tile)); height: min(44px, var(--tile)); } .calc-topbar > .settings-page-back svg{ max-width: 24px; max-height: 24px; }
+  /* On a phone the X of Performance Overview and of the Calculator is at the bottom, by the thumb. */
+  .mind-row > .calc-back, .calc-foot > .calc-back{ width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+  :is(.mind-row, .calc-foot) > .calc-back svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
+  html:not(:has(#perfCard.tips-full)) .mind-row > .calc-back{ display: none; }
+  .calc-foot{ display: flex; justify-content: center; flex: none; align-self: stretch; margin: 14px 2px 0; } .calc-foot:empty{ display: none; }
+  @media (max-width: 599px){ #calcCard.calc-full .calc-topbar{ min-height: 36px; } }
+  /* On a computer the row is bigger and stands together in the middle, the logo first, as wide as the pages below it. */
+  @media (min-width: 1024px){
+    .top-bar, .calc-topbar:has(> .top-right){ --tile: 60px; --tile-gap: 10px; --sign: .5; }
+    :root{ --page-w: 830px; }
+    .top-bar{ justify-content: center; gap: var(--tile-gap); }
+    .top-bar:not(:has(> .top-right)) .brand{ margin-right: calc(var(--row, 0px) + var(--tile-gap)); }
+    .calc-topbar:has(> .top-right){ grid-template-columns: auto auto !important; justify-content: center; }
+    .calc-topbar .home-btn{ margin-right: 0; }
+    html{ scroll-padding-top: calc(100px * var(--app-zoom, 1) * var(--keep)); }
+  }
   /* These live beside the Filter, and show only when open. */
   #sideCards > :is(#settingsCard:not(.settings-full), :is(#safetyCard, #activityCard, #perfCard):not(.tips-full)){ display: none; }
   .calc-back{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding: 0; border-radius: 12px; border:1.5px solid var(--line-soft); background: var(--surface-2); color: var(--text); font-family:'Inter',sans-serif; font-weight:600; font-size:14px; cursor:pointer; -webkit-tap-highlight-color: transparent; }
@@ -831,7 +896,8 @@
   .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
   .count-tabs button{ padding: 9px 2px; }
   .count-tabs small{ display: block; margin-top: 3px; font-size: 9.5px; font-weight: 500; opacity: 0.75; line-height: 1.35; }
-  .count-tabs small span{ display: inline-block; white-space: nowrap; }
+  .count-tabs small span{ display: block; white-space: nowrap; } /* two short lines on every tab, so all four match */
+  @media (max-width: 350px){ .count-tabs button{ padding-left: 0; padding-right: 0; font-size: 11px; letter-spacing: -.02em; } }
   .count-line small{ display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 2px; }
   .count-line strong{ text-align: right; }
   /* What customers owe is in red: the Pending heading and total, and its line in the reports. */
@@ -985,6 +1051,7 @@
   .log-day-group .log-item:last-child{ border-bottom:none; }
   .log-item{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding: 13px 0; border-bottom: 1px solid var(--line-soft); gap: 0 12px; }
   .log-main{ display:flex; align-items:center; gap:12px; min-width:0; width:100%; padding:0; border:0; background:transparent; color:inherit; text-align:left; font:inherit; cursor:pointer; border-radius:6px; }
+  @media (max-width: 350px){ .log-item, .log-main{ gap: 0 8px; } .log-main .log-icon{ width: 26px; height: 26px; } .log-left .amountline > span{ white-space: normal !important; } }
   .log-main:focus-visible{ outline:2px solid var(--theme); outline-offset:3px; }
   .log-main:hover .log-expand-mark{ color:var(--theme-soft); }
   .log-main .log-right{ margin-left:auto; }
@@ -1136,10 +1203,10 @@
   /* The page behind the menu is dimmed and blurred so its card lines don't show through. */
   .side-backdrop{ position: fixed; inset: 0; z-index: 890; background: rgba(0,0,0,0.72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s; }
   html.side-open .side-backdrop{ opacity: 1; visibility: visible; }
-  .side-drawer{ position: fixed; top: 0; bottom: 0; left: calc(-1 * min(520px, 92vw / var(--app-zoom, 1)) - 24px); width: min(520px, 92vw / var(--app-zoom, 1)); z-index: 900;
+  .side-drawer{ position: fixed; top: 0; bottom: 0; left: calc(-1 * min(600px * var(--keep), 92vw / var(--app-zoom, 1)) - 24px); width: min(600px * var(--keep), 92vw / var(--app-zoom, 1)); z-index: 900;
     background: var(--bg); border-right: 1px solid var(--line-soft); box-shadow: 12px 0 40px -18px rgba(0,0,0,0.7);
     overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; visibility: hidden;
-    padding: calc(env(safe-area-inset-top, 0px) + 14px) 14px calc(env(safe-area-inset-bottom, 0px) + 20px);
+    padding: calc(env(safe-area-inset-top, 0px) + 14px * var(--keep)) calc(14px * var(--keep)) calc(env(safe-area-inset-bottom, 0px) + 20px);
     transition: left .25s ease, visibility .25s; }
   .side-drawer.open{ left: 0; visibility: visible; }
   .side-head{ display:flex; align-items:center; gap: 10px; margin-bottom: 14px; }
@@ -1309,6 +1376,10 @@
   .who-name{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who-person .role-chip{ display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 86px; height: 28px; font-size: 10.5px; }
   .role-chip{ font-size: 9.5px; font-weight:800; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--mp-tint); color: var(--mp-soft); border: 1px solid rgba(59,124,255,0.35); white-space:nowrap; }
+  button.role-chip{ position: relative; font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: border-color .15s, transform .1s; }
+  button.role-chip::after{ content:''; position: absolute; inset: -9px -4px; } /* easier to tap than it looks */
+  button.role-chip:active{ transform: scale(.97); } @media (hover: hover){ button.role-chip:hover{ border-color: var(--mp-soft); } }
+  button.role-chip:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   .role-chip.staff{ background: rgba(248,250,252,0.08); color: var(--text); border-color: var(--line-soft); }
   .sync-badge{ display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 1.2; font-weight:700; color: var(--accent); white-space:nowrap; }
   .sync-badge::before{ content:''; width: 6px; height: 6px; border-radius: 3px; background: currentColor; }
@@ -1401,29 +1472,40 @@
   /* The mind, in the corner: under every full page (900 and up), over the page itself. */
   /* Its centre is over the last of the five buttons in the phone browser's own bar, at any text size. */
   .mind{ position: fixed; left: 18px; right: 18px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 850; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; transition: visibility 0s .8s, opacity .2s .8s; } .mind[hidden], .mind-card[hidden]{ display: none; } .mind > *{ pointer-events: auto; }
-  /* On a phone the bottom row stands together in the middle, the size of the icons at the top, any message from Ledger above it. On a computer it is in the top row. */
+  /* On a phone the bottom row stands together in the middle, the size of the icons at the top. On anything wider it is in the top row. */
   .top-right .mind-row{ display: contents; } .mind > .mind-row .mind-btn{ box-shadow: 0 6px 18px rgba(0,0,0,.22); }
   .mind-row{ display: flex; flex: none; justify-content: center; gap: var(--tile-gap); pointer-events: none !important; } .mind-row > *{ pointer-events: auto; } .mind-btn[hidden]{ display: none; }
   /* Calculator and Performance Overview are pages of their own, seen only when open. Performance
-     Overview is under the Filter, the bottom row and the messages, which all show over it. */
+     Overview is under the Filter and the bottom row, which show over it. */
   #calcCard:not(.calc-full), #perfCard:not(.tips-full){ display: none !important; }
   .stack-col:has(> #perfCard){ display: contents !important; }
   #perfCard.tips-full{ z-index: 840; }
-  #perfCard.tips-full #summaryContent{ padding-bottom: 84px; }
+  #perfCard.tips-full #summaryContent{ padding-bottom: calc(84px * var(--keep)); }
   html:has(#perfCard.tips-full), html:has(#perfCard.tips-full) body{ overflow: hidden; } html:has(#perfCard.tips-full) body{ overflow: clip; }
-  .mind-card{ position: relative; width: min(310px, calc(100vw / var(--app-zoom, 1) - 32px)); border: 1.5px solid var(--line-soft); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 10px 34px rgba(0,0,0,.24); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
+  /* A message from Ledger is a card on the page, between the shop and Log a Transaction. */
+  .mind-card{ position: relative; margin: 0 0 18px; border: 1px solid var(--line-soft); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); animation: mind-in .28s cubic-bezier(.22,.8,.3,1); }
   .mind-open{ display: block; width: 100%; padding: 14px 52px 16px 14px; border: none; border-radius: inherit; background: none; color: inherit; font: 500 14.5px/1.45 'Inter', sans-serif; text-align: left; overflow-wrap: anywhere; cursor: pointer; } .mind-open small{ display: block; margin-top: 6px; color: var(--muted-strong); font-size: 12.5px; } .mind-open small[hidden]{ display: none; }
   .mind-from{ display: flex; align-items: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted-strong); } .mind-from b{ color: var(--text); } .mind-face{ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--surface); } .mind-face svg{ width: 17px; height: 17px; }
   .mind-x{ position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none; background: none; color: var(--text); cursor: pointer; } .mind-x svg{ width: 16px; height: 16px; }
   .mind-btn:focus-visible, .mind-open:focus-visible, .mind-x:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   /* On a computer it sits beside the button, below the Calculator's keys. */
-  @media (min-width: 1024px){ .mind{ left: auto; right: 32px; } .wrap:has(#mind:not([hidden])){ padding-bottom: 24px !important; } #perfCard.tips-full #summaryContent{ padding-bottom: 16px; } .mind-card{ width: 400px; } .mind-open{ padding-top: 11px; padding-bottom: 12px; } .mind-from{ margin-bottom: 6px; } }
-  @keyframes mind-in{ from{ opacity: 0; transform: translateY(10px); } }
+  @media (min-width: 600px){ .wrap:has(#mind:not([hidden])){ padding-bottom: 24px; } #perfCard.tips-full #summaryContent{ padding-bottom: 16px; } }
+  /* On a computer it stands in the middle of the shop card, where there is room: nothing on the page moves for it. */
+  @media (min-width: 1024px){
+    .wrap:has(#mind:not([hidden])){ padding-bottom: 24px !important; }
+    .top-context{ position: relative; min-height: 98px; }
+    .top-context > .mind-card{ grid-area: 1 / 2 / 3 / 3; align-self: center; width: clamp(280px, 37vw, 420px); margin: 0 0 0 10px; border-radius: 14px; background: var(--surface-2); box-shadow: none; }
+    @media (min-width: 1280px){ /* room enough to stand in the very middle */
+      .top-context > .mind-card{ grid-area: auto; position: absolute; inset: 0; width: min(640px, 44%); height: fit-content; max-height: calc(100% - 12px); margin: auto; } .top-context :is(.who-name, .who-biz){ max-width: calc(28vw / var(--app-zoom, 1) - 50px); } }
+    .mind-open{ display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 3px 12px; padding: 9px 50px 10px 14px; line-height: 1.35; } .mind-from{ display: contents; } .mind-face{ grid-row: 1 / 3; } .mind-open small{ grid-area: 1 / 3; margin: 0; }
+    #mindText{ grid-area: 2 / 2 / 3 / 4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  }
+  @keyframes mind-in{ from{ opacity: 0; transform: translateY(-8px); } }
   @media (prefers-reduced-motion: reduce){ .mind-card{ animation: none; } }
   /* Room under the last card, and out of the way of the keyboard while something is typed. It comes back a moment later, never
      under a finger that is pressing a button. */
-  .wrap:has(#mind:not([hidden])){ padding-bottom: 84px; }
-  @media (max-width: 700px){ .wrap:has(input:not([type="checkbox"]):not([type="date"]):focus, textarea:focus) .mind{ visibility: hidden; opacity: 0; transition: none; } }
+  @media (max-width: 599px){ .wrap:has(#mind:not([hidden])){ padding-bottom: calc(84px * var(--keep)); } }
+  @media (max-width: 700px){ html:not(:has(#perfCard.tips-full)) .wrap:has(input:not([type="checkbox"]):not([type="date"]):focus, textarea:focus) .mind{ /* (never on Performance Overview: its X is there) */ visibility: hidden; opacity: 0; transition: none; } }
   .story-days{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
   .story-days button{ min-height: 46px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: none; color: var(--text); font: 700 13.5px 'Inter', sans-serif; cursor: pointer; }
   .story-days button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); }
@@ -1477,6 +1559,7 @@
   .new-rates input{ width: 100%; height: 44px; padding: 0 8px; border: 1.5px solid var(--line-soft); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 600 16px 'Inter', sans-serif; text-align: center; }
   .new-rates input:focus{ outline: none; border-color: var(--text); }
   .bell-row b, .bell-row small, .bell-row .named > :first-child{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 350px){ .bell-row b{ white-space: normal; } }
   .bell-row .named{ display: flex; gap: .27em; } .bell-row .named > :last-child{ flex: none; }
   .bell-ic{ display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: var(--surface-3); color: var(--text); }
   .bell-ic svg{ width: 18px; height: 18px; }
