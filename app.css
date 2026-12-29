@@ -271,6 +271,13 @@
     /* Once a card has no more to scroll (or nothing at all), the wheel moves the page. */
     .scroll-panel{ overscroll-behavior: auto; }
     #entryBody.is-combo{ max-height: calc(var(--entry-body-h, 100000px) * 1.07); } /* Withdraw+Transfer: 7% taller */
+    /* Where the window is tall enough for the form and its button, the four end at its foot (fitTables). */
+    @media (min-width: 1280px){
+      .tables-fit #entryBody, .tables-fit #entryBody.is-combo{ box-sizing: border-box; height: var(--entry-fit); max-height: none; }
+      .tables-fit .dashboard-row{ padding-bottom: 0; }
+      .tables-fit body{ padding-bottom: 0; } .tables-fit .wrap{ padding-bottom: 0 !important; } .tables-fit #appWrap > .legal-footer{ margin: 10px 0; }
+      .tables-fit #entryBody::after{ content: ''; position: sticky; bottom: 0; z-index: 3; display: block; height: 24px; background: linear-gradient(transparent, var(--surface)); pointer-events: none; }
+    }
     .dashboard-row > .stack-col{
       display: flex;
       flex-direction: column;
@@ -464,6 +471,14 @@
   .settings-row svg:last-child{ width: 15px; height: 15px; color: var(--muted); stroke-width: 2.4; }
   .settings-row-title{ flex: none; white-space: nowrap; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
   .settings-row-value{ flex: 1 1 0; min-width: 0; text-align: right; font-size: 12.5px; font-weight: 500; line-height: 1.3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The terminals in use: their tiles, each half under the next, its letter in the part that shows. */
+  .term-stack{ display: flex; align-items: center; justify-content: flex-end; }
+  .term-stack .provider-avatar{ flex: none; box-sizing: border-box; width: 26px; height: 26px; margin: 0; border: none; border-radius: 8px; box-shadow: 0 0 0 2px var(--surface); }
+  .term-stack .provider-avatar + .provider-avatar{ margin-left: -10px; }
+  .term-stack .provider-avatar.letter:has(+ .provider-avatar){ padding-right: 12px; }
+  .term-stack .provider-avatar.ring{ padding: 4px; }
+  .term-stack .provider-avatar.ring svg:last-child{ width: 100%; height: 100%; }
+  .term-stack .more{ margin-left: 8px; }
   .settings-row:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; border-radius: 14px; }
   @media (hover: hover){ .settings-row:hover{ background: var(--surface-2); } }
   .settings-row:active{ background: var(--surface-2); }
@@ -521,8 +536,12 @@
   .settings #setCatMoves .move-list:not(:empty){ margin-bottom: 14px; }
   /* Figures that save by themselves: a pencil, then a green tick once a new one is in,
      until it's tapped again or the page is left. */
-  .settings :is(#setCatRates, #setCatFees) .settings-box .field > input:not([type="checkbox"]):not(:disabled){ flex: none; width: 108px; margin-left: auto; padding: 0 10px 0 26px; font-size: 16px; text-align: center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238A8F9C' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 8px center; background-size: 14px; font-weight: 600; }
-  .settings :is(#setCatRates, #setCatFees) .settings-box .field > input.just-saved:not([type="checkbox"]):not(:disabled){ border-color: var(--deepgreen); background-position: 6px center; background-size: 18px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2316A34A'/%3E%3Cpath d='M7 12.500l3.400 3.400L17 9' fill='none' stroke='%23fff' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .settings{ --pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238A8F9C' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z'/%3E%3C/svg%3E"); --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2316A34A'/%3E%3Cpath d='M7 12.500l3.400 3.400L17 9' fill='none' stroke='%23fff' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .settings :is(#setCatRates, #setCatFees) .settings-box .field > input:not([type="checkbox"]):not(:disabled){ flex: none; width: 108px; margin-left: auto; padding: 0 10px 0 26px; font-size: 16px; text-align: center; background-image: var(--pencil); background-repeat: no-repeat; background-position: 8px center; background-size: 14px; font-weight: 600; }
+  .settings :is(#setCatRates, #setCatFees) .settings-box .field > input.just-saved:not([type="checkbox"]):not(:disabled){ border-color: var(--deepgreen); background-position: 6px center; background-size: 18px; background-image: var(--tick); }
+  /* The same in My Business, in its full-width boxes. */
+  .settings #setCatBusiness .settings-box .field > :is(#bizNameInput, #ownerPhoneInput, #ownerUsernameInput){ padding: 0 38px; background-image: var(--pencil); background-repeat: no-repeat; background-position: 14px center; background-size: 16px; }
+  .settings #setCatBusiness .settings-box .field > :is(#bizNameInput, #ownerPhoneInput, #ownerUsernameInput).just-saved{ border-color: var(--deepgreen); background-image: var(--tick); background-position: 12px center; background-size: 20px; }
   /* (A fee can be a range, e.g. 1,500 – 3,000.) */
   .settings #setCatFees .settings-box .field > input.combofee-input:not([type="checkbox"]):not(:disabled){ width: 156px; }
   :is(#setCatRates, #setCatFees) .settings-box .field label{ text-wrap: balance; }
@@ -880,6 +899,12 @@
   .owed-actions .owed-remove{ margin-left: auto; color: var(--loss); }
   @media (max-width: 480px){ .owed-actions{ gap: 6px; } .owed-actions button{ padding: 9px 8px; font-size: 11.5px; } .owed-remind{ font-size: 11.5px; } }
   /* Staff have no Remove, so their four buttons share the two columns that open under Remind owner. */
+  /* Four tables across: a debt's buttons on one line, or two by two where the column is too narrow for that. */
+  @media (min-width: 1280px){
+    #pendingList{ container: owing / inline-size; }
+    @container owing (max-width: 420px){ .owed-actions:not(.even){ gap: 6px; } .owed-actions:not(.even) button{ flex: 1 0 auto; min-width: 0; min-height: 38px; margin: 0; padding: 6px 8px; font-size: 11.5px; } }
+    @container owing (max-width: 309px){ .owed-actions:not(.even){ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  }
   .owed-actions.even{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .owed-actions.even button{ min-width: 0; min-height: 42px; padding: 0 6px; font-size: 12px; }
   .owed-actions .owed-ways[aria-expanded="true"]{ background: var(--text); border-color: var(--text); color: var(--surface); }
@@ -1193,11 +1218,11 @@
   /* Lock now stands out from the rest of its row by its lines: rich red, brighter in the dark. */
   .mind-btn#lockNowBtn{ --lock-red: #C4121A; border-color: var(--lock-red); color: var(--lock-red); }
   :root[data-theme="night"] .mind-btn#lockNowBtn{ --lock-red: #FF3B41; }
-  /* The lock screen: one card near the top, clear of the phone's number keys. */
-  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: calc(env(safe-area-inset-top, 0px) + clamp(28px, 13vh, 130px)) 16px 24px; }
+  /* The lock screen: one card in the middle of what can be seen, so above the phone's number keys while they're open (fitLock). */
+  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); display: flex; box-sizing: border-box; padding: calc(16px + var(--lock-top, 0px)) 16px calc(16px + var(--lock-keys, 0px)); }
   .lock-screen[hidden]{ display: none; }
   html.is-locked, html.is-locked body{ overflow: hidden; }
-  .lock-card{ max-width: 400px; margin: 0 auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
+  .lock-card{ box-sizing: border-box; width: 100%; max-width: 400px; margin: auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
   .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
   .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
   .lock-text{ display: block; margin: 18px 0 16px; font-size: 14px; line-height: 1.45; color: var(--muted-strong); }

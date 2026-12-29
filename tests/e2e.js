@@ -525,6 +525,9 @@ function sideAware(p){
   check('recopy picks up an entry logged on the old version', await until(async()=> /Copied 1 missing entry/.test(await op.textContent('#legacyStatus'))), await op.textContent('#legacyStatus'));
   check('...and the box goes away once everything is copied', await until(async()=> !(await op.isVisible('#legacySection')), 10000));
   await op.fill('#bizNameInput', 'Triumph Ventures Ltd'); await op.dispatchEvent('#bizNameInput', 'change');
+  const boxIcon = (p, id) => p.$eval(id, e => { const i = getComputedStyle(e).backgroundImage; return i.includes('circle') ? 'tick' : i.includes('path') ? 'pencil' : 'none'; });
+  check('...and its box has a green tick once it is saved', await until(async()=> await boxIcon(op, '#bizNameInput') === 'tick'), await boxIcon(op, '#bizNameInput'));
+  await op.click('#bizNameInput'); check('...a pencil again when it is tapped, as on the phone number and username', (await Promise.all(['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].map(i => boxIcon(op, i)))).join() === 'pencil,pencil,pencil');
   check('owner can rename the business', await until(async()=> /^Triumph Ventures Ltd · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check("salesperson sees the new business name", await until(async()=> /^Triumph Ventures/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
   await op.fill('#bizNameInput', 'Triumph Ventures'); await op.dispatchEvent('#bizNameInput', 'change');
@@ -1176,9 +1179,10 @@ function sideAware(p){
   check('Ada renames her business once', await until(async()=> /^Ada Stores Ltd · /.test(await ap.textContent('#whoLabel'))), await ap.textContent('#whoLabel'));
   check('...after which it says when she can next change it', await until(async()=> /you can change it again on/.test(await ap.textContent('#bizNameLimit'))), await ap.textContent('#bizNameLimit'));
   await ap.fill('#bizNameInput', 'Ada Again'); await ap.dispatchEvent('#bizNameInput', 'change');
-  check('...and a second rename straight away is refused', await until(async()=> /change your business name again on/.test(await ap.textContent('#status')) && (await ap.inputValue('#bizNameInput')) === 'Ada Stores Ltd'), await ap.textContent('#status'));
+  check('...and a second rename straight away is refused', await until(async()=> /change your business name again on/.test(await ap.textContent('#bizNameStatus')) && (await ap.inputValue('#bizNameInput')) === 'Ada Stores Ltd' && await boxIcon(ap, '#bizNameInput') === 'pencil'), await ap.textContent('#bizNameStatus'));
   await ap.fill('#ownerPhoneInput', '0812 000 1111'); await ap.click('#ownerPhoneBtn');
   check('Ada changes her phone number once', await until(async()=> /Phone number saved/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
+  check('...with a green tick in the box', await boxIcon(ap, '#ownerPhoneInput') === 'tick', await boxIcon(ap, '#ownerPhoneInput'));
   await ap.fill('#ownerPhoneInput', '0812 000 2222'); await ap.click('#ownerPhoneBtn');
   check('...and not again for 3 months', await until(async()=> /change your phone number again on/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
   await leaveSettings(ap);
