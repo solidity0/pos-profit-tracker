@@ -843,7 +843,7 @@
   let formNeeds = 430;
   function fitTables(){
     const body = $('#entryBody'), card = $('#entryCard'), root = document.documentElement;
-    if(!body || !body.getClientRects().length) return;
+    if(!body || !body.getClientRects().length || root.classList.contains('is-locked')) return;
     const zoom = parseFloat(getComputedStyle(root).getPropertyValue('--app-zoom')) || 1, b = body.getBoundingClientRect(), at = b.top + window.scrollY, foot = card.getBoundingClientRect().bottom - b.bottom;
     const under = $('#appWrap > .legal-footer').getBoundingClientRect().height + 38;
     const left = below => Math.floor((window.innerHeight - at - foot - below) / zoom), need = ($('#addBtn').getBoundingClientRect().bottom - b.top + body.scrollTop) / zoom + 14;
@@ -1538,10 +1538,11 @@
   window.addEventListener('pagehide', ()=>{
     if(!role || !currentUser || switching) return;
     try{
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, y: Math.round(scrollY), card: cardInView(), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ uid: currentUser.uid, ...(locked ? lockSpot : spotNow()), open: PLACE_CARDS.filter(id => $(`#${id}Content`).style.display === 'block'),
         panels: PLACE_PANELS.map(p => $(p).scrollTop), cards: PLACE_CARDS.map(id => $(`#${id}Content`).scrollTop) }));
     }catch(e){}
   });
+  const spotNow = () => ({ y: Math.round(scrollY), card: cardInView() });
   // The card at the top of the screen, and how far its own top is from there.
   function cardInView(){
     const cards = [...document.querySelectorAll('.dashboard-row .card[id]:not(.tips-full, .calc-full)')].map(c => ({ id: c.id, box: c.getBoundingClientRect() }));
@@ -1603,6 +1604,7 @@
     if(mine && at.cards) PLACE_CARDS.forEach((id, i)=>{ const el = $(`#${id}Content`); if(at.cards[i]) returnTo(at.cards[i], y => el.scrollHeight - el.clientHeight >= y, y =>{ el.scrollTop = y; }); });
     // With every card closed, or barely moved, the main screen opens at the top.
     if(!mine || !(at.open || []).length || !(at.y > 120)) return;
+    if(locked){ lockSpot = { y: at.y, card: at.card }; return; } // once it's unlocked
     if(at.card && document.getElementById(at.card.id)) returnToCard(at.card);
     else returnTo(at.y, y => document.documentElement.scrollHeight - innerHeight >= y, y => window.scrollTo(0, y));
   }
@@ -4617,24 +4619,30 @@
     if(lockDue()) return lockNow();
     usedSeen = Date.now(); keepUsed({ at: usedSeen });
   }
+  let lockSpot = { y: 0, card: null }; // where the main screen was, to go back to
   function lockNow(){
+    if(!locked) lockSpot = spotNow();
     locked = true; keepUsed({ at: 0 });
     if(document.activeElement) document.activeElement.blur();
-    $('#appWrap').inert = true; $('#lockScreen').hidden = false; document.documentElement.classList.add('is-locked');
+    $('#appWrap').inert = true; $('#lockScreen').hidden = false; document.documentElement.classList.add('is-locked'); window.scrollTo(0, 0);
     $('#lockInput').value = ''; lockSays(''); lockPause(); fitLock();
     $('#lockInput').focus({ preventScroll: true });
   }
   // What the phone's keyboard covers is left out, so the card stays in the middle of the rest.
   function fitLock(){
     const v = window.visualViewport, el = $('#lockScreen'); if(!v || el.hidden) return;
-    const open = Math.abs(v.scale - 1) < .02, top = open ? Math.max(0, v.offsetTop) : 0;
-    el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', (open ? Math.max(0, window.innerHeight - v.height - top) : 0) + 'px');
+    const keys = Math.abs(v.scale - 1) < .02 ? Math.max(0, window.innerHeight - v.height) : 0, top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
+    el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', keys - top + 'px');
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitLock));
   function lockHide(){
+    const was = locked;
     locked = false; clearInterval(lockWait); lockWait = null;
     $('#appWrap').inert = false; $('#lockScreen').hidden = true; document.documentElement.classList.remove('is-locked');
     $('#lockInput').value = ''; $('#lockInput').blur();
+    if(!was || !(lockSpot.y > 0)) return;
+    window.scrollTo(0, lockSpot.y);
+    if(lockSpot.card && document.getElementById(lockSpot.card.id)) returnToCard(lockSpot.card);
   }
   function lockSays(text){ $('#lockStatus').textContent = text; $('#lockScreen').classList.toggle('wrong', !!text); }
   // After 5 wrong codes each further try waits, longer every time.
@@ -6939,24 +6947,34 @@
       await fb.setDoc(ref, { phones: JSON.stringify((on ? [phone] : []).concat(l.filter(p => p.endpoint !== phone.endpoint)).slice(0, 5)) });
     }
   }
+  // What really stopped it, so nobody is sent to check a connection that is fine.
+  const alertDevice = () => /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) ? 'phone' : 'computer';
+  const alertTrouble = e => !navigator.onLine ? "You're offline. Connect to the internet, then try again."
+    : e.message === 'worker' ? "Ledger hasn't finished loading. Reload it, then try again."
+    : e.joining && e.name === 'NotAllowedError' ? `Alerts are blocked for Ledger. Allow them in this ${alertDevice()}'s settings, then try again.`
+    : e.joining ? `This browser couldn't connect to its alert service. ${alertDevice() === 'phone' ? 'Try again, or open Ledger in Chrome.' : 'Open Ledger in Chrome, or switch alerts on from your phone.'}`
+    : e.code === 'permission-denied' ? "Ledger couldn't save this. Sign out, sign in again, then try once more."
+    : "Couldn't switch it on. Check your internet connection and try again.";
   async function setPhoneAlerts(on){
     alertSaying = '';
     try{
-      if(on && await Notification.requestPermission() !== 'granted'){ alertSaying = "Alerts are blocked for Ledger. Allow them in this phone's settings, then switch this on again."; return renderAlerts(); }
+      if(on && await Notification.requestPermission() !== 'granted'){ alertSaying = "Alerts are blocked for Ledger. Allow them in this " + alertDevice() + "'s settings, then switch this on again."; return renderAlerts(); }
       const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no)=> setTimeout(no, 10000, new Error('worker')))]);
       let sub = await reg.pushManager.getSubscription();
       if(on){
         const key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
         // One made with an older key can't be used any more.
         if(sub && sub.options && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) !== String(key)){ await sub.unsubscribe(); sub = null; }
-        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        const join = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        // A first try can fail for a moment, or on an old one left behind: that is cleared, and it's tried once more.
+        if(!sub) sub = await join().catch(async e =>{ if(e.name === 'NotAllowedError') throw e; const old = await reg.pushManager.getSubscription(); if(old) await old.unsubscribe(); await new Promise(f => setTimeout(f, 800)); return join(); }).catch(e =>{ e.joining = true; throw e; });
         await listPhone(sub, true);
         localStorage.setItem(alertOn(), '1');
       }else{
         localStorage.removeItem(alertOn());
         if(sub){ await sub.unsubscribe(); await listPhone(sub, false); }
       }
-    }catch(e){ alertSaying = on ? "Couldn't switch it on. Check your internet connection and try again." : ''; }
+    }catch(e){ alertSaying = on ? alertTrouble(e || {}) : ''; if(on) console.warn('Alerts:', e); }
     renderAlerts(); if(sheet === 'bell') renderSheet();
   }
   // On each opening: the phone's address can change, and a new shop has no list yet.
@@ -6970,7 +6988,7 @@
   function renderAlerts(){
     if(role !== 'owner') return;
     $('#phoneAlerts').checked = alertsHere(); $('#phoneAlerts').disabled = !alertsWork();
-    $('#phoneAlertsHint').textContent = alertSaying || (alertsWork() ? 'It comes the moment a staff member saves the report, even when Ledger is closed. It shows on the lock screen. Sign out, and it stops on this phone.'
+    $('#phoneAlertsHint').textContent = alertSaying || (alertsWork() ? 'It comes the moment a staff member saves the report, even when Ledger is closed. It shows on the ' + (alertDevice() === 'phone' ? 'lock screen' : 'screen') + '. Sign out, and it stops on this ' + alertDevice() + '.'
       : /iPhone|iPad/.test(navigator.userAgent) ? 'On an iPhone, add Ledger to your Home Screen first: in Safari tap Share, then Add to Home Screen. Open Ledger from there and come back here.' : "This browser can't show alerts. Open Ledger in Chrome.");
   }
   $('#phoneAlerts').addEventListener('change', async ()=>{ const box = $('#phoneAlerts'), on = box.checked; box.disabled = true; await setPhoneAlerts(on); });
@@ -12324,6 +12342,21 @@
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitAsk));
   ['focusin', 'focusout'].forEach(e => $('#sheet').addEventListener(e, ()=> setTimeout(fitAsk, 0)));
+  // An iPhone can say its keyboard has opened (or closed) before it gives the new size of the screen, or give the size and
+  // say nothing. So while someone is typing, and for a moment after, the size itself is watched.
+  let keysTimer = null, keysUntil = 0;
+  function watchKeys(){
+    const v = window.visualViewport; if(!v) return;
+    const size = () => [v.height, v.offsetTop, v.pageTop, v.scale].join(); let was = '';
+    keysUntil = Date.now() + 1500; clearInterval(keysTimer);
+    keysTimer = setInterval(()=>{
+      const typing = [$('#askBox'), $('#lockInput')].includes(document.activeElement);
+      if(typing) keysUntil = Date.now() + 1500; else if(Date.now() > keysUntil){ clearInterval(keysTimer); keysTimer = null; return; }
+      const now = size(); if(now === was) return;
+      was = now; fitAsk(); fitLock();
+    }, 150);
+  }
+  ['focusin', 'focusout'].forEach(e => document.addEventListener(e, ev =>{ if(ev.target.closest && ev.target.closest('#sheet, #lockScreen')) watchKeys(); }));
   $('#mindBtn').addEventListener('click', openMind);
   $('#mindOpen').addEventListener('click', openMind);
   $('#mindX').addEventListener('click', ()=>{ mindDone(true); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
@@ -12361,7 +12394,7 @@
     bellFresh = new Set([...(bellFresh || []), ...fresh]);
     if(fresh.length || !bellSeen()) try{ localStorage.setItem(seenKey(), JSON.stringify([...(bellSeen() || []), ...bellItems.map(x => x.key)].filter((k, i, l) => l.indexOf(k) === i).slice(-400))); }catch(e){}
     showBellCount(0);
-    const offer = role === 'owner' && alertsWork() && !alertsHere() ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-alerts="on">${ICON('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M12 7v5M12 14.500h.01"/>')}<span><b>Alert this phone</b><small>${escapeHtml(alertSaying || 'When a report is short or over, even with Ledger closed')}</small></span>${GO_ICON}</button></div>` : '';
+    const offer = role === 'owner' && alertsWork() && !alertsHere() ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-alerts="on">${ICON('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M12 7v5M12 14.500h.01"/>')}<span><b>Alert this ${alertDevice()}</b><small>${escapeHtml(alertSaying || 'When a report is short or over, even with Ledger closed')}</small></span>${GO_ICON}</button></div>` : '';
     const story = offer + (role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Questions, sums, and your report</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="teach">${ICON('<path d="M3 8.500L12 4l9 4.500-9 4.500z"/><path d="M7 10.800V16c3 2.300 7 2.300 10 0v-5.200M21 8.500V14"/>')}<span><b>Teach Ledger</b><small>${questionsLeft().length ? `${questionsLeft().length} question${questionsLeft().length === 1 ? '' : 's'} to answer` : 'Give it answers for your staff'}</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask Ledger</b><small>Sums, your report, and what to do</small></span>${GO_ICON}</button></div>`);
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
     const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;

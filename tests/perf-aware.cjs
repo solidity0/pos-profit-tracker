@@ -14,5 +14,9 @@ module.exports = function perfAware(p){
     }
     return real(sel, opts);
   };
+  // What is on the main screen is put away while the page is open. Whether a card there is open is still asked of the card.
+  const sees = p.isVisible.bind(p);
+  p.isVisible = async (sel, opts) => (await sees(sel, opts)) || (typeof sel === 'string' && await p.locator(sel).first().evaluate(el =>
+    document.documentElement.dataset.at === 'performance' && !document.documentElement.dataset.sheet && !!el.closest('#entryCard, #txLogCard, #countCard, #pendingCard') && !!el.offsetParent, null, { timeout: 1000 }).catch(()=> false));
   return p;
 };

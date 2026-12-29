@@ -23,6 +23,7 @@
   }
   [data-theme="night"]{
     color-scheme: dark;
+    scrollbar-color: #3A3A40 #000000; /* the scroll bar too: a dark handle on the page's own black */
     --bg: #000000;
     --surface: #131315;
     --surface-2: #131314;
@@ -1220,10 +1221,12 @@
   /* Lock now stands out from the rest of its row by its lines: rich red, brighter in the dark. */
   .mind-btn#lockNowBtn{ --lock-red: #C4121A; border-color: var(--lock-red); color: var(--lock-red); }
   :root[data-theme="night"] .mind-btn#lockNowBtn{ --lock-red: #FF3B41; }
-  /* The lock screen: one card in the middle of what can be seen, so above the phone's number keys while they're open (fitLock). */
-  .lock-screen{ position: fixed; inset: 0; z-index: 5000; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); display: flex; box-sizing: border-box; padding: calc(16px + var(--lock-top, 0px)) 16px calc(16px + var(--lock-keys, 0px)); }
+  /* The lock screen is a page of its own: Ledger folds away to nothing while it's there, so none of it can show beside or under
+     it. Its card is in the middle of what can be seen, so above the phone's number keys while they're open (fitLock). */
+  .lock-screen{ position: relative; z-index: 5000; background: var(--bg); display: flex; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; padding: calc(16px + var(--lock-top, 0px)) 16px calc(16px + var(--lock-keys, 0px)); }
   .lock-screen[hidden]{ display: none; }
-  html.is-locked, html.is-locked body{ overflow: hidden; }
+  html.is-locked body{ padding: 0; min-height: 0; }
+  html.is-locked #appWrap#appWrap{ box-sizing: border-box; height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; opacity: 0; pointer-events: none; }
   .lock-card{ box-sizing: border-box; width: 100%; max-width: 400px; margin: auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
   .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
   .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
@@ -1277,6 +1280,14 @@
   html.side-open, html.side-open body{ overflow: hidden; }
   /* (Clipped, not a scroller of its own, or the bar on top would come loose while the menu is open.) */
   html.side-open body{ overflow: clip; }
+  /* Every page is on its own: while one is open the main screen isn't there under it, nor the page it was opened from,
+     so nothing can show round its edges or under Safari's toolbar. (They keep their places, to come back to.) */
+  html:is(.side-open, .calc-open, [data-at="performance"]) #appWrap > :is(.mind-card, .legal-footer),
+  html:is(.side-open, .calc-open, [data-at="performance"]) #appWrap > .top > *,
+  html:is(.side-open, .calc-open) :is(.dashboard-row, .stack-col) > .card:not(.calc-full),
+  html[data-at="performance"] :is(.dashboard-row, .stack-col) > .card:not(.tips-full, .calc-full),
+  html.calc-open :is(.side-drawer, .auth-gate),
+  .side-drawer:has(.settings-full, .tips-full) :is(.side-head, .side-cards > :not(.settings-full, .tips-full)){ visibility: hidden; }
   /* iPhone Safari: its floating toolbar sits over the bottom of the page, and "the screen"
      (inset: 0) stops above it, leaving the page behind showing in a band at the bottom. So the
      full-screen menu, Settings and Tips are made as tall as the whole screen (100lvh) and get
@@ -1300,8 +1311,8 @@
     .side-drawer.open{ transform: none; }
     /* Nothing of the page shows behind it (an iPhone back swipe can redraw the strip under
        Safari's toolbar from the page): hidden once the menu has slid in, back at once on close. */
-    #appWrap > .top > *, #appWrap > .dashboard-row, #appWrap > .legal-footer{ transition: visibility 0s; }
-    html.side-open #appWrap > .top > *, html.side-open #appWrap > .dashboard-row, html.side-open #appWrap > .legal-footer{ visibility: hidden; transition: visibility 0s .25s; }
+    #appWrap > :is(.mind-card, .legal-footer), #appWrap > .top > *, #appWrap > .dashboard-row > .card, .stack-col > .card{ transition: visibility 0s; }
+    html.side-open #appWrap > .top > *, html.side-open #appWrap > .mind-card, html.side-open :is(.dashboard-row, .stack-col) > .card:not(.calc-full), html.side-open #appWrap > .legal-footer{ visibility: hidden; transition: visibility 0s .25s; }
   }
   /* Inside the menu the open cards just grow; the menu itself scrolls. */
   .side-drawer #settingsCard.settings-open-inline:not(.settings-full){ height: auto; }
