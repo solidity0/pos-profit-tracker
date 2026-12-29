@@ -45,7 +45,8 @@ async function tapTwice(find){
 async function until(fn, ms=8000){ const t = Date.now(); while(Date.now()-t < ms){ try{ if(await fn()) return true; }catch(e){} await wait(200); } return false; }
 // Back leads to the menu; close that too, to be on the home page again.
 const leaveSettings = async p =>{
-  await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+  // (From a page inside Settings the X goes to the list first.)
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn'); await wait(300); }
   if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
   await until(async()=> !(await p.isVisible('#sideDrawer')));
 };
@@ -62,7 +63,7 @@ async function reachSettings(p, realClick, sel){
     return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
   }, null, { timeout: 2000 }).catch(()=> null);
   if(!go) return;
-  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.back){ await realClick('#settingsBackBtn'); await p.waitForTimeout(150); }
   if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
 }
 
@@ -793,17 +794,17 @@ function sideAware(p){
     check('each tip in Settings shows in full while editing (its box fits the text)', await until(()=> pc.evaluate(()=> { const t = [...document.querySelectorAll('#safetyTipsEditor .tip-textarea')]; return t.length > 0 && t.every(x => x.scrollHeight <= x.clientHeight + 2); })));
     await pc.keyboard.press('Escape'); await until(async()=> (await title()) === 'Settings');
     await pc.click('#setCatRates .settings-row');
-    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsPageBack') && await shows('#settingsBackBtn'), await title());
+    check('a row opens its own page, with its name on top and the list gone', await until(()=> shows('#billFee')) && (await title()) === 'What providers charge' && !(await shows('#setCatTeam')) && await shows('#settingsBackBtn') && (await pc.getAttribute('#settingsBackBtn', 'aria-label')) === 'Back to settings' && (await pc.locator('#settingsCard .settings-topbar .calc-back').count()) === 1, await title());
     await pc.keyboard.press('Escape');
-    check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee')) && !(await shows('#settingsPageBack'))) && await settingsFull());
+    check('...Esc returns to the list', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam') && !(await shows('#billFee'))) && await settingsFull());
     await pc.click('#setCatRates .settings-row'); await wait(300); await pc.goBack();
     check('...so does the browser\'s back button', await until(async()=> (await title()) === 'Settings' && await shows('#setCatTeam')) && await settingsFull());
     await pc.goForward(); check('...and forward opens it again', await until(()=> shows('#billFee')));
-    await pc.locator('#settingsPageBack').click(); check('...and the arrow', await until(()=> shows('#setCatTeam')) && await settingsFull());
+    await pc.click('#settingsBackBtn'); check('...and the X, its only button', await until(()=> shows('#setCatTeam')) && await settingsFull());
     await wait(300); await pc.keyboard.press('Escape');
     check('...Esc from the list closes settings, back to the main screen it was opened from', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#settingsContent'))) && await until(async()=> !(await pc.isVisible('#sideDrawer'))));
-    await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn');
-    check('the X closes settings from a page too', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))) && await until(()=> pc.evaluate(()=> !(history.state && (history.state.ledgerSide || history.state.ledgerSettings)))), await pc.evaluate(()=> JSON.stringify(history.state)));
+    await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#setCatRates .settings-row'); await wait(300); await pc.click('#settingsBackBtn'); await until(()=> shows('#setCatTeam')); await wait(300); await pc.click('#settingsBackBtn');
+    check('the X goes from a page to the list, then out', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))) && await until(()=> pc.evaluate(()=> !(history.state && (history.state.ledgerSide || history.state.ledgerSettings)))), await pc.evaluate(()=> JSON.stringify(history.state)));
     await pc.click('#settingsToggle'); await until(settingsFull); await pc.click('#settingsBackBtn');
     check('...so does the X on the list', await until(async()=> !(await settingsFull()) && !(await pc.isVisible('#sideDrawer'))));
     // Educational & Safety Tips open full screen too.
@@ -1075,7 +1076,7 @@ function sideAware(p){
   await op.click('#adminList .admin-approve');
   check('...approving it opens Ada\'s ledger by itself', await until(async()=> await ap.isVisible('#appWrap') && (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel').catch(()=>''));
   check('...and the list shows Ada as Active', await until(async()=> /Ada Stores[\s\S]*Status\s*Active/.test(await op.textContent('#adminList'))), (await op.textContent('#adminList')).replace(/\s+/g,' ').slice(0,200));
-  await op.click('#settingsBackBtn');
+  await leaveSettings(op);
   check('new owner gets their own business', await until(async()=> (await ap.textContent('#whoLabel')) === 'Ada Stores · Ada · OWNER', 20000), await ap.textContent('#whoLabel'));
   check('the username chosen at sign-up is saved', await until(async()=> (await ap.$eval('#ownerUsernameInput', e=>e.value)) === 'AdaStores'), await ap.$eval('#ownerUsernameInput', e=>e.value));
   check('a new business starts with auto-save at ₦0', await until(async()=> (await ap.$eval('#autosaveFlat', e=>e.value)) === '0'), await ap.$eval('#autosaveFlat', e=>e.value));
@@ -1180,7 +1181,7 @@ function sideAware(p){
   check('Ada changes her phone number once', await until(async()=> /Phone number saved/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
   await ap.fill('#ownerPhoneInput', '0812 000 2222'); await ap.click('#ownerPhoneBtn');
   check('...and not again for 3 months', await until(async()=> /change your phone number again on/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));
-  await ap.click('#settingsBackBtn');
+  await leaveSettings(ap);
   await op.click('#adminRefreshBtn');
   check('the admin list shows her new business name and phone', await until(async()=> /Ada Stores Ltd[\s\S]*0812 000 1111/.test(await (await adaRow()).textContent())), (await (await adaRow()).textContent()).replace(/\s+/g,' '));
   await leaveSettings(op);

@@ -24,7 +24,7 @@ async function reachSettings(p, realClick, sel){
     return cat.classList.contains('open') ? null : { back: inPage, open: cat.id };
   }, null, { timeout: 2000 }).catch(()=> null);
   if(!go) return;
-  if(go.back){ await realClick('#settingsPageBack'); await p.waitForTimeout(150); }
+  if(go.back){ await realClick('#settingsBackBtn'); await p.waitForTimeout(150); }
   if(go.open){ await realClick(`#${go.open} .settings-row`); await p.waitForTimeout(300); }
 }
 
@@ -121,7 +121,7 @@ function sideAware(p){
   // Settings: a rate change applies straight away offline (it uploads later).
   await p.click('#settingsToggle'); await until(()=> p.isVisible('#billFee'));
   await p.fill('#billFee', '77'); await p.dispatchEvent('#billFee', 'change');
-  await p.click('#settingsBackBtn').catch(()=>{});
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn').catch(()=>{}); await wait(300); }
   await p.click('#typeSeg button[data-val="Bill"]'); await p.fill('#amount', '1000');
   check('...a rate changed offline applies at once', await until(async()=> /77/.test(await p.textContent('#machineBreakdown')) || /77/.test(await p.textContent('#machineTotal'))), (await p.textContent('#machineTotal')) + ' / ' + (await p.textContent('#machineBreakdown')));
   await p.fill('#amount', ''); await p.click('#typeSeg button[data-val="Withdrawal"]');
@@ -130,7 +130,7 @@ function sideAware(p){
   await p.fill('#ownerUsernameInput', 'offlinetest'); await p.click('#ownerUsernameBtn');
   check('...an action that needs the server says it needs internet (no endless "Saving…")', await until(async()=> /needs an internet connection/.test(await p.textContent('#ownerUsernameStatus'))), await p.textContent('#ownerUsernameStatus'));
   await p.fill('#ownerUsernameInput', '');
-  await p.click('#settingsBackBtn').catch(()=>{});
+  for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn').catch(()=>{}); await wait(300); }
   // A CSV report downloads offline.
   await p.click('#summaryToggle');
   for(const id of ['perfReports']) if(!(await p.$eval('#'+id, e=>e.classList.contains('open')))) await p.click('#'+id+' .perf-section-toggle');

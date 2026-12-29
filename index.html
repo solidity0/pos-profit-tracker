@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=1477b869" />
+<link rel="stylesheet" href="app.css?v=e6e78a6a" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -561,7 +561,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
     <div class="calc-topbar settings-topbar">
       <button class="calc-back" id="settingsBackBtn" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <span class="calc-topbar-title" id="settingsTitle" aria-live="polite">Settings</span>
-      <button class="calc-back settings-page-back" id="settingsPageBack" type="button" aria-label="Back to settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     </div>
     <button class="settings-expand" id="settingsExpandBtn" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <div class="settings-gate">
@@ -599,10 +598,12 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
        <button class="perf-section-toggle settings-row" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.500" rx="2.5"/><path d="M8 10.5V7.500a4 4 0 0 1 8 0v3"/></svg><span class="settings-row-title">Lock screen</span><span class="settings-row-value" id="lockDesc">Off</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
        <div class="perf-section-body settings-cat-body" id="setCatLockBody" hidden>
         <h3 class="same-title">Lock screen</h3>
-        <div class="hint">Ledger locks when it hasn't been used for a while, and opens again with a 6-digit code. It works for you and your staff, on every phone and computer, in all your shops.</div>
+        <div class="hint">Ledger locks when you haven't used it for a while, and opens again with a 6-digit code. This one is yours, on every phone and computer you use, in all your shops. Set each staff member's under Team.</div>
+        <div id="lockHome"><div id="lockForm">
         <div class="switchrow"><label for="lockOn">Lock Ledger</label><input type="checkbox" id="lockOn" /></div>
         <div id="lockFields" hidden>
-          <div class="field"><label for="lockCode">Lock code</label><input type="text" inputmode="numeric" id="lockCode" maxlength="6" autocomplete="off" /></div>
+          <div class="field lock-code"><label for="lockCode" id="lockCodeLabel">Lock code</label><input type="text" inputmode="numeric" id="lockCode" maxlength="6" autocomplete="off" /></div>
+          <div class="hint" id="lockKept" hidden>A code is already set. Type a new one only if you want to change it.</div>
           <div class="field"><label id="lockAfterLabel">Locks after</label>
             <div class="provider-filter count-tabs" id="lockAfter" role="group" aria-labelledby="lockAfterLabel">
               <button type="button" data-val="1">1 min</button>
@@ -616,6 +617,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="status" id="lockStatusSet" role="status"></div>
         <div class="hint" id="lockSaved" role="status" hidden></div>
         <button class="pdfbtn main-btn" id="lockSaveBtn" type="button">Save</button>
+        </div></div>
        </div>
       </section>
       <section class="perf-section settings-cat" id="setCatTerminals">
@@ -980,6 +982,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 </div>
 
-<script src="app.js?v=1e0196c6"></script>
+<script src="app.js?v=efb92b29"></script>
 </body>
 </html>

@@ -486,11 +486,6 @@
   .settings-cat-body{ padding: 0; animation: page-in .22s cubic-bezier(.22,.8,.3,1); }
   .settings-cat-body > .settings-section:first-child{ margin-top: 0; }
   .settings-section > h3.same-title{ display: none; }
-  .calc-topbar .calc-back.settings-page-back{ grid-column: 1; justify-self: start; }
-  /* Always laid out, and on a layer of its own: iPhones cut off its left edge when it was added
-     to the page with the smaller text size on. */
-  .calc-topbar .calc-back.settings-page-back{ transform: translateZ(0); }
-  .calc-topbar .calc-back.settings-page-back[hidden]{ display: inline-flex; visibility: hidden; }
   /* Settings sections, each in its own bordered box. */
   /* Inside a page: titles and notes sit on the page, and rows go in a box, name on the left
      and what's set on the right, like the list they came from. */
@@ -702,7 +697,7 @@
   @media (min-width: 1024px){ .side-head{ --n: calc(12 - var(--fewer, 0)); --most: 52px; --sign: .52; } .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
   .top-nav{ display: contents; }
-  .calc-topbar:has(> .top-right) > .calc-back:not(.settings-page-back), .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
+  .calc-topbar:has(> .top-right) > .calc-back, .side-head:has(> .top-right) > .side-close{ grid-row: 2 !important; grid-column: 1 / -1 !important; justify-self: end; z-index: 1; margin: 0 !important; width: min(44px, var(--tile)) !important; height: min(44px, var(--tile)) !important; } /* wider than a phone: the X is at the end of the title's line */
   .top-nav[hidden], .top-right button[hidden]{ display: none !important; }
   .top-nav button, .mind-btn{ position: relative; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
   :is(.top-nav button, .mind-btn):active{ background: var(--surface-3); }
@@ -732,8 +727,6 @@
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close){ grid-column: 2; grid-row: 1; margin-left: var(--tile-gap); }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-topbar-title, .side-title){ grid-row: 2; grid-column: 1 / -1; display: grid; place-items: center; min-height: min(44px, var(--tile)); text-align: center; }
   :is(.calc-topbar, .side-head):has(> .top-right) > :is(.calc-back, .side-close) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
-  /* The arrow back to the Settings list stands beside the page's title. */
-  .calc-topbar:has(> .top-right) > .calc-back.settings-page-back{ grid-row: 2; grid-column: 1; justify-self: start; margin: 0; width: min(44px, var(--tile)); height: min(44px, var(--tile)); } .calc-topbar > .settings-page-back svg{ max-width: 24px; max-height: 24px; }
   /* On a phone the X of Performance Overview and of the Calculator is at the bottom, by the thumb. */
   .mind-row > :is(.calc-back, .side-close, .sheet-x), .calc-foot > .calc-back{ flex: none; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1.5px solid var(--line-soft); background: var(--surface-2); width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
   :is(.mind-row, .calc-foot) > :is(.calc-back, .side-close, .sheet-x) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
@@ -1203,7 +1196,17 @@
   .lock-status{ min-height: 20px; margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--loss); }
   .lock-forgot{ min-height: 44px; margin-top: 2px; padding: 0 12px; border: 0; background: none; color: var(--muted-strong); font: inherit; font-size: 13.5px; cursor: pointer; }
   .lock-forgot:focus-visible{ outline: 2px solid var(--text); border-radius: 10px; }
-  #lockFields[hidden], #lockSaved[hidden]{ display: none; }
+  .team-lock{ display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 28px); min-height: 48px; margin: 12px -14px 0; padding: 0 14px; border: 0; border-top: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  .team-lock strong{ font-size: 12.5px; font-weight: 500; color: var(--muted-strong); }
+  .team-lock strong::after{ content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 10px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-3px) rotate(45deg); }
+  .team-lock[aria-expanded="true"] strong::after{ transform: translateY(1px) rotate(225deg); }
+  .team-lock:focus-visible{ outline: 2px solid var(--text); outline-offset: -3px; border-radius: 12px; }
+  .team-row:has(.team-lock){ padding-bottom: 0; }
+  .settings .settings-box .field.lock-code{ display: block; padding: 14px; text-align: center; }
+  .settings .settings-box .field.lock-code label{ display: block; max-width: none; margin: 0 0 10px; text-align: center; }
+  .settings .settings-box .field.lock-code input{ width: 100%; text-align: center; }
+  #lockForm .field label{ font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+  #lockKept[hidden], #lockFields[hidden], #lockSaved[hidden]{ display: none; }
   #lockSaved strong{ color: var(--text); letter-spacing: .08em; }
   /* Sign-in screen: a soft glow behind a frosted card, the app's mark, a segmented
      owner/salesperson choice, fields with icons, and the legal links under the card. */

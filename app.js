@@ -1285,6 +1285,7 @@
     // "Applied ✓" is seen first. Closing steps back in the history, which can move the page, so it's placed after that too.
     setTimeout(()=>{
       if(!sideOpen()) return;
+      if(!perfOpen() && (history.state || {}).deep > 1) return goHome(()=>{ show(); setTimeout(show, 60); });
       window.addEventListener('popstate', ()=> setTimeout(show, 60), { once: true });
       closeSide(); show();
     }, 450);
@@ -1506,8 +1507,10 @@
   // still works; which cards were open on the main screen, and the one being looked at, are noted on leaving.
   let returning = false, refreshedFrom = null;
   const perfOpen = () => $('#perfCard').classList.contains('tips-full'); // what opens over it keeps it in its step, so Back finds it still there
-  let stepOver = false; // going from one page straight to another takes the place of its step
-  const addStep = step =>{ if(!returning) try{ history[stepOver ? 'replaceState' : 'pushState']({ ...step, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} };
+  let stepOver = false; // going from one page straight to another
+  // deep: how many steps in from the main screen, so the logo can take them all back at once. prev: the page this one was
+  // opened from. over: it lies over the Filter, which stays open under it.
+  const addStep = (step, instead) =>{ if(!returning) try{ const was = history.state || {}; history[instead ? 'replaceState' : 'pushState']({ ...step, deep: (was.deep || 0) + (instead ? 0 : 1), ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} };
   const PLACE_KEY = LS_PREFIX + 'place', PLACE_CARDS = ['log', 'count', 'pending'];
   const PLACE_PANELS = ['#settingsContent', '#activityContent', '#safetyContent', '#summaryContent'];
   try{ refreshedFrom = { step: history.state || {}, at: JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null') || {} }; sessionStorage.removeItem(PLACE_KEY); }catch(e){}
@@ -1599,7 +1602,7 @@
     if(card.classList.contains('settings-full')) return;
     card.classList.add('settings-full');
     if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
-    addStep({ ledgerSettings: true });
+    addStep({ ledgerSettings: true, ...pageStep() });
   }
   function closeSettingsFull(fromHistory){
     const card = $('#settingsCard');
@@ -1607,8 +1610,8 @@
     // (A page inside Settings is one more step back.)
     if(fromHistory !== true && history.state && history.state.ledgerSettings){ try{ history.go(history.state.page ? -2 : -1); }catch(e){} }
   }
-  // Settings is a list; each row opens its own page. The arrow, Esc and the phone's back
-  // button return to the list where it was left, and the X closes Settings from anywhere.
+  // Settings is a list; each row opens its own page. The X, Esc and the phone's back
+  // button return to the list where it was left, then to wherever Settings was opened from.
   let settingsPage = null, settingsListTop = 0;
   function showSettingsList(){
     document.querySelectorAll('.just-saved').forEach(i => i.classList.remove('just-saved'));
@@ -1616,7 +1619,7 @@
     document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
     $('#settingsContent').classList.remove('in-page');
     $('#settingsTitle').textContent = 'Settings';
-    $('#settingsPageBack').hidden = true;
+    $('#settingsBackBtn').setAttribute('aria-label', 'Close settings');
     settingsPage = null;
     renderSettingsValues();
   }
@@ -1630,10 +1633,10 @@
     sec.closest('.settings-group').classList.add('has-open');
     $('#settingsContent').classList.add('in-page');
     $('#settingsTitle').textContent = sec.querySelector('.settings-row-title').textContent;
-    $('#settingsPageBack').hidden = false;
+    $('#settingsBackBtn').setAttribute('aria-label', 'Back to settings');
     $('#settingsContent').scrollTop = 0;
-    if(fromHistory !== true && !returning){ try{ history[another ? 'replaceState' : 'pushState']({ ledgerSettings: true, page: cat, ...(navDirect && { direct: true }), ...(perfOpen() && { ledgerPerf: true }) }, ''); }catch(e){} }
-    $('#settingsPageBack').focus({ preventScroll: true });
+    if(fromHistory !== true) addStep({ ledgerSettings: true, page: cat, ...((history.state || {}).over && { over: true }) }, another);
+    $('#settingsBackBtn').focus({ preventScroll: true });
   }
   function closeSettingsPage(fromHistory){
     if(!settingsPage) return;
@@ -1661,7 +1664,6 @@
     Object.keys(values).forEach(k =>{ $('#setVal' + k).textContent = values[k]; });
   }
   document.querySelectorAll('.settings-cat').forEach(sec => sec.querySelector('.settings-row').addEventListener('click', ()=> openSettingsPage(sec.id)));
-  $('#settingsPageBack').addEventListener('click', ()=> closeSettingsPage());
   $('#settingsCapital').addEventListener('click', ()=> openSettingsPage('setCatCapital'));
   function hideSettingsPanels(fromHistory){
     $('#settingsContent').style.display = 'none';
@@ -1718,7 +1720,7 @@
     box.style.cssText = termStyle(p);
   });
   document.addEventListener('keydown', (e)=>{
-    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full') && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); if(settingsPage) closeSettingsPage(); else leaveSettingsFull(); }
+    if(e.key === 'Escape' && $('#settingsCard').classList.contains('settings-full') && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); settingsBack(); }
   });
 
   // Ledger puts the page where it belongs itself (see returnAfterRefresh), rather than the browser
@@ -1819,20 +1821,33 @@
     if(history.state && history.state.ledgerSide) return;
     addStep({ ledgerSide: true });
   }
-  // Opens a page from its icon. From the main screen it opens on its own; from another page it takes that one's place.
+  // Opens a page from its icon. The X, Esc and the phone's back button then return to the page it was opened from,
+  // one at a time, and the logo goes straight home.
   let navDirect = false;
-  function goToPage(name){
+  const pageStep = () =>{ const at = pageFrom; return { ...(at && at !== 'inside' && { prev: at }), ...(sideOpen() && !navDirect && !stepOver && { over: true }) }; };
+  let pageFrom = ''; // while a page is opening: the one it's opened from
+  // With another page before this one, the step back closes this and opens that (see the popstate below).
+  function stepBack(close){ if(!sheet && (history.state || {}).deep > 1) try{ return history.back(); }catch(e){} close(); }
+  function goToPage(name, afresh){
     const at = openPageName(), pages = { settings: { open: ()=>{ if(settingsUnlocked) showSettingsContent(); }, close: hideSettingsPanels }, activity: activityPage, tips: tipsPage, performance: performancePage };
     if(at === name) return;
-    if(name === 'performance') return goHome(performancePage.open);
-    // A page inside Settings is one step further in, so that step is taken back first.
-    if(at === 'settings' && history.state && history.state.page){ window.addEventListener('popstate', ()=> setTimeout(()=> goToPage(name)), { once: true }); closeSettingsPage(); return; }
+    const st = history.state || {};
+    if(at && st.prev === name && !afresh) return history.back(); // where they just came from
+    pageFrom = at === 'settings' && settingsPage ? 'inside' : at;
+    try{ openFrom(at, name, pages, st); } finally{ pageFrom = ''; }
+  }
+  function openFrom(at, name, pages, st){
+    if(name === 'performance'){
+      if(perfOpen()) return goHome(performancePage.open);
+      if(at && at !== 'filter') pages[at].close(true);
+      closeSide(true);
+      return performancePage.open();
+    }
     if(name === 'filter'){
       if(!at || at === 'performance') return openSide(); // over Performance Overview, to see there what it changes
-      if(!navDirect) return pages[at].close(); // the Filter is under it
+      if(!navDirect) return st.over ? pages[at].close() : goHome(()=> openSide()); // (the Filter is under it)
       navDirect = false; pages[at].close(true);
-      try{ history.replaceState({ ledgerSide: true }, ''); }catch(e){}
-      return;
+      return addStep({ ledgerSide: true, ...pageStep(), over: undefined });
     }
     if(!at || at === 'performance'){
       const root = document.documentElement;
@@ -1843,18 +1858,22 @@
     try{ if(stepOver) pages[at].close(true); pages[name].open(); } finally{ stepOver = false; }
   }
   // The logo on any page: straight back to the main screen, however far in.
+  let homing = false;
   function goHome(then){
-    const at = openPageName();
+    const at = openPageName(), deep = (history.state || {}).deep;
     if(!at) return then && then();
+    if(deep > 1 && !homing){
+      homing = true;
+      window.addEventListener('popstate', ()=> setTimeout(()=>{ homing = false; goHome(then); }), { once: true });
+      return history.go(-deep);
+    }
     // One page at a time, each once the step back from the one over it is done.
     const st = history.state || {}, stepped = st.ledgerSettings || st.ledgerTips || st.ledgerActivity || st.ledgerSide || st.ledgerPerf;
     if(stepped) window.addEventListener('popstate', ()=> setTimeout(goHome, 0, then), { once: true });
     ({ filter: closeSide, settings: hideSettingsPanels, activity: activityPage.close, tips: tipsPage.close, performance: performancePage.close })[at]();
     if(!stepped) goHome(then);
   }
-  $('#homeBtn').addEventListener('click', ()=>{
-    goHome();
-  });
+  $('#homeBtn').addEventListener('click', ()=> goHome());
   $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b) goToPage(b.dataset.page); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
@@ -1879,11 +1898,11 @@
   const menuCardFull = () => !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full');
   // The Ledger logo is the home button everywhere (#homeBtn on a page): here it goes back to the top. The Filter has its own icon.
   $('#sideMenuBtn').addEventListener('click', ()=> goHome(()=> window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
-  $('#sideCloseBtn').addEventListener('click', ()=> closeSide());
-  $('#sideBackdrop').addEventListener('click', ()=> closeSide());
+  $('#sideCloseBtn').addEventListener('click', ()=> stepBack(closeSide));
+  $('#sideBackdrop').addEventListener('click', ()=> stepBack(closeSide));
   document.addEventListener('keydown', (e)=>{
     if(e.defaultPrevented) return; // Esc already closed a full-screen Settings / Tips / Calculator
-    if(e.key === 'Escape' && sideOpen() && !menuCardFull() && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); closeSide(); }
+    if(e.key === 'Escape' && sideOpen() && !menuCardFull() && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); stepBack(closeSide); }
   });
   window.addEventListener('popstate', ()=>{
     if(sideOpen() && !(history.state && history.state.ledgerSide) && !menuCardFull()) closeSide(true);
@@ -1938,7 +1957,7 @@
       content.scrollTop = 0;
       if(onOpen) onOpen();
       if(sideOpen() && !navDirect && !stepOver) pushSideHistory(); // so Back returns to the menu (one opened by pointing had no history step)
-      addStep({ [stateKey]: true });
+      addStep({ [stateKey]: true, ...pageStep() });
     }
     function close(fromHistory){
       if(!isOpen()) return;
@@ -1946,9 +1965,9 @@
       content.style.display = 'none';
       if(fromHistory !== true && history.state && history.state[stateKey]){ try{ history.back(); }catch(e){} }
     }
-    $('#' + backId).addEventListener('click', ()=> close());
+    $('#' + backId).addEventListener('click', ()=> stepBack(close));
     window.addEventListener('popstate', ()=>{ if(isOpen() && !(history.state && history.state[stateKey])) close(true); });
-    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen() && onTop() && !e.defaultPrevented && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); close(); } });
+    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && isOpen() && onTop() && !e.defaultPrevented && !$('#calcCard').classList.contains('calc-full')){ e.preventDefault(); stepBack(close); } });
     return { open, close };
   }
   const tipsPage = fullScreenCard('safetyCard', 'safetyContent', 'tipsBackBtn', 'ledgerTips');
@@ -1956,6 +1975,23 @@
   // Performance Overview is a page of its own, from the bottom row. The Filter, Calculator and Ask Ledger open over it.
   const performancePage = fullScreenCard('perfCard', 'summaryContent', 'perfBackBtn', 'ledgerPerf', ()=>{ renderMonth(); renderTrend(); },
     () => openPageName() === 'performance' && !sheet);
+  // A step back (or forward) onto a page: it opens again, as it was. The page left has closed itself by now.
+  window.addEventListener('popstate', ()=>{
+    const st = history.state || {}, name = st.ledgerSettings ? 'settings' : st.ledgerActivity ? 'activity' : st.ledgerTips ? 'tips' : st.ledgerSide ? 'filter' : st.ledgerPerf ? 'performance' : '';
+    if(!name || !role || st.ledgerSheet || st.ledgerCalc || name === openPageName() || (role !== 'owner' && ['settings', 'activity'].includes(name))) return;
+    returning = true;
+    try{
+      if(st.ledgerPerf && !perfOpen()) performancePage.open();
+      if(name !== 'performance'){
+        const root = document.documentElement;
+        root.classList.add('side-now'); setTimeout(()=> root.classList.remove('side-now'), 60);
+        openSide(true); navDirect = !!st.direct;
+      }
+      if(name === 'activity') activityPage.open();
+      if(name === 'tips') tipsPage.open();
+      if(name === 'settings'){ showSettingsContent(); if(st.page) openSettingsPage(st.page, true); }
+    } finally{ returning = false; }
+  });
   $('#summaryToggle').addEventListener('click', ()=> outOfSheets(()=> goToPage('performance')));
 
 
@@ -2550,7 +2586,8 @@
     }, 3000);
   }
 
-  $('#settingsBackBtn').addEventListener('click', ()=> leaveSettingsFull());
+  const settingsBack = ()=>{ if(settingsPage) closeSettingsPage(); else stepBack(leaveSettingsFull); };
+  $('#settingsBackBtn').addEventListener('click', settingsBack);
 
   $('#clearLogBtn').addEventListener('click', ()=>{
     const visible = getTodayLogEntries();
@@ -4524,12 +4561,13 @@
   }
 
   // ---------- Lock screen ----------
-  // Ledger closes behind a 6-digit code once it hasn't been used for a while, on every phone and computer of
-  // the shop. The owner sets the code and the time (Settings → Lock screen), the same for all their shops, and
-  // tells the staff the code. Only a scrambled copy of the code is kept. A locked Ledger stays locked through a
+  // Ledger closes behind a 6-digit code once it hasn't been used for a while. Each person has their own code and
+  // time, on every phone and computer they use. The owner sets their own (Settings → Lock screen), the same in all
+  // their shops, and each staff member's (Settings → Team), then tells them the code. Kept in settings/lock as
+  // people: { uid: { on, minutes, salt, hash } }, so only a scrambled copy of a code is ever stored. A locked Ledger stays locked through a
   // reload; signing in again with a password opens it, which is the way back in for a forgotten code.
   const LOCK_TRIES = 5, lockKey = () => `${LS_PREFIX}lock_${bizId}`, usedKey = () => `${LS_PREFIX}used_${currentUser.uid}`;
-  let lock = null, lockUnsub = null, lockTimer = null, lockWait = null, locked = false, lockBusy = false, usedHere = null, usedSeen = 0;
+  let locks = {}, lock = null, lockUnsub = null, lockTimer = null, lockWait = null, locked = false, lockBusy = false, usedHere = null, usedSeen = 0;
   const lockRead = k =>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
   const lockKeep = (k, v) =>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
   // When Ledger was last used on this device (0 = locked), and the wrong codes since.
@@ -4600,18 +4638,18 @@
   // fresh: they have just signed in with their password.
   function startLock(fresh){
     stopLock();
-    lock = lockRead(lockKey());
+    lock = lockRead(lockKey()); locks = lock ? { [currentUser.uid]: lock } : {};
     if(fresh || !usedNow()) keepUsed({ at: Date.now(), wrong: 0, until: 0 });
     if(lockDue()) lockNow();
     lockUnsub = fb.onSnapshot(bdoc('settings', 'lock'), snap =>{
       if(!snap.exists() && snap.metadata.fromCache) return;
-      lock = snap.exists() ? snap.data() : null; lockKeep(lockKey(), lock);
+      locks = (snap.exists() && snap.data().people) || {}; lock = locks[currentUser.uid] || null; lockKeep(lockKey(), lock);
       lockCheck(); renderLockEditor();
     }, ()=>{});
     lockTimer = setInterval(lockCheck, 5000);
     renderLockEditor();
   }
-  function stopLock(){ if(lockUnsub) lockUnsub(); clearInterval(lockTimer); lockUnsub = lockTimer = null; lock = null; lockDraft = false; usedHere = null; usedSeen = 0; lockHide(); }
+  function stopLock(){ if(lockUnsub) lockUnsub(); clearInterval(lockTimer); lockUnsub = lockTimer = null; lock = null; locks = {}; lockPlace(''); usedHere = null; usedSeen = 0; lockHide(); }
   ['pointerdown', 'keydown', 'input', 'scroll', 'wheel'].forEach(ev => window.addEventListener(ev, lockTouch, { capture: true, passive: true }));
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState !== 'hidden') lockCheck(); });
   ['pageshow', 'focus', 'storage'].forEach(ev => window.addEventListener(ev, lockCheck));
@@ -4629,19 +4667,31 @@
     });
   });
 
-  // --- Settings → Lock screen (owners)
+  // --- Setting a lock (owners). One form: on the Lock screen page for the owner's own, and under a person in Team for theirs.
+  let lockFor = ''; // whose lock the form is showing: a staff member's uid, or '' for the owner's own
+  const lockWho = () => lockFor || (currentUser ? currentUser.uid : ''), lockSlot = uid => uid && document.querySelector(`.team-lock-slot[data-uid="${uid}"]`);
+  function lockPlace(uid){
+    if(uid !== lockFor){ lockDraft = false; $('#lockSaved').hidden = true; cashStatus('#lockStatusSet', ''); }
+    lockFor = lockSlot(uid) ? uid : '';
+    (lockSlot(lockFor) || $('#lockHome')).append($('#lockForm'));
+    renderLockEditor();
+  }
+  $('#setCatLock .settings-row').addEventListener('click', ()=> lockPlace(''));
+  $('#teamInputs').addEventListener('click', e =>{ const b = e.target.closest('.team-lock'); if(b) lockPlace(lockFor === b.dataset.uid ? '' : b.dataset.uid); });
   const lockTimeText = m => `${m} minute${m === 1 ? '' : 's'}`;
   let lockDraft = false, lockMinutes = 5; // lockDraft: changed on the page but not saved yet
   function showLockForm(){
-    const on = $('#lockOn').checked, code = $('#lockCode').value;
+    const on = $('#lockOn').checked, code = $('#lockCode').value, lock = locks[lockWho()];
     $('#lockFields').hidden = !on;
-    $('#lockCode').placeholder = lock && lock.hash ? 'Leave empty to keep it' : '6 digits';
+    $('#lockCode').placeholder = '6 digits'; $('#lockCodeLabel').textContent = lock && lock.hash ? 'New lock code' : 'Lock code'; $('#lockKept').hidden = !(lock && lock.hash);
     $('#lockAfter').querySelectorAll('button').forEach(b =>{ const at = +b.dataset.val === lockMinutes; b.classList.toggle('active', at); b.setAttribute('aria-pressed', at); });
     const was = lock || { on: false }, same = !on ? !was.on : was.on && was.minutes === lockMinutes && !code;
     $('#lockSaveBtn').disabled = same; $('#lockSaveBtn').textContent = same && lock ? 'Saved' : 'Save';
   }
   function renderLockEditor(){
-    $('#lockDesc').textContent = lock && lock.on ? `After ${lockTimeText(lock.minutes)}` : 'Off';
+    const says = l => l && l.on ? `After ${lockTimeText(l.minutes)}` : 'Off', lock = locks[lockWho()];
+    $('#lockDesc').textContent = says(currentUser && locks[currentUser.uid]);
+    document.querySelectorAll('.team-lock').forEach(b =>{ b.lastElementChild.textContent = says(locks[b.dataset.uid]); b.setAttribute('aria-expanded', b.dataset.uid === lockFor); });
     if(!lockDraft){ $('#lockOn').checked = !!(lock && lock.on); lockMinutes = (lock && lock.minutes) || 5; $('#lockCode').value = ''; }
     showLockForm();
   }
@@ -4650,7 +4700,8 @@
   $('#lockAfter').addEventListener('click', e =>{ const b = e.target.closest('button'); if(b){ lockMinutes = +b.dataset.val; lockDraft = true; showLockForm(); } });
   $('#lockSaveBtn').addEventListener('click', async ()=>{
     if(role !== 'owner') return;
-    const on = $('#lockOn').checked, code = on ? $('#lockCode').value : '', was = lock || {}, bad = t => cashStatus('#lockStatusSet', t, 'error');
+    const who = lockWho(), own = who === currentUser.uid, name = own ? '' : nameFor(who);
+    const on = $('#lockOn').checked, code = on ? $('#lockCode').value : '', was = locks[who] || {}, bad = t => cashStatus('#lockStatusSet', t, 'error');
     if(on && !code && !was.hash) return bad('Enter a 6-digit code.');
     if(code && code.length < 6) return bad('The code must be 6 digits.');
     if(code && (/^(\d)\1{5}$/.test(code) || '01234567890'.includes(code) || '09876543210'.includes(code))) return bad('That code is too easy to guess. Choose another.');
@@ -4659,15 +4710,16 @@
       $('#lockSaveBtn').disabled = true;
       now.salt = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
       try{ now.hash = await lockHash(code, now.salt); }catch(e){ showLockForm(); return bad("It couldn't be saved. Reload Ledger, then try again."); }
-      if(!currentUser || currentUser.uid !== uid) return;
+      if(!currentUser || currentUser.uid !== uid || lockWho() !== who) return;
     }
-    lock = now; lockKeep(lockKey(), now); lockDraft = false; usedSeen = Date.now(); keepUsed({ at: usedSeen, wrong: 0, until: 0 });
-    // One code for all of the owner's shops.
-    [...new Set([bizId, ...shopList().filter(s => !shopOff(s)).map(s => s.id)])].forEach(id =>
-      fb.setDoc(fb.doc(fb.db, 'businesses', id, 'settings', 'lock'), now).catch(()=>{ if(id === bizId) bad("It couldn't be saved online. Check your internet connection, then try again."); }));
-    logActivity('settings', !on ? 'Lock screen turned off' : !was.on ? `Lock screen turned on, after ${lockTimeText(now.minutes)}` : [code && 'Lock screen code changed', now.minutes !== was.minutes && `Ledger now locks after ${lockTimeText(now.minutes)}`].filter(Boolean).join(' · '));
+    lockDraft = false; locks = { ...locks, [who]: now };
+    if(own){ lock = now; lockKeep(lockKey(), now); } usedSeen = Date.now(); keepUsed({ at: usedSeen, wrong: 0, until: 0 });
+    // The owner's own works in all their shops.
+    [...new Set([bizId, ...(own ? shopList().filter(s => !shopOff(s)).map(s => s.id) : [])])].forEach(id =>
+      fb.setDoc(fb.doc(fb.db, 'businesses', id, 'settings', 'lock'), { people: { [who]: now } }, { merge: true }).catch(()=>{ if(id === bizId) bad("It couldn't be saved online. Check your internet connection, then try again."); }));
+    logActivity('settings', (name ? `${name}: ` : '') + (!on ? 'Lock screen turned off' : !was.on ? `Lock screen turned on, after ${lockTimeText(now.minutes)}` : [code && 'Lock screen code changed', now.minutes !== was.minutes && `Ledger now locks after ${lockTimeText(now.minutes)}`].filter(Boolean).join(' · ')));
     renderLockEditor(); cashStatus('#lockStatusSet', 'Saved ✓', 'ok');
-    $('#lockSaved').hidden = !code; $('#lockSaved').innerHTML = code ? `The new code is <strong>${code}</strong>. Tell your staff now, because Ledger won't show it again.` : '';
+    $('#lockSaved').hidden = !code; $('#lockSaved').innerHTML = code ? own ? `Your code is <strong>${code}</strong>. Remember it, because Ledger won't show it again.` : `${escapeHtml(name)}'s code is <strong>${code}</strong>. Tell them now, because Ledger won't show it again.` : '';
   });
 
   // ---------- Pending and Daily Reports ----------
@@ -5411,7 +5463,7 @@
     return `<button type="button" class="count-line later capital-line${above < 0 ? ' below' : ''}"><span>${aboveText(above)} ›</span><strong>${fmt(Math.abs(above))}</strong></button>`;
   };
   function openSettingsAt(cat){
-    goToPage('settings');
+    goToPage('settings', true);
     if(settingsPage !== cat) $(`#${cat} .settings-row`).click();
   }
   const localStamp = ms => { const d = new Date(ms); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -6295,6 +6347,7 @@
     if(!el || role !== 'owner') return;
     if(el.querySelector('input:focus')) return; // don't wipe a name being typed
     const members = [ownerId()].concat(staffUids());
+    $('#lockHome').append($('#lockForm')); // (kept while the list is drawn again)
     el.innerHTML = members.map(uid=>{
       const m = teamMembers[uid] || { name: '', email: '', active: true };
       const isOwnerRow = uid === ownerId();
@@ -6306,9 +6359,10 @@
           ${!isOwnerRow && m.active ? `<label class="team-trainee"><input type="checkbox" class="team-trainee-input" data-uid="${uid}"${m.trainee ? ' checked' : ''} /> Trainee</label>` : ''}
           ${m.email && !isUsernameLogin(m.email) ? `<button type="button" class="team-reset" data-uid="${uid}">Send password reset email</button>` : ''}
           ${m.active ? `<button type="button" class="team-remove danger" data-uid="${uid}">Remove access</button>` : `<button type="button" class="team-restore" data-uid="${uid}">Restore access</button><button type="button" class="team-delete danger" data-uid="${uid}">Delete permanently</button>`}
-        </div>`;
+        </div>${m.active ? `<button type="button" class="team-lock" data-uid="${uid}" aria-expanded="false"><span>Lock screen</span><strong></strong></button><div class="team-lock-slot" data-uid="${uid}"></div>` : ''}`;
       return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (owner)' : (m.trainee ? 'Trainee staff' : 'Staff')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
     }).join('');
+    lockPlace(lockFor);
     el.querySelectorAll('.team-name-input').forEach(inp=>{
       inp.value = teamNames[inp.dataset.uid] || '';
       inp.addEventListener('change', ()=>{
@@ -6358,7 +6412,7 @@
               if(uname) batch.delete(fb.doc(fb.db, 'usernames', uname));
             }
             return batch.commit();
-          }).then(()=>{ logActivity('staff_deleted', who); fb.deleteDoc(bdoc('pads', uid)).catch(()=>{}); }).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
+          }).then(()=>{ logActivity('staff_deleted', who); fb.deleteDoc(bdoc('pads', uid)).catch(()=>{}); if(locks[uid]) fb.setDoc(bdoc('settings', 'lock'), { people: { [uid]: fb.deleteField() } }, { merge: true }).catch(()=>{}); }).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
         });
       });
     });
@@ -7743,7 +7797,7 @@
     batch.set(doc(), Object.assign({ name, ownerUid: uid, createdAt: fb.serverTimestamp() }, details));
     batch.set(doc('staff', uid), { name: ownerMeta.ownerName || '', email: currentUser.email || '' });
     batch.set(doc('settings', 'shop'), { json, updatedAt: fb.serverTimestamp() });
-    if(lock) batch.set(doc('settings', 'lock'), lock);
+    if(lock) batch.set(doc('settings', 'lock'), { people: { [uid]: lock } });
     btn.disabled = true; newShopSays('Adding…');
     try{
       await batch.commit();
@@ -10380,7 +10434,7 @@
     if(r.more === 'capital') return say('In Settings, under Capital.', ['Type the new total: what is there now, and what you brought.', 'Leave Money added on, with the time you added it. The next report allows for it, so nothing looks over.', 'Save it.'], ['How much is my capital?', 'How much did I take out?']);
     if(r.more === 'staffpass') return say('In Settings, under Team.', ['If they have an email, tap Send password reset email beside their name.', 'If they have only a username, remove them, then add them again with a new password. What they logged stays.', 'Tell it to them in person, not in a message others can read.'], ['How are my staff doing?']);
     if(r.more === 'staffout') return say('In Settings, under Team.', ['Tap Remove access beside their name, then tap again. They are blocked straight away.', 'Everything they logged stays, with their name on it.', 'Change your terminal PINs too, if they knew them.'], ['How are my staff doing?', 'Were we short?']);
-    if(r.more === 'lock') return own ? say('In Settings, under Lock screen.', ['Turn on Lock Ledger, type a 6-digit code, choose how long Ledger waits before it locks, then tap Save.', 'It works on every phone and computer that uses your shop. Tell your staff the code yourself.', 'Forgot the code? Sign out on the lock screen, sign in with your password, then set a new one.']) : say('Only the owner can set the lock code.', ['If you forgot it, ask the owner. You can also sign out on the lock screen and sign in with your password.']);
+    if(r.more === 'lock') return own ? say('In Settings. Yours is under Lock screen, and each staff member has their own under Team.', ['Turn on Lock Ledger, type a 6-digit code, choose how long Ledger waits before it locks, then tap Save.', 'Tell your staff their code yourself.', 'Forgot the code? Sign out on the lock screen, sign in with your password, then set a new one.']) : say('Only the owner can set the lock code.', ['If you forgot it, ask the owner. You can also sign out on the lock screen and sign in with your password.']);
     if(r.more === 'addstaff') return say('In Settings, under Team.', ['Under Add staff, type their name, a username or an email, and a password. Then tap Add staff.', 'Tell them the password yourself. They can sign in on their own phone, or on the shop\'s.', 'They see only their own work.'], ['Can staff see my profit?']);
     if(r.more === 'pastreports') return say('Open Daily Reports, then pick the day.', ['Every saved report is kept there, with who saved it and when.', 'You can also ask me, such as: tell me about yesterday\'s Night report.'], ['Tell me about the last report', 'Were we short this week?']);
     if(r.more === 'pasttx') return say('In the Transaction Log.', ['Use Filter to pick the dates, the terminal, or who logged it.', 'Tap a transaction to see all its details.', 'Or tell me the amount, and I will look for it.'], ['What was the last transaction?', 'Biggest transaction this month']);
@@ -10533,7 +10587,7 @@
     ['more:capital', 'i want to add more capital|add money to the business|increase my capital|put more money in the shop|how do i add capital|i brought more money|top up capital|change my capital|i added money'],
     ['more:staffpass', 'how do i change a staff password|staff forgot password|reset staff password|new password for {who}|{who} forgot password|{who} cant sign in|my staff cannot login'],
     ['more:staffout', 'how do i stop a staff from logging in|remove a staff|sack a staff remove access|block {who}|remove {who}|disable {who} account|take away staff access|{who} has left the job|my staff resigned|delete staff account|stop {who} from using ledger'],
-    ['more:lock', 'how do i lock ledger|set a lock code|change the lock code|lock screen|i forgot the lock code|i forgot the pin|change the pin|set a pin|how do i put a password on ledger'],
+    ['more:lock', 'how do i lock ledger|set a lock code|change the lock code|lock screen|i forgot the lock code|i forgot the pin|change the pin|set a pin|set a lock for {who}|how do i put a password on ledger'],
     ['more:addstaff', 'how do i add a staff|add new worker|create staff account|new staff|register my staff|give {who} access|i employed someone|i hired a new staff'],
     ['more:pastreports', 'where do i see past reports|old reports|previous reports|report history|see last week reports|check older reports|where are my saved reports'],
     ['more:pasttx', 'where do i see old transactions|transaction history|previous transactions|older transactions|see last month transactions|find an old transaction|where is the transaction log'],
@@ -12224,8 +12278,7 @@
   function goTo(go){
     if(!go || !role) return;
     if(perfOpen() && go.card){ // what it goes to is on the main screen
-      if(history.state && history.state.ledgerPerf) window.addEventListener('popstate', ()=> setTimeout(goTo, 60, go), { once: true }); else setTimeout(goTo, 60, go);
-      return performancePage.close();
+      return goHome(()=> setTimeout(goTo, 60, go));
     }
     if(go.sheet){ teachOpen = null; openSheet(go.sheet); if(go.ask){ passQuit(); ask(go.ask); } return; }
     if(go.page === 'activity'){ if(role === 'owner') goToPage('activity'); return; }

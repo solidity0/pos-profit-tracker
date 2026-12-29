@@ -43,7 +43,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const card = async (p, id) => { if(!(await p.isVisible(`#${id}Content`))) await p.click(`#${id}Toggle`); };
   // Back leads to the menu; close that too, to be on the home page again.
   const leaveSettings = async p =>{
-    await p.click('#settingsBackBtn'); await until(async()=> !(await p.isVisible('#settingsBackBtn'))); await wait(300);
+    for(let i = 0; i < 3 && await p.isVisible('#settingsBackBtn'); i++){ await p.click('#settingsBackBtn'); await wait(300); } // (from a page inside Settings the X goes to the list first)
     if(await p.isVisible('#sideCloseBtn')) await p.click('#sideCloseBtn');
     await until(async()=> !(await p.isVisible('#sideDrawer')));
   };
