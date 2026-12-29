@@ -701,9 +701,9 @@
   .top-bar::before{ content: ''; width: 0; height: var(--tile); margin-right: -12px; }
   .top-nav{ display: contents; }
   /* The order they stand in. The logo is in the middle, with Settings (for staff, Tips) right after it.
-     On a phone: Aa, day/dark, Tips, Notifications, the logo, Settings, Activity, Filter, Sign out. Staff: Aa, Filter, Notifications, the logo, Tips, day/dark, Sign out. */
+     On a phone: Aa, day/dark, Notifications, Filter, the logo, Settings, Activity, Tips, Sign out. Staff: Aa, Filter, Notifications, the logo, Tips, day/dark, Sign out. */
   .top-right > *{ order: 30; } .top-right #textSizeToggle{ order: 1; } .top-right #homeBtn{ order: 10; }
-  .top-right #themeToggle{ order: 2; } .top-right #safetyToggle{ order: 3; } .top-right #bellBtn{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #activityToggle{ order: 12; } .top-right #filterToggle{ order: 13; }
+  .top-right #themeToggle{ order: 2; } .top-right #bellBtn{ order: 3; } .top-right #filterToggle{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #activityToggle{ order: 12; } .top-right #safetyToggle{ order: 13; }
   html[data-row="staff"] .top-right #filterToggle{ order: 2; } html[data-row="staff"] .top-right #safetyToggle{ order: 11; } html[data-row="staff"] .top-right #themeToggle{ order: 12; }
   /* On anything wider: Aa, day/dark, Activity, Tips, Calculator, Performance Overview, the logo, Settings, Ask Ledger, Notifications, Filter, then the back arrow, Lock now and Sign out.
      Staff: Aa, Filter, Calculator, Performance Overview, Notifications, the logo, Tips, Ask Ledger, day/dark. */
