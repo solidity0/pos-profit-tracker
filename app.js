@@ -9965,7 +9965,7 @@
   const clip = t => t.length > 160 ? t.slice(0, 158).trim() + '…' : t;
   // Those not yet said in the chat are said there too, so an answer arrives while the chat is open. One that was deleted goes.
   function passChat(){
-    askLog.forEach(m => (m.mails || [m.mail]).forEach(x =>{ if(x && x.ids && x.ids.length && x.state === 'sent'){ const l = mailNotes(x); if(l.length && l.every(n => n.done)){ x.state = 'gone'; x.note = ''; } } })); // deleted on another device
+    // One's own message that was deleted or changed on another device comes from there (chatMerge). Its note being closed doesn't say which it was.
     const n0 = askLog.length; chatDrop(askLog.filter(m => m.msg && notes.some(n => n.id === m.msg && n.done))); askLog = askLog.filter(m => !m.msg || !notes.some(n => n.id === m.msg && n.done));
     const l = passedOn().filter(n => !askLog.some(m => m.msg === n.id));
     l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, chatWith && chatWith.to === n.by ? '' : passOf(n)].filter(Boolean), next: [], msg: n.id, sent: n.atMs, by: n.by, chat: chatOf(n), who: whoSaid(n), words: n.text, quote: quoteOf(n), ...(n.voice ? { voice: n.voice } : n.file ? { file: n.file } : n.call ? { call: n.call } : {}) }));
@@ -12115,6 +12115,8 @@
         const far = items[id], h = typeof far === 'string' ? chatHash(far) : ''; if(!h || b.gone[id]) return;
         const near = here.get(id); let m = null; try{ m = JSON.parse(far); }catch(e){}
         if(!m || m.id !== id || !m.at || !(m.me || m.mail || Array.isArray(m.lines))) return;
+        // Changed here since, so it has a new note: a device that only knows the old one, which was closed, has it wrong.
+        const a = near && near.mail, z = m.mail; if(a && z && a.state === 'sent' && z.state === 'gone' && !z.ids.some(k => a.ids.includes(k)) && mailNotes(a).some(n => !n.done)){ b.ids[id] = h; delete chatSent[id]; return; }
         if(!near){ askLog.push(m); more = true; }
         else if(b.ids[id] === chatHash(chatPack(near)) && b.ids[id] !== h){ const { teach, pick, offer, at } = near; askLog[askLog.indexOf(near)] = JSON.parse(JSON.stringify({ ...m, at, teach, pick, offer })); if(mailLast && mailLast === near.mail) mailLast = askLog.find(x => x.id === id).mail; other = true; }
         b.ids[id] = h; delete chatSent[id];
