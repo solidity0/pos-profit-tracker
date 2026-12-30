@@ -7752,7 +7752,7 @@
   function showSheet(name){
     if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; if(name === 'teach'){ teachNote = ''; teachGoing = null; } }
     sheet = name; document.documentElement.dataset.sheet = name; askRow();
-    $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; drawMind();
+    $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; slidFor = ''; if(onPage()){ topTools.scrollLeft = slidTo; slideShow(); } drawMind();
     $('#sheetTitle').textContent = SHEETS[name];
     $('#sheetBody')._html = null; $('#askTabs').hidden = true;
     document.documentElement.classList.add('sheet-open');
