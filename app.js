@@ -12987,7 +12987,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // The word that ends at `at`, and whether it begins a sentence. null: there's none, or it's part of a tag, a link or a figure.
   function typoAt(text, at){ const m = text.slice(0, at).match(/(^|[\s(“"]|[A-Za-z],)([A-Za-z]+)$/); if(!m) return null; const from = at - m[2].length; return { from, word: m[2], first: /(^|[.!?\n]\s*)$/.test(text.slice(0, from)) }; }
   function typoTyped(e){
-    const box = e.target, at = box.selectionStart; typoDone = null; if(e.isComposing || (e.inputType && e.inputType !== 'insertText') || !/[\s.,!?]/.test(box.value[at - 1] || '')) return;
+    const box = e.target, at = box.selectionStart; typoDone = null; if(!box.value.trim()) typoPast = null; if(e.isComposing || (e.inputType && e.inputType !== 'insertText') || !/[\s.,!?]/.test(box.value[at - 1] || '')) return;
     const w = typoAt(box.value, at - 1), past = typoPast; if(!w) return; typoAgain(box.value); if(past && past.from === w.from && past.was === w.word) typoMine([w.word]); // typed again in the same place: it's meant
     const now = typoFix(w.word, w.first); if(now === w.word){ if(past && w.from !== past.from) typoPast = null; return; }
     box.value = box.value.slice(0, w.from) + now + box.value.slice(at - 1); const end = w.from + now.length + 1; box.setSelectionRange(end, end); typoDone = typoPast = { from: w.from, was: w.word, now, end, text: box.value }; typoDid.set(w.word.toLowerCase(), now); typoSay([[w.word, now]], ()=>{
@@ -13014,7 +13014,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // phone, spoken, or changed later. "Still,the" gets its space.
   function typoLast(text){
     const l = text.replace(/([A-Za-z]),(?=[A-Za-z])/g, '$1, ');
-    typoAgain(l); typoFixes = []; typoRaw = l;
+    typoAgain(l); typoFixes = []; typoRaw = l; typoPast = null;
     return l.replace(/(^|[\s(“"])([A-Za-z]+)(?=$|[\s)”"]|[.,!?;:]+(?:\s|$))/g, (all, before, w, at) =>{ const now = typoFix(w, /(^|[.!?\n]\s*)$/.test(l.slice(0, at + before.length))); if(now !== w){ typoFixes.push([w, now]); typoDid.set(w.toLowerCase(), now); } return before + now; });
   }
   function askCommas(text){
@@ -13175,6 +13175,37 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
       return { needs: true, text: quiet.length ? `${quiet.length} day${quiet.length === 1 ? '' : 's'} with nothing logged ${w.label}.` : `No. Something was logged every day ${w.label}.`, lines: quiet.length > 7 ? [...quiet.slice(-7).reverse().map(dayText), `And ${quiet.length - 7} earlier.`] : quiet.reverse().map(dayText), next: ['How many transactions today?', 'Compare with last month'] };
     }
     return null;
+  }
+  // ---------- Amounts in words, and words in figures ----------
+  // "Write 105,500 in words", "spell it out", "one hundred and five thousand in figures". It: the last figure The Mind gave.
+  const NUM_ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '), NUM_TENS = '  twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+  function numWords(n){
+    if(n < 20) return NUM_ONES[n]; if(n < 100) return NUM_TENS[Math.floor(n / 10)] + (n % 10 ? `-${NUM_ONES[n % 10]}` : ''); if(n < 1000) return `${NUM_ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` and ${numWords(n % 100)}` : ''}`;
+    const [size, name] = [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million'], [1e3, 'thousand']].find(x => n >= x[0]), rest = n % size; return `${numWords(Math.floor(n / size))} ${name}${rest ? `${rest < 100 ? ' and' : ','} ${numWords(rest)}` : ''}`;
+  }
+  function amountWords(v, money){
+    const minus = v < 0 ? 'minus ' : ''; v = Math.abs(v); let n = Math.floor(v + 1e-9), part = Math.round((v - n) * 100); if(part === 100){ n++; part = 0; }
+    const say = money ? `${n || !part ? `${numWords(n)} naira` : ''}${part ? `${n ? ', ' : ''}${numWords(part)} kobo` : ''}` : numWords(n) + (part ? ` point ${String(+v.toFixed(6)).split('.')[1].split('').map(d => NUM_ONES[d]).join(' ')}` : '');
+    return (minus + say).replace(/^./, c => c.toUpperCase()) + '.';
+  }
+  function wordsAsk(q){
+    const s = q.toLowerCase().replace(/[’']/g, ''), into = /\b(in|into|to|with|using|as) (full |plain |english )?(words?|letters|alphabets?|english)\b/, about = /\b(meaning|mean|means|explain|translate|other words|your own|teach|story|advice|send|tell (him|her|them|staff)|message)\b/;
+    if(about.test(s)) return null; const NUM = /(₦|\bn(?=\d))? ?(\d[\d,]*(?:\.\d+)?) ?(k|thousand|million|billion|m|b)?(?![a-z\d])/g;
+    if(/\b(in|into|to|as) (figures?|numbers?|digits|numerals)\b/.test(s) && !/\d/.test(s)){
+      const a = (mathPlain(s.replace(/[^a-z\s-]/g, ' ').replace(/\b(naira|only)\b/g, ' ')).match(/\d+(\.\d+)?/g) || []).map(Number); if(a.length !== 1 || !/\b(hundred|thousand|million|billion|\w+ty|ten|\w+teen)\b/.test(s)) return null;
+      return { text: /naira/.test(s) || a[0] >= 100 ? fmt(a[0]) : mathShow(a[0]), lines: [amountWords(a[0], /naira/.test(s) || a[0] >= 100)], next: [], last: null };
+    }
+    const it = '(it|that|this|these|the (last |total )?(amount|figure|number|answer|total|sum|calculation|result))( all)?', bare = new RegExp(`^(ok |okay |now |please |pls |abeg |can you |could you |help me |i want you to )*(spell|write) ${it}( out)?( for me)?( please| pls)?$`).test(s.replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim());
+    const has = /\d/.test(s); if(!into.test(s) && !bare && !(has && /\bspell\b/.test(s))) return null; if(!has && !bare && !new RegExp(`\\b(write|spell|say|put|show|give|convert|change|turn|read|how|what|${it})\\b`).test(s) && !/^(please )?in (full )?words/.test(s)) return null;
+    const list = []; let m;
+    if(/\d\s*[+*/×÷x−-]\s*₦?\d/.test(s)){ const x = askMath(q.replace(new RegExp(into.source, 'i'), ' ').replace(/\b(write|spell|say|put|show|give|convert|change|turn|read|me|out|please|what is|whats|how do i|how to)\b/gi, ' ').replace(/\s+/g, ' ').trim()); if(x && x.last) list.push({ v: x.last.v, money: true }); }
+    else while((m = NUM.exec(s))) list.push({ v: money2(m[2].replace(/,/g, '') * ({ k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9 }[m[3]] || 1)), money: !!m[1] || /naira/.test(s) });
+    if(!has){
+      const said = askLog.filter(x => !x.me && !x.mail && !x.msg && !x.pads && !x.unknown && !x.oldChat).pop(), all = said ? [...String(said.text || '').matchAll(/(₦)?(\d[\d,]*(?:\.\d+)?)/g)] : [], found = all.length > 1 ? all.filter(x => x[1]) : all; // the main one: the first amount
+      if(found.length) list.push({ v: +found[0][2].replace(/,/g, ''), money: !!found[0][1] }); else if(mathLast) list.push(mathLast); else return { text: 'Which amount?', lines: ['Type it with the words, such as: 105,500 in words.'], next: [] };
+    }
+    const l = list.filter(x => isFinite(x.v) && Math.abs(x.v) < 1e15).slice(0, 6); if(!l.length) return null; l.forEach(x =>{ x.money = x.money || Math.abs(x.v) >= 100; });
+    const show = x => x.money ? fmt(x.v) : mathShow(x.v); return l.length === 1 ? { text: amountWords(l[0].v, l[0].money), lines: [show(l[0]), l[0].money ? 'On a cheque or a slip, add “only” at the end.' : ''].filter(Boolean), next: [] } : { text: 'In words:', lines: l.map(x => `${show(x)}: ${amountWords(x.v, x.money)}`), next: [] };
   }
   // ---------- Working it out ----------
   // Questions that need thought more than a look at the records: what a word means, a sum in plain words, "can I
@@ -13419,6 +13450,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // What a message is about: an answer from the desk, or the questions in it, one by one.
   function askSort(q){
     q = q.replace(/\bsince (this )?morning( till now)?\b/i, 'today').replace(/\btoday\b(.*)\btoday\b/i, 'today$1').trim();
+    const spelt = wordsAsk(q); if(spelt) return { mine: spelt };
     if(newsAsk(q)) return { mine: deskSay(q) };
     const led = thinkAsk(q); if(led && led.mine) return led; if(led) q = led.q;
     const means = meanAsk(q); if(means && means.mine) return means; meanLast = null; if(means) q = means.q;
