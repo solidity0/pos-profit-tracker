@@ -1793,8 +1793,10 @@
     }
   }
   // The page icons, Aa, day/dark and Sign out go along to whatever is on screen: Filter, Settings,
-  // Activity, Tips or Performance Overview (not the calculator). It's the one set of buttons, moved, never copies.
+  // Activity, Tips, Performance Overview, Ask Ledger, Notifications, Your shops and, except on a phone, the Calculator. It's the
+  // one set of buttons, moved, never copies.
   const topTools = $('.top-right'), topToolsHome = topTools.parentNode;
+  const calcOpen = () => $('#calcCard').classList.contains('calc-full');
   const openPageName = () => $('#settingsCard').classList.contains('settings-full') ? 'settings' : $('#activityCard').classList.contains('tips-full') ? 'activity' : $('#safetyCard').classList.contains('tips-full') ? 'tips' : sideOpen() ? 'filter' : perfOpen() ? 'performance' : '';
   // Filter, Activity, Settings and Tips. Staff have Filter and Tips.
   function drawTopNav(){
@@ -1804,22 +1806,25 @@
     $('#topNav').hidden = !role;
     document.documentElement.dataset.row = role === 'owner' ? 'owner' : 'staff'; // (which order the icons stand in: app.css)
     // Every page keeps its icon in its place; the one that is open is filled in.
-    [...$('#topNav').children, $('#summaryToggle'), $('#mindBtn'), $('#bellBtn')].forEach(b =>{ if(b.id === 'mindBtn' ? sheetNow() === 'ask' : b.id === 'bellBtn' ? sheetNow() === 'bell' : !(onPage() && sheetNow()) && b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    [...$('#topNav').children, $('#calcToggle'), $('#summaryToggle'), $('#mindBtn'), $('#bellBtn')].forEach(b =>{ if(b.id === 'mindBtn' ? sheetNow() === 'ask' : b.id === 'bellBtn' ? sheetNow() === 'bell' : b.id === 'calcToggle' ? calcOpen() : !sheetNow() && !calcOpen() && !!at && b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
   const wideQuery = window.matchMedia('(min-width: 600px)');
   // One back arrow: on a phone it stands at the end of the open page's icon row, and stays there while the icons slide; on
-  // anything wider it is in the row, before Lock now and Sign out. The Calculator's is by its title or under its keys.
+  // anything wider it is the last in the row, after Sign out. The Calculator's is under its keys on a phone, and by its title
+  // when it's opened before signing in.
   const closers = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose'].map(id =>{
     const btn = $('#' + id), home = document.createComment('back arrow'); btn.before(home); return { btn, home };
   });
   function placeClosers(){
     for(const { btn, home } of closers){
-      if(btn.id === 'sheetClose' || !wideQuery.matches){ if(home.nextSibling !== btn) home.after(btn); }
-      else if(btn.parentNode !== topTools) $('#lockNowBtn').before(btn);
+      if(!wideQuery.matches){ if(home.nextSibling !== btn) home.after(btn); }
+      else if(btn.parentNode !== topTools) topTools.append(btn);
     }
+    const calc = $('#calcBackBtn'), to = !wideQuery.matches ? $('#calcFoot') : $('#calcCard').dataset.detached ? $('#calcCard .calc-topbar') : topTools;
+    if(calc.parentNode !== to){ if(to === topTools) to.append(calc); else to.prepend(calc); }
   }
   // On a phone, home has them at the bottom. On a page they join the others at the top, in one row that slides, and nothing
   // is left down there.
@@ -1845,7 +1850,6 @@
     if(wide) bottomRow.prepend($('#calcToggle'), $('#summaryToggle'), $('#mindBtn'));
     if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); phoneRow(); }
     placeClosers();
-    $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
   }
   placeBottomRow(); wideQuery.addEventListener('change', ()=>{ placeTopTools(); placeBottomRow(); });
   // Ledger's message: under the shop card, or inside it on a computer.
@@ -1855,15 +1859,15 @@
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
     drawTopNav();
-    const host = onPage() && sheetNow() ? $('#askIcons') : $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
-    phoneRow();
+    const host = sheetNow() ? $('#askIcons') : wideQuery.matches && calcOpen() && !$('#calcCard').dataset.detached ? $('#calcCard .calc-topbar') : $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
+    phoneRow(); placeClosers();
     if(topTools.parentNode === host) return slideShow();
     if(host === topToolsHome || host.id === 'askIcons') host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-title'));
     if(onPage()){ topTools.scrollLeft = slidTo; slideShow(); }
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
-  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
+  ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard', '#calcCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   // The phone's back button closes it: a history step is added when it's opened by a tap or
   // click (browsers ignore steps added without one, e.g. on pointing).
   function pushSideHistory(){
@@ -1923,7 +1927,7 @@
     if(!stepped) goHome(then);
   }
   // On the main screen it goes back to the top.
-  $('#homeBtn').addEventListener('click', ()=>{ if(sheet) outOfSheets(()=> goHome()); else if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  $('#homeBtn').addEventListener('click', ()=>{ if(sheet || calcOpen()) outOfSheets(()=> goHome()); else if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
   $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) outOfSheets(()=> goToPage(b.dataset.page)); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
@@ -2072,7 +2076,7 @@
     $('#calcBody').style.display = 'none';
     if(!fromHistory && history.state && history.state.ledgerCalc){ try{ history.back(); }catch(e){} }
   }
-  $('#calcToggle').addEventListener('click', ()=> outOfSheets(()=> openCalculator(false)));
+  $('#calcToggle').addEventListener('click', ()=>{ if(!calcOpen()) outOfSheets(()=> openCalculator(false)); });
   $('#authCalcBtn').addEventListener('click', ()=> openCalculator(true));
   $('#calcBackBtn').addEventListener('click', ()=> closeCalculator(false));
   window.addEventListener('popstate', ()=> closeCalculator(true));
@@ -7797,9 +7801,8 @@
     renderSheet(); fitAsk(); if(name === 'ask') chatEnd();
     $('#sheetClose').focus({ preventScroll: true });
   }
-  // On a phone Ask Ledger has the icons in place of its title.
-  function askRow(){ placeTopTools(); placeBottomRow(); $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches); }
-  wideQuery.addEventListener('change', ()=> $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches));
+  // Ask Ledger has the icons in place of its title.
+  function askRow(){ placeTopTools(); placeBottomRow(); $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask'); }
   function stopShopTx(){ Object.values(others).forEach(o =>{ if(o.txStop) o.txStop(); }); }
   function hideSheet(){
     if(!sheet) return;
@@ -7811,8 +7814,9 @@
     stopShopTx(); drawMind();
     if(sheetFocus && sheetFocus.isConnected) sheetFocus.focus({ preventScroll: true });
   }
-  // From the bottom row, over Notifications or Your shops: those are left first, however many are open.
+  // From an icon, over Notifications, Your shops or the Calculator: those are left first, however many are open.
   function outOfSheets(then){
+    if(calcOpen()){ const step = history.state && history.state.ledgerCalc; if(step) window.addEventListener('popstate', ()=> setTimeout(outOfSheets, 0, then), { once: true }); closeCalculator(false); if(!step) outOfSheets(then); return; }
     if(!sheet) return then();
     sheetFocus = null;
     if(!(history.state && history.state.ledgerSheet)){ hideSheet(); return then(); }
@@ -7829,7 +7833,7 @@
   document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); if(holdOn) holdClose(true); else if(picked) pickEnd(); else if(askEdit){ mailEditEnd(); drawAsk(); } else closeSheet(); } }, true);
   $('#shopsBtn').addEventListener('click', ()=> openSheet('shops'));
   $('#whoLabel').addEventListener('click', e =>{ if(e.target.closest('button.role-chip')) openSettingsAt('setCatBusiness'); });
-  $('#bellBtn').addEventListener('click', ()=>{ if(sheet !== 'bell') openSheet('bell'); });
+  $('#bellBtn').addEventListener('click', ()=>{ if(sheet !== 'bell') calcOpen() ? outOfSheets(()=> openSheet('bell')) : openSheet('bell'); });
 
   function renderSheet(){
     if(!sheet || !role) return;
@@ -13395,7 +13399,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     }, 150);
   }
   ['focusin', 'focusout'].forEach(e => document.addEventListener(e, ev =>{ if(ev.target.closest && ev.target.closest('#sheet, #lockScreen')) watchKeys(); }));
-  $('#mindBtn').addEventListener('click', openMind);
+  $('#mindBtn').addEventListener('click', e => calcOpen() ? outOfSheets(()=> openMind(e)) : openMind(e));
   $('#mindOpen').addEventListener('click', openMind);
   $('#mindX').addEventListener('click', ()=>{ mindDone(true); drawMind(); $('#mindBtn').focus({ preventScroll: true }); });
   // One question's answer, or null if the person or the shop changed while it was being worked out.
