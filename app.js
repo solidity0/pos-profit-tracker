@@ -12440,7 +12440,7 @@
     }
     if(chatBack && chatHas(chatBack) && !askBusy) chatStart(chatBack);
     const log = $('#askLog'), html = askHtml(), mode = passMode();
-    log.innerHTML = log._html = html; voicePaint(); filePaint(); dayLabels(); mailTick(); chatSave();
+    log.innerHTML = log._html = html; voicePaint(); voiceWarm(); filePaint(); dayLabels(); mailTick(); chatSave();
     const edit = askEdit && mailFind(askEdit.k); $('#askForm').classList.toggle('editing', !!edit); $('#askReply').hidden = !askReply && !edit; $('#askReply').innerHTML = edit ? `<span class="ask-quote"><b>Editing message</b>${escapeHtml(edit.text)}${edit.warn ? `<em role="alert">${escapeHtml(edit.warn)}</em>` : ''}</span><button type="button" data-reply-end="1" aria-label="Cancel editing">×</button>` : askReply ? `<span class="ask-quote"><b>${escapeHtml(askReply.who)}</b>${escapeHtml(askReply.text)}</span><button type="button" data-reply-end="1" aria-label="Cancel the reply">×</button>` : '';
     $('#askMode').hidden = !mode || !!edit || (askReply && !chatWith); $('#askForm > button[type="submit"]').setAttribute('aria-label', edit ? 'Save the change' : 'Ask'); $('#askMode').innerHTML = mode && chatWith ? `<span><b>${escapeHtml(mode.who)}</b> <span id="askHere">${hereHtml(chatWith.to)}</span></span>${callCan() && (role === 'owner' || chatWith.to !== ALL) ? `<button type="button" class="call-go" data-call="${escapeHtml(chatWith.to)}" aria-label="Call ${escapeHtml(mode.who)}" title="Call ${escapeHtml(mode.who)}">${ICON(TALK.phone)}</button>` : ''}<button type="button" data-both="1" aria-pressed="${mode.both}" title="The Mind answers here as well. Only you see its answers.">The Mind too</button>` : mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
     $('#askBox').placeholder = mode ? `${askReply ? 'Reply to' : 'Message'} ${mode.who}${askReply ? '' : mode.both ? ' and The Mind' : chatWith && chatWith.to === ALL ? ', @ to tag' : ''}` : askReply ? 'Reply to The Mind' : 'Ask a question'; if(fileTray.length && !edit) $('#askBox').placeholder = 'Add a caption'; $('#askBox').setAttribute('aria-label', edit ? 'Edit your message' : mode ? `Message to ${mode.who}` : 'Your question'); growBox();
@@ -12545,16 +12545,30 @@
     return mailSaid(x, { mine: true, ...(rep && rep.note ? { quote: rep } : {}) });
   }
   // ---- Playing one ----
-  const voiceSound = new Map(); let voiceNow = null, voiceEl = null, voiceRate = 1;
+  const voiceSound = new Map(), voiceMade = new Map(), voiceBusyOn = new Map(); let voiceWarming = false; let voiceNow = null, voiceEl = null, voiceRate = 1;
   async function voiceLoad(id){
-    if(voiceSound.has(id)) return voiceSound.get(id); const d = await fb.getDoc(bdoc('voice', id)); if(!d.exists()) return null;
+    if(voiceSound.has(id)) return voiceSound.get(id); if(voiceBusyOn.has(id)) return voiceBusyOn.get(id); const go = voiceFetch(id).finally(()=> voiceBusyOn.delete(id)); voiceBusyOn.set(id, go); return go;
+  }
+  // A sound never changes, so one already on this device isn't asked for again.
+  async function voiceFetch(id){
+    const at = bdoc('voice', id); let d = null; try{ d = await fb.getDocFromCache(at); }catch(e){} if(!d || !d.exists()) d = await fb.getDoc(at); if(!d.exists()) return null;
     const x = { data: d.data().data.toUint8Array(), type: d.data().type }; voiceSound.set(id, x); if(voiceSound.size > 30) voiceSound.delete(voiceSound.keys().next().value); return x;
+  }
+  // The newest ones are fetched as soon as they're on the page, then made clear one at a time in the background, so that a
+  // tap plays at once. Until one has been made clear, it plays as it was recorded.
+  async function voiceWarm(){
+    if(voiceWarming || !chatWith) return; voiceWarming = true; const shop = bizId, here = ()=> sheet === 'ask' && chatWith && shop === bizId && !callNow && !voiceRec;
+    try{
+      const ids = [...document.querySelectorAll('#askLog [data-voice]')].map(el => el.dataset.voice).slice(-8).reverse();
+      for(const id of ids){ if(!here()) return; if(!voiceSound.has(id)) try{ await voiceLoad(id); }catch(e){} }
+      for(const id of ids){ if(!here()) return; const x = voiceSound.get(id); if(!x || voiceMade.has(id) || x.no) continue; try{ const b = await voiceClear(x.data); if(voiceSound.has(id)) voiceMade.set(id, b); }catch(e){ x.no = true; } if(voiceMade.size > 8) voiceMade.delete(voiceMade.keys().next().value); voicePaint(); }
+    }finally{ voiceWarming = false; if(here()){ const l = [...document.querySelectorAll('#askLog [data-voice]')].slice(-8).map(el => el.dataset.voice); if(l.some(id => { const x = voiceSound.get(id); return x && !x.no && !voiceMade.has(id); })) setTimeout(voiceWarm, 300); } }
   }
   // Made clear and loud before it plays, whichever phone recorded it: the noise behind the voice taken out, brought to one level, what is between the words turned
   // down, then sharpened. Plain sound comes out, which every phone can play.
   async function voiceClear(data){
     const ctx = new AudioContext(); let a; try{ a = await ctx.decodeAudioData(data.slice().buffer); }finally{ ctx.close().catch(()=>{}); }
-    const rate = a.sampleRate, raw = a.getChannelData(0), late = new Float32Array(raw.length + HUSH_LATE), keep = hushMaker(rate); late.set(raw); keep(raw.subarray(0, rate * 3), new Float32Array(rate * 3)); keep(late, late); // (it hears the start twice, to know the noise from the first word)
+    const rate = a.sampleRate, raw = a.getChannelData(0), late = new Float32Array(raw.length + HUSH_LATE), keep = hushMaker(rate); late.set(raw); keep(raw.subarray(0, rate * 3), new Float32Array(rate * 3)); for(let i = 0; i < late.length; i += 8192){ const part = late.subarray(i, i + 8192); keep(part, part); await new Promise(f => setTimeout(f, 0)); } // (it hears the start twice, to know the noise from the first word)
     const p = late.slice(HUSH_LATE), step = Math.round(rate * .02), n = Math.ceil(p.length / step), level = new Float32Array(n);
     for(let i = 0; i < n; i++){ let t = 0; const to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++) t += p[k] * p[k]; level[i] = Math.sqrt(t / step); }
     const top = [...level].sort((x, y) => y - x)[Math.floor(n * .05)] || 0, said = level.filter(x => x > top / 10), talk = Math.sqrt(said.reduce((t, x) => t + x * x, 0) / (said.length || 1));
@@ -12569,8 +12583,8 @@
   async function voicePlay(id, from){
     if(callNow) return holdSay('End the call first.');
     if(!voiceEl){ voiceEl = new Audio(); voiceEl.preload = 'auto'; ['timeupdate', 'pause', 'play', 'ended'].forEach(k => voiceEl.addEventListener(k, ()=>{ if(k === 'ended' && voiceNow && voiceNow.ready) voiceNow.done = true; voicePaint(); })); }
-    if(voiceNow && voiceNow.id === id && voiceNow.ready){ if(from !== undefined) voiceEl.currentTime = from; else if(!voiceEl.paused) return voiceEl.pause(); if(voiceNow.done){ voiceNow.done = false; if(from === undefined) voiceEl.currentTime = 0; } return voiceEl.play().catch(()=>{}); }
-    soundFor('playback'); const now = voiceNow = { id, wait: true }; voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
+    if(voiceNow && voiceNow.id === id && voiceNow.ready && !(voiceNow.done && !voiceNow.clear && voiceMade.has(id))){ if(from !== undefined) voiceEl.currentTime = from; else if(!voiceEl.paused) return voiceEl.pause(); if(voiceNow.done){ voiceNow.done = false; if(from === undefined) voiceEl.currentTime = 0; } return voiceEl.play().catch(()=>{}); }
+    soundFor('playback'); const now = voiceNow = { id, wait: true }; if(!voiceSound.has(id)) voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; if(!voiceSound.has(id)) voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
     // The words of the message come first, and the sound a little after, longer on a slow network: it's waited for.
     const m = askLog.find(x => voiceOf(x) && voiceId(x) === id), sent = m ? m.sent || m.at || (m.mail && (m.mail.first || m.mail.at)) || 0 : 0; let sound = null, no = 'This voice message is no longer here.';
     for(let i = 0; i < 40 && voiceNow === now && !sound; i++){
@@ -12578,8 +12592,8 @@
       if(sound || navigator.onLine === false || (slow ? i > 4 : Date.now() - sent > 10 * 60000)) break; if(!slow) no = 'It is still on its way. Try again in a moment.'; if(i === 1 && voiceNow === now) holdSay('Still on its way. It will play when it arrives.'); await new Promise(f => setTimeout(f, 1500));
     }
     if(voiceNow !== now) return; if(!sound){ voiceNow = null; voicePaint(); return holdSay(no); }
-    const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = now.done = false; await voiceEl.play(); };
-    const plain = ()=> go(new Blob([sound.data], { type: sound.type })); let clear = null; try{ clear = await Promise.race([voiceClear(sound.data), new Promise(f => setTimeout(f, 8000, null))]); }catch(e){} if(voiceNow !== now) return; // (a slow phone plays it as it came)
+    const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.clear = blob.type === 'audio/wav'; now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = now.done = false; await voiceEl.play(); };
+    const plain = ()=> go(new Blob([sound.data], { type: sound.type })), clear = voiceMade.get(id);
     try{ await (clear ? go(clear) : plain()); }catch(e){ if(voiceNow === now && e.name === 'NotAllowedError') holdSay('It is ready. Tap play again.'); else if(voiceNow === now) try{ await plain(); }catch(err){ if(voiceNow === now){ voiceNow = null; holdSay("This phone can't play that voice message."); } } }
     voicePaint();
   }
@@ -12589,12 +12603,12 @@
       const on = voiceNow && voiceNow.id === el.dataset.voice, s = +el.dataset.s || 1, at = on && voiceNow.ready && !voiceNow.done ? voiceEl.currentTime : 0, going = on && (voiceNow.wait || (voiceNow.ready && !voiceEl.paused && !voiceNow.done)), b = el.querySelector('.voice-go'), face = going ? 'pause' : 'play';
       if(b.dataset.face !== face){ b.dataset.face = face; b.innerHTML = talkIcon(TALK[face]); b.setAttribute('aria-label', `${going ? 'Pause' : 'Play'} voice message, ${clock(s)}`); }
       el.classList.toggle('wait', !!(on && voiceNow.wait)); const bars = el.querySelectorAll('.voice-wave i'), n = at ? Math.ceil(at / s * bars.length) : 0; bars.forEach((x, i) => x.classList.toggle('on', i < n));
-      const t = el.querySelector('small'); t.innerHTML = going && voiceNow.ready ? `<button type="button" data-voice-rate="1" aria-label="Speed, ${voiceRate} times">${voiceRate}×</button>` : ''; t.append(clock(at ? Math.min(at, s) : s));
+      el.classList.toggle('made', voiceMade.has(el.dataset.voice)); const t = el.querySelector('small'); t.innerHTML = going && voiceNow.ready ? `<button type="button" data-voice-rate="1" aria-label="Speed, ${voiceRate} times">${voiceRate}×</button>` : ''; t.append(clock(at ? Math.min(at, s) : s));
     });
   }
   // Starred by either of them: it's kept for 90 days.
   function voiceKeep(m){ const id = (voiceOf(m) || fileOf(m)) && voiceId(m); if(id) fb.updateDoc(bdoc('notes', id), { [`keep.${currentUser.uid}`]: m.star ? true : fb.deleteField() }).catch(()=>{}); }
-  const voiceGone = ids => ids.forEach(id =>{ voiceSound.delete(id); if(voiceNow && voiceNow.id === id){ voicePause(); voiceNow = null; } fb.deleteDoc(bdoc('voice', id)).catch(()=>{}); });
+  const voiceGone = ids => ids.forEach(id =>{ voiceSound.delete(id); voiceMade.delete(id); if(voiceNow && voiceNow.id === id){ voicePause(); voiceNow = null; } fb.deleteDoc(bdoc('voice', id)).catch(()=>{}); });
   // Once a day, whoever opens Ledger takes away the sounds, photos and files whose time is up, in this shop.
   async function voiceTidy(){
     const key = LS_PREFIX + 'voiceTidy_' + bizId, now = Date.now(), shop = bizId; let last = 0; try{ last = +localStorage.getItem(key) || 0; }catch(e){} if(now - last < DAY_MS || navigator.onLine === false) return;
@@ -14739,7 +14753,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
           return uid;
         },
         collection: fsMod.collection, doc: fsMod.doc, query: fsMod.query, where: fsMod.where,
-        orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
+        getDocFromCache: fsMod.getDocFromCache, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
         setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, deleteField: fsMod.deleteField, Bytes: fsMod.Bytes, writeBatch: fsMod.writeBatch,
         serverTimestamp: fsMod.serverTimestamp, Timestamp: fsMod.Timestamp
       };
