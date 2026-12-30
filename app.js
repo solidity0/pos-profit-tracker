@@ -4383,23 +4383,24 @@
   let presence = {}; // uid -> { online, lastSeenMs }
   function writePresence(online){
     if(!fb || !bizId || !currentUser || !role) return;
-    presenceMine = { b: bizId, uid: currentUser.uid };
-    fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online }).catch(()=>{}); if(online) lineCheck();
+    presenceMine = { b: bizId, uid: currentUser.uid }; const seq = ++lineSeq; lineWaits = true;
+    fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online }).then(()=>{ if(seq === lineSeq){ lineAcked = seq; lineBack(); } }).catch(()=>{}); if(online) lineCheck();
   }
   // A phone that changed network can hold on to a line that is dead: what it sends waits, and calls and messages to it
   // don't arrive, for minutes. So whenever this person is written as here, that has to come back from the server. When it
   // doesn't, the line is dropped and opened again, sooner while calling, and less often each time it doesn't help.
   // What was on its way when a line died may have arrived, and is refused when it goes again: it's there, so it was sent.
   const sendOnce = (at, x) => fb.setDoc(at, x).catch(async e =>{ let d = null; try{ d = await fb.getDoc(at); }catch(no){} if(!d || !d.exists()) throw e; });
-  let lineAt = 0, lineTimer = null, lineTries = 0, lineBusy = false, lineBeat = null;
+  let lineSeq = 0, lineAcked = 0, lineWaits = false, lineAt = 0, lineTimer = null, lineTries = 0, lineBusy = false, lineBeat = null;
   function lineCheck(fast){
     if(!fb || !presenceUnsub || document.hidden) return; if(!lineAt) lineAt = Date.now(); else if(!fast) return;
     clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, fast ? 4000 : Math.min(60000, (sheet === 'ask' ? 10000 : 15000) * 2 ** lineTries));
   }
-  function lineBack(){ lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
+  // Both ways work: the last thing written was taken, and it has come back.
+  function lineBack(){ if(lineAcked !== lineSeq || lineWaits) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
   function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? 8000 : Math.min(60000, 10000 * 2 ** lineTries)); }
   async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; try{ await fb.disableNetwork(fb.db); }catch(e){} try{ await fb.enableNetwork(fb.db); }catch(e){} setTimeout(()=> lineBusy = false, 3000); }
-  const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineBack(); writePresence(true); lineCheck(true); } };
+  const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineTries = 0; writePresence(true); lineCheck(true); } };
   window.addEventListener('online', ()=> setTimeout(lineNew, 500)); if(navigator.connection && navigator.connection.addEventListener){ let was = navigator.connection.type; navigator.connection.addEventListener('change', ()=>{ const now = navigator.connection.type; if(now !== was){ was = now; setTimeout(lineNew, 500); } }); }
   let presenceDrawn = 0;
   // ---- "Joy is typing" ----
@@ -4430,7 +4431,7 @@
     {
       // The whole team sees who has the app open (the name chips breathe).
       presenceUnsub = fb.onSnapshot(bcol('presence'), (snap)=>{
-        const was = presence, mine = snap.docs.find(d => d.id === currentUser.uid); presence = {}; if(mine && !mine.metadata.hasPendingWrites) lineBack();
+        const was = presence, mine = snap.docs.find(d => d.id === currentUser.uid); presence = {}; if(mine){ lineWaits = mine.metadata.hasPendingWrites; lineBack(); }
         snap.forEach(d=>{
           const data = d.data({ serverTimestamps: 'estimate' }) || {};
           presence[d.id] = { online: data.online === true, lastSeenMs: data.lastSeen && data.lastSeen.toMillis ? data.lastSeen.toMillis() : 0 };
