@@ -724,7 +724,8 @@
      They fill it, up to a size. On a wider screen the size always leaves room for the arrow, so they don't change size with the page. */
   .top-bar, .calc-topbar:has(> .top-right), .side-head, .mind, .calc-foot{ container-type: inline-size; --n: calc(9 - var(--fewer, 0)); --most: 60px; --tile: min(var(--most), (100cqw - (var(--n) - 1) * 3.2px) / var(--n)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 32px); }
   /* From 600px across there is room for those three too: twelve, from one edge to the other. */
-  @media (min-width: 600px){ html[data-at]{ --x: 1; } }
+  @media (min-width: 600px){ html:is([data-at], [data-sheet], .calc-open){ --x: 1; }
+    .ask-icons{ container-type: inline-size; --tile: min(60px, (100cqw - (var(--all) - 1) * 3.2px) / var(--all)); --all: calc(13 - var(--fewer, 0) + var(--locks, 0)); --n: calc(var(--all) - 1 + var(--x, 0)); --tile-gap: clamp(3px, (100cqw - var(--n) * var(--tile)) / (var(--n) - 1), 32px); --sign: .52; } }
   @media (min-width: 600px) and (max-width: 1023px){ .top-bar, .calc-topbar:has(> .top-right), .side-head{ --all: calc(13 - var(--fewer, 0) + var(--locks, 0)); --n: calc(var(--all) - 1 + var(--x, 0)); --tile: min(60px, (100cqw - (var(--all) - 1) * 3.2px) / var(--all)); --sign: .52; } }
   @media (min-width: 1024px){ .mind{ container-type: normal; } }
   .top-right{ gap: var(--tile-gap); }
@@ -733,10 +734,10 @@
   .top-nav{ display: contents; }
   /* The order they stand in. The logo is in the middle, with Settings (for staff, Tips) right after it.
      On a phone: Aa, day/dark, Activity, Filter, the logo, Settings, Tips, Notifications, Sign out. Staff: Aa, Filter, day/dark, the logo, Tips, Notifications, Sign out. */
-  .top-right > *{ order: 30; } .top-right #textSizeToggle{ order: 1; } .top-right #homeBtn{ order: 10; }
+  .top-right > *{ order: 30; } .top-right > :is(.calc-back, .side-close, .sheet-x){ order: 40; } .top-right #textSizeToggle{ order: 1; } .top-right #homeBtn{ order: 10; }
   .top-right #themeToggle{ order: 2; } .top-right #activityToggle{ order: 3; } .top-right #filterToggle{ order: 4; } .top-right #settingsToggle{ order: 11; } .top-right #safetyToggle{ order: 12; } .top-right #bellBtn{ order: 13; }
   html[data-row="staff"] .top-right #filterToggle{ order: 2; } html[data-row="staff"] .top-right #bellBtn{ order: 12; } html[data-row="staff"] .top-right #safetyToggle{ order: 11; } html[data-row="staff"] .top-right #themeToggle{ order: 3; }
-  /* On anything wider: Aa, day/dark, Activity, Tips, Calculator, Performance Overview, the logo, Settings, Ask Ledger, Notifications, Filter, then the back arrow, Lock now and Sign out.
+  /* On anything wider: Aa, day/dark, Activity, Tips, Calculator, Performance Overview, the logo, Settings, Ask Ledger, Notifications, Filter, Lock now, Sign out, then the back arrow.
      Staff: Aa, Filter, Calculator, Performance Overview, day/dark, the logo, Tips, Ask Ledger, Notifications. */
   @media (min-width: 600px){
     .top-right #activityToggle{ order: 3; } .top-right #safetyToggle{ order: 4; } .top-right #calcToggle{ order: 5; } .top-right #summaryToggle{ order: 6; } .top-right #mindBtn{ order: 12; } .top-right #bellBtn{ order: 13; } .top-right #filterToggle{ order: 14; }
@@ -773,15 +774,15 @@
   :is(.mind-row, .top-right) > :is(.calc-back, .side-close, .sheet-x), .calc-foot > .calc-back{ flex: none; align-items: center; justify-content: center; margin: 0; padding: 0; border: 1.5px solid var(--line-soft); background: var(--surface-2); width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .3); }
   :is(.mind > .mind-row, .calc-foot) > :is(.calc-back, .side-close, .sheet-x){ box-shadow: 0 6px 18px rgba(0,0,0,.22); }
   :is(.mind-row, .top-right, .calc-foot) > :is(.calc-back, .side-close, .sheet-x) svg{ width: calc(var(--tile) * var(--sign, .56)); height: calc(var(--tile) * var(--sign, .56)); }
-  /* One back arrow, the open page's own: last in the bottom row, or before Lock now and Sign out in the top one. */
+  /* One back arrow, the open page's own: last in the row. */
   :is(.mind-row, .top-right) > :is(.calc-back, .side-close, .sheet-x){ display: none; }
-  html[data-at="settings"]:not([data-sheet]) :is(.mind-row, .top-right) > #settingsBackBtn, html[data-at="activity"]:not([data-sheet]) :is(.mind-row, .top-right) > #activityBackBtn, html[data-at="tips"]:not([data-sheet]) :is(.mind-row, .top-right) > #tipsBackBtn,
-  html[data-at="performance"]:not([data-sheet]) :is(.mind-row, .top-right) > #perfBackBtn, html[data-at="filter"]:not([data-sheet]) :is(.mind-row, .top-right) > #sideCloseBtn, html[data-sheet] .mind-row > #sheetClose{ display: inline-flex; }
+  html[data-at="settings"]:not([data-sheet], .calc-open) :is(.mind-row, .top-right) > #settingsBackBtn, html[data-at="activity"]:not([data-sheet], .calc-open) :is(.mind-row, .top-right) > #activityBackBtn, html[data-at="tips"]:not([data-sheet], .calc-open) :is(.mind-row, .top-right) > #tipsBackBtn,
+  html[data-at="performance"]:not([data-sheet], .calc-open) :is(.mind-row, .top-right) > #perfBackBtn, html[data-at="filter"]:not([data-sheet], .calc-open) :is(.mind-row, .top-right) > #sideCloseBtn, html[data-sheet] .top-right > #sheetClose, html.calc-open .top-right > #calcBackBtn{ display: inline-flex; }
   .calc-foot{ display: flex; justify-content: center; flex: none; align-self: stretch; margin: 14px 2px 0; } .calc-foot:empty{ display: none; }
   @media (max-width: 599px){ #calcCard.calc-full .calc-topbar{ min-height: 36px; } }
   /* On a computer the row is bigger and stands together in the middle, and the pages below are as wide as it is. */
   @media (min-width: 1024px){
-    .top-bar, .calc-topbar:has(> .top-right), .side-head{ --tile: 60px; --tile-gap: 10px; --sign: .5; }
+    .top-bar, .calc-topbar:has(> .top-right), .side-head, .ask-icons{ --tile: 60px; --tile-gap: 10px; --sign: .5; } .ask-icons > .top-right{ justify-content: center; }
     :root{ --page-w: max(830px, (13 - var(--fewer, 0) + var(--locks, 0)) * 70px - 10px); }
     .top-bar{ justify-content: center; }
     :is(.calc-topbar, .side-head):has(> .top-right){ grid-template-columns: auto !important; justify-content: center; }
@@ -1548,6 +1549,18 @@
   /* On a phone every page but the Calculator has all the icons along its top, in the order they have on a computer. The row
      slides left and right. Home keeps its two rows. */
   .ask-icons:empty{ display: none; } .ask-icons{ flex: 1; min-width: 0; zoom: var(--keep); }
+  #bellBtn[aria-current]{ border-color: var(--text) !important; background: var(--text) !important; color: var(--bg) !important; }
+  /* On anything wider the row is where it is on every other page, with the name of the page under it; what is on the page is as wide as it was. */
+  @media (min-width: 600px){
+    html #calcCard.calc-full .calc-topbar:has(> .top-right){ max-width: var(--page-w); }
+    #calcCard.calc-full:has(.calc-topbar > .top-right){ padding-top: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)); padding-left: calc(16px * var(--keep)); padding-right: calc(16px * var(--keep)); }
+    html .sheet{ padding-top: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)); padding-left: calc(16px * var(--keep)); padding-right: calc(16px * var(--keep)); } html .sheet[data-page="ask"]{ padding-top: 0; }
+    html .sheet-in{ max-width: calc(var(--page-w) * var(--keep)); } html .sheet:has(.shop-cards) .sheet-in{ max-width: max(1000px, var(--page-w) * var(--keep)); }
+    #sheetBody{ width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; } .sheet:has(.shop-cards) #sheetBody{ max-width: 1000px; }
+    html .sheet .sheet-top{ position: sticky; top: 0; z-index: 3; flex-wrap: wrap; gap: 8px 0; background: var(--bg); box-shadow: 0 -40px 0 var(--bg); } html .sheet[data-page="ask"] .sheet-top{ padding-top: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)); }
+    .ask-icons{ flex: 1 0 100%; width: 0; } .sheet-top h2:not(.sr-only){ order: 3; flex: 1 0 100%; display: grid; place-items: center; min-height: 44px; font-size: 13px; letter-spacing: .09em; text-transform: uppercase; text-align: center; color: var(--muted); zoom: var(--keep); }
+    html .sheet{ --ask-top: calc(78px * var(--keep) + 8px); } html .sheet.has-tabs{ --ask-top: calc(78px * var(--keep) + 54px); }
+  }
   @media (max-width: 599px){
     :is(.calc-topbar, .side-head, .ask-icons) > .top-right{ --tile: 46px; --tile-gap: 8px; box-sizing: border-box; width: 100%; min-width: 0; margin: -10px 0; padding: 10px 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); }
     :is(.calc-topbar, .side-head, .ask-icons) > .top-right.slid{ -webkit-mask: linear-gradient(90deg, transparent, #000 26px calc(100% - 26px), transparent); mask: linear-gradient(90deg, transparent, #000 26px calc(100% - 26px), transparent); } :is(.calc-topbar, .side-head, .ask-icons) > .top-right.slid.end{ -webkit-mask: linear-gradient(90deg, transparent, #000 26px); mask: linear-gradient(90deg, transparent, #000 26px); }
@@ -1563,7 +1576,6 @@
     :is(.calc-topbar, .side-head, .ask-icons) > .top-right #activityToggle{ order: 3; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #safetyToggle{ order: 4; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #calcToggle{ order: 5; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #summaryToggle{ order: 6; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #mindBtn{ order: 12; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #bellBtn{ order: 13; } :is(.calc-topbar, .side-head, .ask-icons) > .top-right #filterToggle{ order: 14; }
     html[data-row="staff"] :is(.calc-topbar, .side-head, .ask-icons) > .top-right #themeToggle{ order: 7; } html[data-row="staff"] :is(.calc-topbar, .side-head, .ask-icons) > .top-right #safetyToggle{ order: 11; } html[data-row="staff"] :is(.calc-topbar, .side-head, .ask-icons) > .top-right #filterToggle{ order: 2; } html[data-row="staff"] :is(.calc-topbar, .side-head, .ask-icons) > .top-right #bellBtn{ order: 13; }
     .calc-foot{ --tile: 46px; } /* the Calculator's back arrow, as big as they are */
-    #bellBtn[aria-current]{ border-color: var(--text) !important; background: var(--text) !important; color: var(--bg) !important; }
     .sheet:not([data-page="ask"]) .sheet-top{ flex-wrap: wrap; } .sheet:not([data-page="ask"]) .ask-icons{ width: 0; } .sheet:not([data-page="ask"]) .sheet-top h2{ order: 3; flex: 1 0 100%; margin-top: 2px; padding-bottom: 6px; text-align: center; }
   }
   .ask-day{ position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--ask-top, 78px) - 4px); z-index: 1; width: fit-content; margin: 16px auto 12px; padding: 6px 14px; border-radius: 10px; background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.16); text-align: center; font-size: 12px; font-weight: 600; color: var(--muted-strong); pointer-events: none; transition: opacity .25s; } .ask-day:is(.rest, .under){ opacity: 0; } .ask-day.under{ transition: none; } .ask-it.wait{ display: block; } .ask-earlier{ display: block; min-height: 40px; margin: 4px auto 12px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }

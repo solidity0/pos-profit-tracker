@@ -844,7 +844,7 @@ function sideAware(p){
     await pc.setViewportSize({ width: 1500, height: 900 }); await pc.waitForTimeout(300);
     await pc.mouse.move(1200, 600); await pc.waitForTimeout(900);
     await openFilter();
-    check('on a computer its X is in the top row, just before Sign out', await pc.isVisible('#sideCloseBtn') && await pc.evaluate(()=> document.querySelector('#sideDrawer .top-right #sideCloseBtn') && [...document.querySelectorAll('.top-right button')].filter(e => e.offsetParent).slice(-2).map(e => e.id).join() === 'sideCloseBtn,signOutBtn'));
+    check('on a computer its back arrow is in the top row, last, after Sign out', await pc.isVisible('#sideCloseBtn') && await pc.evaluate(()=> document.querySelector('#sideDrawer .top-right #sideCloseBtn') && [...document.querySelectorAll('.top-right button')].filter(e => e.offsetParent).slice(-2).map(e => e.id).join() === 'signOutBtn,sideCloseBtn'));
     check('on a computer Aa is on to begin with (78%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.78' && await pc.getAttribute('#textSizeToggle', 'aria-pressed') === 'true');
     await pc.evaluate(()=> document.getElementById('textSizeToggle').click()); await wait(300); // (straight, so the open menu stays open)
     check('...and off, a gentle step bigger (85%)', await pc.evaluate(()=> getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()) === '0.85');
