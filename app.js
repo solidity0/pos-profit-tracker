@@ -1810,21 +1810,19 @@
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
   const wideQuery = window.matchMedia('(min-width: 600px)');
-  // One back arrow: on a phone the open page's own is the last in the bottom row, whatever the page; on anything wider it is
-  // in the top row, before Lock now and Sign out. The Calculator's is by its title or under its keys, and Ask Ledger's stays at the top, away from what is being typed.
+  // One back arrow: on a phone it stands at the end of the open page's icon row, and stays there while the icons slide; on
+  // anything wider it is in the row, before Lock now and Sign out. The Calculator's is by its title or under its keys.
   const closers = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose'].map(id =>{
     const btn = $('#' + id), home = document.createComment('back arrow'); btn.before(home); return { btn, home };
   });
   function placeClosers(){
     for(const { btn, home } of closers){
-      const low = !wideQuery.matches && !(btn.id === 'sheetClose' && document.documentElement.dataset.sheet === 'ask');
-      if(low) bottomRow.append(btn);
-      else if(btn.id === 'sheetClose'){ if(home.nextSibling !== btn) home.after(btn); }
+      if(btn.id === 'sheetClose' || !wideQuery.matches){ if(home.nextSibling !== btn) home.after(btn); }
       else if(btn.parentNode !== topTools) $('#lockNowBtn').before(btn);
     }
   }
-  // On a phone, home has them at the bottom. On a page they join the others at the top, in one row that slides, and only the
-  // back arrow stays down there.
+  // On a phone, home has them at the bottom. On a page they join the others at the top, in one row that slides, and nothing
+  // is left down there.
   const sheetNow = () => document.documentElement.dataset.sheet || '';
   const onPage = () => !wideQuery.matches && !!(sheetNow() || openPageName());
   function phoneRow(){
