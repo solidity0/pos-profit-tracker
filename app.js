@@ -4474,7 +4474,7 @@
     const html = show.map(n => card(n, passTitle(n), passOf(n), 'Got it', true)).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
     if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; agoTick(); }
     if(!on || sheet !== 'ask' || !$('#askForm') || askBusy) return;
-    if(passChat()) drawAskEnd(); else if($('#askLog')._html !== askHtml() && !document.querySelector('#askLog .armed, .mail-box')) drawAsk(); // someone has read one
+    if(passChat()) drawAskEnd(); else if($('#askLog')._html !== askHtml() && !document.querySelector('#askLog .armed')) drawAsk(); // someone has read one
   }
   $('#remindBar').addEventListener('click', e =>{
     const got = e.target.closest('[data-got]'), back = e.target.closest('[data-reply]'), chat = e.target.closest('[data-chat]');
@@ -7826,7 +7826,7 @@
     if(name && SHEETS[name] && role && (role === 'owner' || STAFF_SHEETS.includes(name))) showSheet(name); else hideSheet();
   });
   // (Ahead of the Esc of whatever is under it.)
-  document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); if(holdOn) holdClose(true); else if(picked) pickEnd(); else closeSheet(); } }, true);
+  document.addEventListener('keydown', e =>{ if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopImmediatePropagation(); if(holdOn) holdClose(true); else if(picked) pickEnd(); else if(askEdit){ mailEditEnd(); drawAsk(); } else closeSheet(); } }, true);
   $('#shopsBtn').addEventListener('click', ()=> openSheet('shops'));
   $('#whoLabel').addEventListener('click', e =>{ if(e.target.closest('button.role-chip')) openSettingsAt('setCatBusiness'); });
   $('#bellBtn').addEventListener('click', ()=>{ if(sheet !== 'bell') openSheet('bell'); });
@@ -9981,7 +9981,7 @@
   // for Ledger goes to them.
   let chatWith = null;
   // The message being answered, over the box: { who, text, note } for a person's, { who, text, mid } for one of Ledger's.
-  let askReply = null;
+  let askReply = null, askEdit = null; // askEdit: { k, was } the message being edited in the box, and what was typed there before
   // Ask Ledger holds a chat with Ledger, and one with each person. With "Ledger too", Ledger answers in a person's chat as
   // well, for whoever asked alone. askWith: whose chat it's answering in just now.
   const bothOn = new Set(), boxes = {}; let askWith = '';
@@ -10024,7 +10024,7 @@
   let mailLock = null;
   function mailTick(){ // Edit and Delete go away on their own
     clearTimeout(mailLock); const l = askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).filter(x => x.state === 'sent' && !isRemind(x) && mailOpen(x)); if(!l.length) return;
-    const go = ()=>{ if(sheet !== 'ask' || !$('#askLog')) return; if(document.querySelector('#askLog .armed, .mail-box')) mailLock = setTimeout(go, 3000); else drawAsk(); };
+    const go = ()=>{ if(sheet !== 'ask' || !$('#askLog')) return; if(document.querySelector('#askLog .armed')) mailLock = setTimeout(go, 3000); else drawAsk(); };
     mailLock = setTimeout(go, Math.max(1000, Math.min(...l.map(x => (x.first || x.at) + MAIL_EDIT_MS)) - Date.now() + 200));
   }
   const mailNew = x => mailLast = { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: Date.now(), about: 'msg:', state: 'draft', ids: [], ...x };
@@ -10054,22 +10054,22 @@
   }
   function mailBack(x){ x.ids.forEach(noteDrop); if(x.voice) voiceGone(x.ids); notes.forEach(n =>{ if(x.ids.includes(n.id)) n.done = true; }); }
   function mailChange(x, text){
-    if(!mailOpen(x)){ x.warn = MAIL_LATE; delete x.edit; return false; }
+    if(!mailOpen(x)){ x.warn = MAIL_LATE; return false; }
     text = noteTidy(text.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase()));
     if(!text.replace(/[^a-z0-9]/gi, '')){ x.warn = 'Type the message first.'; return false; }
     if(NOTE_SECRET.test(text)){ x.warn = "I won't pass on a PIN or a password. Take it out first."; return false; }
     if(text !== x.text && x.state === 'sent'){ const read = mailSeen(x); mailBack(x); if(/^remind:once/.test(x.about) && +x.about.split(':')[2] <= Date.now()) x.about = `remind:once:${Date.now()}`; x.text = text; mailSend(x); x.note = read ? 'They had read the old one. The new one shows to them again.' : ''; x.changed = true; }
-    x.text = text; x.warn = ''; delete x.edit; return true;
+    x.text = text; x.warn = ''; return true;
   }
-  function mailDrop(x){ if(!mailOpen(x)){ x.warn = MAIL_LATE; return; } if(x.state === 'sent'){ x.note = mailSeen(x) ? 'They had read it already. It is gone from their Ledger now.' : 'They had not read it.'; mailBack(x); } else x.note = 'It was not sent.'; x.state = 'gone'; delete x.edit; }
+  function mailDrop(x){ if(!mailOpen(x)){ x.warn = MAIL_LATE; return; } if(x.state === 'sent'){ x.note = mailSeen(x) ? 'They had read it already. It is gone from their Ledger now.' : 'They had not read it.'; mailBack(x); } else x.note = 'It was not sent.'; x.state = 'gone'; }
   function mailTitle(x){
     const who = remindNames(x.to), it = isRemind(x) ? 'Reminder' : 'Message';
-    return x.state === 'gone' ? `${it} deleted.` : x.edit !== undefined ? `${it} to ${who}:` : x.state === 'draft' ? `Send this to ${who}?` : x.changed ? `${it} to ${who} changed.` : x.said || `Sent to ${who}.`;
+    return x.state === 'gone' ? `${it} deleted.` : mailEditing(x) ? `${it} to ${who}:` : x.state === 'draft' ? `Send this to ${who}?` : x.changed ? `${it} to ${who} changed.` : x.said || `Sent to ${who}.`;
   }
   function mailHtml(x, list){ // list: among others in one message, where they can't be held one by one
-    const act = (k, t, c = '') => `<button type="button"${c && ` class="${c}"`} data-mail="${k}" data-id="${x.k}">${t}</button>`, warn = x.warn || (x.state === 'draft' && x.edit === undefined && sumOff(x.text));
+    const act = (k, t, c = '') => `<button type="button"${c && ` class="${c}"`} data-mail="${k}" data-id="${x.k}">${t}</button>`, on = mailEditing(x), warn = !on && (x.warn || (x.state === 'draft' && sumOff(x.text)));
     if(x.state === 'gone') return `<small class="ask-say">${escapeHtml(x.note)}</small>`;
-    if(x.edit !== undefined) return `<textarea class="mail-box" data-mailbox="${x.k}" maxlength="590" rows="4" aria-label="Your message">${escapeHtml(x.edit)}</textarea>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}<div class="ask-acts">${act('save', x.state === 'draft' ? 'Save' : 'Save and send', 'main')}${act('cancel', 'Cancel')}</div>`;
+    if(on) return `<blockquote class="mail-text editing">${escapeHtml(x.text)}</blockquote>`;
     const live = x.state === 'draft' || Date.now() - x.at < 60000 || mailNotes(x).length > 0, more = x.state === 'draft' ? '' : [x.note, isRemind(x) ? x.how : mailNotes(x).length ? mailWhere(x) : '', shopList().length > 1 && role === 'owner' ? `This is for ${shopNameOf(bizId)}.` : ''].filter(Boolean).join(' ');
     return `<blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${warn ? `<small class="ask-say bad" role="alert">${escapeHtml(warn)}</small>` : ''}${more ? `<small class="ask-say">${escapeHtml(more)}</small>` : ''}<div class="ask-acts">${x.state === 'draft' ? act('send', 'Send', 'main') : ''}${act('edit', 'Edit')}${x.state === 'draft' && x.raw && x.raw !== x.text ? act('raw', 'My words') : ''}${act('drop', 'Delete')}</div>`.replace(/<div class="ask-acts">.*<\/div>$/, all => live && mailOpen(x) && (list || x.state === 'draft') ? all : '');
   }
@@ -10085,18 +10085,27 @@
   // In a chat, one's own message is a bubble with its state under it.
   function mailMine(x, m, more){
     if(x.state === 'gone') return `<div class="ask-mine"><div class="ask-me gone"><span>You deleted this message</span><small class="ask-at">${logTimeFormat.format(new Date(x.first || x.at))}</small>${more}</div></div>`;
-    if(x.edit !== undefined) return `<div class="ask-mine editing">${mailHtml(x)}</div>`;
-    const note = x.warn; return `<div class="ask-mine"><div class="ask-me"${qSize(m.quote)}>${chatWith || (x.to && x.to.length === 1) ? '' : `<b class="ask-who">To ${escapeHtml(remindNames(x.to))}</b>`}${quoteHtml(m.quote)}${talkHtml(m, x.text)}<small class="ask-at">${starOf(m)}${x.changed ? 'Edited ' : ''}${logTimeFormat.format(new Date(x.first || x.at))}${mailTicks(x)}</small>${more}</div>${note ? `<small${x.warn ? ' role="alert"' : ''}>${escapeHtml(note)}</small>` : ''}</div>`;
+    const note = !mailEditing(x) && x.warn; return `<div class="ask-mine"><div class="ask-me${mailEditing(x) ? ' editing' : ''}"${qSize(m.quote)}>${chatWith || (x.to && x.to.length === 1) ? '' : `<b class="ask-who">To ${escapeHtml(remindNames(x.to))}</b>`}${quoteHtml(m.quote)}${talkHtml(m, x.text)}<small class="ask-at">${starOf(m)}${x.changed ? 'Edited ' : ''}${logTimeFormat.format(new Date(x.first || x.at))}${mailTicks(x)}</small>${more}</div>${note ? `<small${x.warn ? ' role="alert"' : ''}>${escapeHtml(note)}</small>` : ''}</div>`;
   }
   const mailFind = k => askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.k === k);
+  // A message is edited in the box at the bottom, where one is written, with the old words shown over it. A tick saves it.
+  const mailEditing = x => !!askEdit && askEdit.k === x.k;
+  function mailEdit(x){
+    if(!mailOpen(x)){ x.warn = MAIL_LATE; return; } const box = $('#askBox'); if(!box) return; askEdit = { k: x.k, was: askEdit ? askEdit.was : box.value }; askReply = null; x.warn = ''; box.maxLength = 590; box.value = x.text;
+  }
+  function mailEditFocus(){ const box = $('#askBox'); if(!box) return; box.focus({ preventScroll: true }); box.setSelectionRange(box.value.length, box.value.length); box.scrollTop = box.scrollHeight; }
+  function mailEditEnd(){ if(!askEdit) return; const was = askEdit.was, box = $('#askBox'), x = mailFind(askEdit.k); if(x && x.warn !== MAIL_LATE) x.warn = ''; askEdit = null; if(box){ box.value = was; box.maxLength = 500; if(matchMedia('(pointer: coarse)').matches) box.blur(); } }
+  function mailEditSave(){
+    const x = mailFind(askEdit.k), text = typoLast($('#askBox').value.trim()); typingStop(); askAt = Date.now(); if(!x || x.state === 'gone'){ mailEditEnd(); return drawAsk(); }
+    if(text === x.text || mailChange(x, chatWith ? tagFull(text) : text) || x.warn === MAIL_LATE) mailEditEnd(); drawAsk();
+  }
   function mailTap(b){
     const x = mailFind(b.dataset.id), k = b.dataset.mail; if(!x) return;
     askAt = Date.now();
     if(k === 'drop' && x.state === 'sent') return armTapTwice(b, 'Delete', 'Tap again', ()=>{ mailDrop(x); drawAsk(); });
-    if(k === 'send') mailSend(x); else if(k === 'edit'){ if(mailOpen(x)){ x.edit = x.text; x.warn = ''; } else x.warn = MAIL_LATE; } else if(k === 'cancel'){ delete x.edit; x.warn = ''; } else if(k === 'raw'){ x.text = x.raw; x.raw = ''; } else if(k === 'drop') mailDrop(x);
-    else if(k === 'save') mailChange(x, x.edit);
+    if(k === 'send') mailSend(x); else if(k === 'edit') mailEdit(x); else if(k === 'raw'){ x.text = x.raw; x.raw = ''; } else if(k === 'drop') mailDrop(x);
     drawAsk(); const one = document.querySelector(`#askLog [data-id="${x.k}"]`); if(one) one.closest('.ask-it, .ask-mine').scrollIntoView({ block: 'nearest' }); // its buttons too
-    const box = k === 'edit' && document.querySelector(`[data-mailbox="${x.k}"]`); if(box){ box.focus(); box.setSelectionRange(box.value.length, box.value.length); box.scrollIntoView({ block: 'center' }); }
+    if(mailEditing(x)) mailEditFocus();
   }
   document.addEventListener('click', e =>{
     const b = e.target.closest('[data-mail], #sheet [data-pass], [data-chat-end]'); if(!b || !role) return;
@@ -10104,9 +10113,7 @@
     if(b.dataset.pass){ const n = notes.find(x => x.id === b.dataset.id); return n && passTap(b.dataset.pass, n); }
     passQuit(); drawAskEnd();
   });
-  document.addEventListener('input', e =>{ const k = e.target.dataset && e.target.dataset.mailbox, x = k && mailFind(k); if(x){ x.edit = e.target.value; askAt = Date.now(); fitBox(e.target); } });
   // As tall as the words in it.
-  function fitBox(el){ el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 4}px`; }
   const mailSaid = (x, more) => ({ text: '', lines: [], next: [], mail: x, ...more });
   // Sent as typed: a reply, or an answer to "What should I tell them?"
   function passKeep(to, text, raw, reply){
@@ -10144,7 +10151,7 @@
     }
     if(!x){ const n = notes.filter(n => !n.done && isPass(n) && n.by === currentUser.uid).sort((a, b)=> a.atMs - b.atMs).pop(); if(!n) return say('You have no message to change or delete.'); x = mailOf(n); }
     mailLast = x;
-    if(/^(delete|remove|unsend|take)/i.test(m[1])){ if(text) return null; mailDrop(x); } else if(!mailOpen(x)) x.warn = MAIL_LATE; else if(text) mailChange(x, text); else { x.edit = x.text; x.warn = ''; }
+    if(/^(delete|remove|unsend|take)/i.test(m[1])){ if(text) return null; mailDrop(x); } else if(!mailOpen(x)) x.warn = MAIL_LATE; else if(text) mailChange(x, text); else mailEdit(x);
     return show(x);
   }
   const mailOf = n => mailFind2(n.id) || { k: n.id, at: Date.now(), first: n.atMs || Date.now(), to: n.to ? [n.to] : null, text: n.text, raw: '', about: n.about, state: 'sent', ids: [n.id], said: `To ${n.to ? nameFor(n.to) : 'all staff'}, ${handAt(n.atMs)}:` };
@@ -12047,7 +12054,7 @@
   function chatLoad(){
     chatShown = CHAT_PAGE; let l = []; try{ l = JSON.parse(localStorage.getItem(chatKey())); }catch(e){}
     l = (Array.isArray(l) ? l : []).filter(m => m && typeof m === 'object' && m.id && m.at && (m.me || m.mail || Array.isArray(m.lines)));
-    l.forEach(m =>{ if(m.msg) m.id = 'n' + m.msg; delete m.teach; delete m.pick; delete m.offer; (m.mails || [m.mail]).forEach(x =>{ if(x) delete x.edit; }); }); return l;
+    l.forEach(m =>{ if(m.msg) m.id = 'n' + m.msg; delete m.teach; delete m.pick; delete m.offer; }); return l;
   }
   const chatIds = () => askLog.forEach(m =>{ if(!m.id || !m.at){ m.id = m.msg ? 'n' + m.msg : Date.now().toString(36) + Math.random().toString(36).slice(2, 7); m.at = Date.now(); } });
   function chatSave(){
@@ -12092,7 +12099,7 @@
   // What came is put in once nothing is being answered or edited.
   function chatMerge(){
     if(!chatSure || !currentUser || askShop !== bizId + currentUser.uid) return;
-    if(askBusy || document.querySelector('#askLog .armed, .mail-box')){ clearTimeout(chatTimer); chatTimer = setTimeout(()=>{ chatTimer = null; chatMerge(); }, 1500); return; }
+    if(askBusy || askEdit || document.querySelector('#askLog .armed')){ clearTimeout(chatTimer); chatTimer = setTimeout(()=>{ chatTimer = null; chatMerge(); }, 1500); return; }
     chatIds(); const b = chatBookOf(), come = chatCome; chatCome = {}; let more = false, other = false;
     Object.keys(come).forEach(day =>{
       const { items, ms } = come[day], here = new Map(askLog.filter(m => !m.kept).map(m => [m.id, m])), went = new Set();
@@ -12168,7 +12175,7 @@
   let askLog = [], askLast = null, askShop = null, askOffer = null, askBusy = false, askAt = 0, askTimer = null, askMissed = null;
   function clearOldAsk(){
     if(!askAt || askBusy || Date.now() - askAt < ASK_KEEP_MS) return;
-    if($('#askBox') && $('#askBox').value.trim() && passMode()) return; // still writing to someone
+    if(askEdit || ($('#askBox') && $('#askBox').value.trim() && passMode())) return; // still writing to someone
     if(askReply && !chatWith) passQuit(); askAt = 0; askLast = null; askOffer = null; askMissed = null;
     const last = askLog[askLog.length - 1]; if(last && last.teach) delete last.teach;
     askLog = askLog.filter(m => !m.kept).concat(padRecap());
@@ -12189,7 +12196,7 @@
   const forwardTo = () => role === 'owner' ? remindTeam() : [ownerId()];
   function holdActs(m){
     const x = m.mail, sent = x && x.state === 'sent', live = !x || sent, ends = !m.kept && !m.talk;
-    if(x && (x.state === 'gone' || x.edit !== undefined)) return ends ? ['drop'] : []; if(callOf(m)) return ['info', 'drop', 'more']; if(voiceOf(m)) return ['reply', forwardTo().length && 'forward', 'info', 'star', 'drop', 'more'].filter(Boolean);
+    if(x && (x.state === 'gone' || mailEditing(x))) return ends ? ['drop'] : []; if(callOf(m)) return ['info', 'drop', 'more']; if(voiceOf(m)) return ['reply', forwardTo().length && 'forward', 'info', 'star', 'drop', 'more'].filter(Boolean);
     return [live && !m.kept && !m.mails && !(x && isRemind(x)) && (!m.msg || msgFrom(m).by) && 'reply', live && forwardTo().length && 'forward', 'copy', x && mailOpen(x) && (!sent || mailNotes(x).length) && 'edit', live && !m.kept && 'note', 'info', ends && 'star', ends && 'drop', ends && 'more'].filter(Boolean);
   }
   function holdOpen(id, from){
@@ -12264,9 +12271,9 @@
     if(k === 'drop:me') return dropHere([m]);
     if(k === 'star'){ if(m.star) delete m.star; else m.star = 1; voiceKeep(m); drawAsk(); return holdSay(m.star && voiceOf(m) ? 'Starred. It is kept for 3 months.' : m.star ? 'Starred. Ask me for your starred messages.' : 'Unstarred'); }
     if(k === 'note'){ askLog.push(noteLeave(msgWords(m).slice(0, 590), null)); return drawAskEnd(); }
-    if(k === 'more'){ picked = new Set([m.id]); if(askReply) askReply = null; return drawAsk(); }
+    if(k === 'more'){ mailEditEnd(); picked = new Set([m.id]); if(askReply) askReply = null; return drawAsk(); }
     if(k.startsWith('to:')) return forwardAll([m], k.slice(3));
-    if(k === 'reply') replyTo(m);
+    if(k === 'reply'){ mailEditEnd(); replyTo(m); }
   }
   // An answer to something said earlier: that is what "it", "them" and "what about yesterday" are about now.
   function replyAbout(id){
@@ -12281,7 +12288,7 @@
     const b = e.target.closest('[data-hold]'); if(b && holdOn) return holdDo(b.dataset.hold);
     if(holdOn && e.target.closest('.hold')) return e.target.closest('.hold-menu') ? undefined : holdClose(true);
     const more = e.target.closest('[data-more]'); if(more) return holdOpen(more.dataset.more, more);
-    if(e.target.closest('[data-reply-end]')){ if(chatWith) askReply = null; else passQuit(); return drawAsk(); }
+    if(e.target.closest('[data-reply-end]')){ if(askEdit) mailEditEnd(); else if(chatWith) askReply = null; else passQuit(); return drawAsk(); }
     const q = e.target.closest('[data-quote]'), to = q && document.querySelector(`#askLog [data-mid="${q.dataset.quote}"]`); if(q && !to && askLog.some(m => m.id === q.dataset.quote)){ chatShown = askLog.length; drawAsk(); }
     const at = to || (q && document.querySelector(`#askLog [data-mid="${q.dataset.quote}"]`)); if(at){ at.scrollIntoView({ block: 'center', behavior: 'smooth' }); at.classList.add('found'); setTimeout(()=> at.classList.remove('found'), 1400); }
   });
@@ -12385,7 +12392,7 @@
     el.hidden = !html; $('#sheet').classList.toggle('has-tabs', !!html);
   }
   function tabGo(u){
-    const box = $('#askBox'); typingStop(); boxes[chatWith ? chatWith.to : ''] = box.value; picked = null; chatShown = CHAT_PAGE; voiceCancel(); if(u) chatStart(u); else passQuit();
+    mailEditEnd(); const box = $('#askBox'); typingStop(); boxes[chatWith ? chatWith.to : ''] = box.value; picked = null; chatShown = CHAT_PAGE; voiceCancel(); if(u) chatStart(u); else passQuit();
     box.value = boxes[u] || ''; drawAsk(); $('#sheet').scrollTop = $('#sheet').scrollHeight;
   }
   // Ledger answers in someone's chat. Said to that person too: only what it can really answer is shown.
@@ -12413,22 +12420,21 @@
     const body = $('#sheetBody');
     if(!$('#askForm')){
       body._html = 'ask'; chatWith = null;
-      body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-rec" id="askRec" hidden></div><div class="ask-tags" id="askTag" role="listbox" aria-label="Tag someone" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><textarea id="askBox" rows="1" maxlength="500" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question"></textarea><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button><button type="button" id="askMic" aria-label="Record a voice message" title="Record a voice message" hidden>' + ICON(TALK.mic) + '</button></form>';
+      askEdit = null; body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-rec" id="askRec" hidden></div><div class="ask-tags" id="askTag" role="listbox" aria-label="Tag someone" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><textarea id="askBox" rows="1" maxlength="500" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question"></textarea><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="go" d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/><path class="ok" d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button type="button" id="askMic" aria-label="Record a voice message" title="Record a voice message" hidden>' + ICON(TALK.mic) + '</button></form>';
       const fresh = !askBusy && !askAt, brief = !askBusy && handBrief(); if(brief){ askLog = askLog.filter(m => !m.hand); askLog.push(brief); }
       if(!askBusy){ const wait = passedOn().map(n => n.id); if(fresh) askLog = askLog.filter(m => !wait.includes(m.msg)); passChat(); if(fresh) chatOffer(); }
       const end = askLog[askLog.length - 1]; if(fresh && !(end && (end.kept || end.hand || end.oldChat || (end.msg && passActs(end.msg)))) && countsReady && pendingReady && txReady) talkSay(talkPick(), role === 'owner' ? [ASK_START[0], 'Who owes me?', ASK_START[1]] : STAFF_START.slice(0, 2));
       $('#askBox').addEventListener('input', typoTyped); $('#askBox').addEventListener('input', askTyped); $('#askBox').addEventListener('input', ()=>{ growBox(); typingSay(); }); $('#askBox').addEventListener('blur', typingStop); ['input', 'click', 'keyup', 'blur', 'focus'].forEach(k => $('#askBox').addEventListener(k, tagDraw)); $('#askBox').addEventListener('keydown', tagKey);
       $('#askBox').addEventListener('keydown', e =>{ if(e.defaultPrevented || e.isComposing) return; if(e.key === 'Backspace') return typoBack(e); if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('#askForm').requestSubmit(); } });
-      $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); let q = typoLast($('#askBox').value.trim()); if(!chatWith) q = q.replace(/\s+/g, ' '); if(q && !askBusy){ $('#askBox').value = ''; growBox(); typingStop(); tagDraw(); const forLedger = tagAsk(q); q = chatWith ? tagFull(q) : forLedger || q; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
+      $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); if(askEdit) return mailEditSave(); let q = typoLast($('#askBox').value.trim()); if(!chatWith) q = q.replace(/\s+/g, ' '); if(q && !askBusy){ $('#askBox').value = ''; growBox(); typingStop(); tagDraw(); const forLedger = tagAsk(q); q = chatWith ? tagFull(q) : forLedger || q; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
         if(chatWith && rep && rep.mid){ askReply = null; return askIn(q, chatWith.to, rep); }
         const to = passMode() && passDirect(q); if(!to){ askReply = null; return ask(q, rep && rep.mid ? rep : null); } const both = chatWith && bothOn.has(chatWith.to) && to.mine ? chatWith.to : ''; askLog.push(...(to.mine ? [to] : [{ me: true, text: q }, to])); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500); drawAskEnd(); if(to.mine && chatWith && forLedger) askIn(forLedger, chatWith.to, null, to.mail.ids[0]); else if(both) askIn(q, both); } });
     }
-    const log = $('#askLog'), was = document.activeElement, box = was && was.dataset && was.dataset.mailbox, at = box && [was.selectionStart, was.selectionEnd], html = askHtml(), mode = passMode();
-    log.innerHTML = log._html = html; voicePaint(); dayLabels(); log.querySelectorAll('.mail-box').forEach(fitBox); mailTick(); chatSave();
-    if(box){ const again = document.querySelector(`[data-mailbox="${box}"]`); if(again){ again.focus({ preventScroll: true }); again.setSelectionRange(...at); } }
-    $('#askReply').hidden = !askReply; $('#askReply').innerHTML = askReply ? `<span class="ask-quote"><b>${escapeHtml(askReply.who)}</b>${escapeHtml(askReply.text)}</span><button type="button" data-reply-end="1" aria-label="Cancel the reply">×</button>` : '';
-    $('#askMode').hidden = !mode || (askReply && !chatWith); $('#askMode').innerHTML = mode && chatWith ? `<span><b>${escapeHtml(mode.who)}</b> <span id="askHere">${hereHtml(chatWith.to)}</span></span>${callCan() && (role === 'owner' || chatWith.to !== ALL) ? `<button type="button" class="call-go" data-call="${escapeHtml(chatWith.to)}" aria-label="Call ${escapeHtml(mode.who)}" title="Call ${escapeHtml(mode.who)}">${ICON(TALK.phone)}</button>` : ''}<button type="button" data-both="1" aria-pressed="${mode.both}" title="The Mind answers here as well. Only you see its answers.">The Mind too</button>` : mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
-    $('#askBox').placeholder = mode ? `${askReply ? 'Reply to' : 'Message'} ${mode.who}${askReply ? '' : mode.both ? ' and The Mind' : chatWith && chatWith.to === ALL ? ', @ to tag' : ''}` : askReply ? 'Reply to The Mind' : 'Ask a question'; $('#askBox').setAttribute('aria-label', mode ? `Message to ${mode.who}` : 'Your question'); growBox();
+    const log = $('#askLog'), html = askHtml(), mode = passMode();
+    log.innerHTML = log._html = html; voicePaint(); dayLabels(); mailTick(); chatSave();
+    const edit = askEdit && mailFind(askEdit.k); $('#askForm').classList.toggle('editing', !!edit); $('#askReply').hidden = !askReply && !edit; $('#askReply').innerHTML = edit ? `<span class="ask-quote"><b>Editing message</b>${escapeHtml(edit.text)}${edit.warn ? `<em role="alert">${escapeHtml(edit.warn)}</em>` : ''}</span><button type="button" data-reply-end="1" aria-label="Cancel editing">×</button>` : askReply ? `<span class="ask-quote"><b>${escapeHtml(askReply.who)}</b>${escapeHtml(askReply.text)}</span><button type="button" data-reply-end="1" aria-label="Cancel the reply">×</button>` : '';
+    $('#askMode').hidden = !mode || !!edit || (askReply && !chatWith); $('#askForm > button[type="submit"]').setAttribute('aria-label', edit ? 'Save the change' : 'Ask'); $('#askMode').innerHTML = mode && chatWith ? `<span><b>${escapeHtml(mode.who)}</b> <span id="askHere">${hereHtml(chatWith.to)}</span></span>${callCan() && (role === 'owner' || chatWith.to !== ALL) ? `<button type="button" class="call-go" data-call="${escapeHtml(chatWith.to)}" aria-label="Call ${escapeHtml(mode.who)}" title="Call ${escapeHtml(mode.who)}">${ICON(TALK.phone)}</button>` : ''}<button type="button" data-both="1" aria-pressed="${mode.both}" title="The Mind answers here as well. Only you see its answers.">The Mind too</button>` : mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
+    $('#askBox').placeholder = mode ? `${askReply ? 'Reply to' : 'Message'} ${mode.who}${askReply ? '' : mode.both ? ' and The Mind' : chatWith && chatWith.to === ALL ? ', @ to tag' : ''}` : askReply ? 'Reply to The Mind' : 'Ask a question'; $('#askBox').setAttribute('aria-label', edit ? 'Edit your message' : mode ? `Message to ${mode.who}` : 'Your question'); growBox();
   }
   // ---------- Voice messages ----------
   // Sent as a message whose words say what it is, with voice: { s: seconds, w: how loud each part is }. The sound itself is
@@ -12512,12 +12518,12 @@
   const voiceSecs = id =>{ const el = document.querySelector(`#askLog [data-voice="${id}"]`); return el ? +el.dataset.s : 1; };
   async function voicePlay(id, from){
     if(callNow) return holdSay('End the call first.');
-    if(!voiceEl){ voiceEl = new Audio(); voiceEl.preload = 'auto'; ['timeupdate', 'pause', 'play', 'ended'].forEach(k => voiceEl.addEventListener(k, ()=>{ if(k === 'ended' && voiceNow){ voiceNow.done = true; } voicePaint(); })); }
+    if(!voiceEl){ voiceEl = new Audio(); voiceEl.preload = 'auto'; ['timeupdate', 'pause', 'play', 'ended'].forEach(k => voiceEl.addEventListener(k, ()=>{ if(k === 'ended' && voiceNow && voiceNow.ready) voiceNow.done = true; voicePaint(); })); }
     if(voiceNow && voiceNow.id === id && voiceNow.ready){ if(from !== undefined) voiceEl.currentTime = from; else if(!voiceEl.paused) return voiceEl.pause(); if(voiceNow.done){ voiceNow.done = false; if(from === undefined) voiceEl.currentTime = 0; } return voiceEl.play().catch(()=>{}); }
     soundFor('playback'); const now = voiceNow = { id, wait: true }; voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
     let sound = null, no = ''; try{ sound = await voiceLoad(id); if(!sound) no = 'This voice message is no longer here.'; }catch(e){ no = navigator.onLine === false ? 'There is no internet. Try again when it is back.' : 'This voice message is no longer here.'; }
     if(voiceNow !== now) return; if(!sound){ voiceNow = null; voicePaint(); return holdSay(no); }
-    const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = false; await voiceEl.play(); };
+    const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = now.done = false; await voiceEl.play(); };
     const plain = ()=> go(new Blob([sound.data], { type: sound.type })); let clear = null; try{ clear = await voiceClear(sound.data); }catch(e){} if(voiceNow !== now) return;
     try{ await (clear ? go(clear) : plain()); }catch(e){ if(voiceNow === now && e.name !== 'NotAllowedError') try{ await plain(); }catch(err){ if(voiceNow === now){ voiceNow = null; holdSay("This phone can't play that voice message."); } } }
     voicePaint();
@@ -12541,7 +12547,7 @@
     try{ for(const days of [30, 90]){ const s = await fb.getDocs(fb.query(bcol('notes'), fb.where('at', '>=', T((last ? since : now - 60 * DAY_MS) - days * DAY_MS)), fb.where('at', '<', T(now - days * DAY_MS)))); if(shop !== bizId || !currentUser) return; s.docs.forEach(d =>{ const x = d.data(); if(x.voice && (days === 90 || !Object.keys(x.keep || {}).length)) fb.deleteDoc(bdoc('voice', d.id)).catch(()=>{}); }); } localStorage.setItem(key, String(now)); }catch(e){}
   }
   // The button by the box: send, or a microphone in a chat with people while nothing is typed.
-  function sendFace(){ const mic = $('#askMic'), send = $('#askForm > button[type="submit"]'), box = $('#askBox'); if(!mic) return; const on = !!chatWith && voiceCan() && !box.value.trim(); mic.hidden = !on; send.hidden = on; }
+  function sendFace(){ const mic = $('#askMic'), send = $('#askForm > button[type="submit"]'), box = $('#askBox'); if(!mic) return; const on = !!chatWith && !askEdit && voiceCan() && !box.value.trim(); mic.hidden = !on; send.hidden = on; }
   // ---------- Calls ----------
   // From phone to phone, by WebRTC: no recording, and nothing passes through Ledger but the details that let them find each
   // other. calls/{id}: { by, name, who, all, st: { person: 'ring' | 'in:device' | 'no' | 'busy' | 'left' }, at, end }. Each
@@ -13243,7 +13249,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // Not while anything is being typed, worked out, sent or waited for, and once only until they say something.
   function talkQuiet(){
     const last = askLog[askLog.length - 1], box = $('#askBox'); if(sheet !== 'ask' || !box || askBusy || !role) return;
-    if(document.hidden || box.value.trim() || document.querySelector('.mail-box')) return talkSoon();
+    if(document.hidden || askEdit || box.value.trim()) return talkSoon();
     if(!last || last.me || last.talk || last.quiet || last.pick || last.teach || last.unknown || last.draft || last.rows || last.msg || last.hand || last.note || last.mine || (last.mail && last.mail.state === 'draft') || askOffer || passMode() || formOn || pad().on || pad().remindWait) return;
     const el = $('#sheet'), low = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
     talkSay(talkPick(), (last.next || []).slice(0, 2)); drawAsk(); if(low) el.scrollTop = el.scrollHeight;
@@ -13334,7 +13340,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   const aboveKeys = () => Math.round(Math.max(screen.width, screen.height) * (navigator.standalone ? .48 : .41));
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
-    if(document.activeElement !== box || (keysFor !== box && !box.matches('.mail-box'))) return 0;
+    if(document.activeElement !== box || keysFor !== box) return 0;
     const v = window.visualViewport, small = v.height < Math.max(tallest, document.documentElement.clientHeight) - 120;
     if(small) keysSeen = true; else if(keysSeen){ keysFor = null; keysSeen = false; return 0; } // it was there, and has been put away
     return aboveKeys();
@@ -13360,7 +13366,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const v = window.visualViewport, el = $('#sheet'); if(!v) return;
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
     tallest = Math.max(tallest, document.documentElement.clientHeight, v.height);
-    const on = document.activeElement, clear = sheet === 'ask' && on && on.matches('#askBox, .mail-box') ? keysTaken(on) : 0;
+    const on = document.activeElement, clear = sheet === 'ask' && on && on.matches('#askBox') ? keysTaken(on) : 0;
     const typing = sheet === 'ask' && on === $('#askBox') && (clear > 0 || v.height < tallest - 120), was = el.classList.contains('typing');
     if(sheet !== 'ask'){ el.classList.remove('typing'); el.style.top = el.style.height = ''; return; }
     if(!clear && v.scale && Math.abs(v.scale - 1) > .02) return; // pinched in: left as it is
