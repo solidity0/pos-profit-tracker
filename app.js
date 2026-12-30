@@ -4398,8 +4398,9 @@
   }
   // Both ways work: the last thing written was taken, and it has come back.
   function lineBack(){ if(lineAcked !== lineSeq || lineWaits) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
-  // Longer each time: on a slow network, opening it again can itself take more than a few seconds.
-  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? Math.min(30000, 8000 * 1.6 ** (lineTries - 1)) : Math.min(60000, 10000 * 2 ** lineTries)); }
+  // Soon at first, since one new line can be as dead as the last. Then longer each time: on a slow network, opening it
+  // again can itself take more than a few seconds.
+  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? Math.min(15000, 5000 * 1.25 ** (lineTries - 1)) : Math.min(60000, 6000 * 1.6 ** (lineTries - 1))); }
   async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; try{ await fb.disableNetwork(fb.db); }catch(e){} try{ await fb.enableNetwork(fb.db); }catch(e){} setTimeout(()=> lineBusy = false, 3000); }
   const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineTries = 0; writePresence(true); lineCheck(true); } };
   window.addEventListener('online', ()=> setTimeout(lineNew, 500)); if(navigator.connection && navigator.connection.addEventListener){ let was = navigator.connection.type; navigator.connection.addEventListener('change', ()=>{ const now = navigator.connection.type; if(now !== was){ was = now; setTimeout(lineNew, 500); } }); }
@@ -12446,7 +12447,8 @@
     // In someone else's chat: that one opens first.
     if(!inChat(m, chatWith && chatWith.to)){ const u = ['', ...chatWho(), ALL].find(u => inChat(m, u)); if(u !== undefined) tabGo(u); }
     const find = () => document.querySelector(`#askLog [data-mid="${id}"]`); if(!find() && askLog.some(m => m.id === id)){ chatShown = askLog.length; drawAsk(); }
-    const at = find(); if(at){ chatFound = { id, till: Date.now() + 1600 }; at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); chatFound.end = setTimeout(()=> at.classList.remove('found'), 1600); }
+    const at = find(); if(at){ chatFound = { id, till: Date.now() + 1600 }; at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); chatFound.end = setTimeout(()=> at.classList.remove('found'), 1600);
+      const f = chatFound; requestAnimationFrame(()=> requestAnimationFrame(()=>{ if(chatFound === f){ f.till = Date.now() + 1600; foundKeep(); } })); } // (its moment starts once it's really on the screen)
   }
   // Held: the menu. Pulled to the right: a reply. (Not from the very edge, where an iPhone goes back.)
   { let timer = null, at = null, opened = false, pull = null; const stop = () =>{ clearTimeout(timer); timer = null; }, on = e => sheet === 'ask' && !picked && !holdOn && e.target.closest && !e.target.closest('textarea, input') && e.target.closest('#askLog [data-mid]');
