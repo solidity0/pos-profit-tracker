@@ -364,7 +364,9 @@ service cloud.firestore {
       match /presence/{uid} {
         allow read: if isMemberOf(b);
         allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(b)
-          && request.resource.data.keys().hasOnly(['lastSeen', 'online'])
+          // typing: who they are writing to just now, a person or everyone ('*').
+          && request.resource.data.keys().hasOnly(['lastSeen', 'online', 'typing'])
+          && (!('typing' in request.resource.data) || (request.resource.data.typing is string && request.resource.data.typing.size() <= 128))
           && request.resource.data.lastSeen == request.time
           && request.resource.data.online is bool;
         allow delete: if false;

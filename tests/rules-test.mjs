@@ -428,6 +428,8 @@ await expect('C changes its phone to one blocked for good', false, ()=>updateDoc
 console.log('--- who has the app open (presence)');
 await expect('B marks itself online', true, ()=>setDoc(biz('B', B,'presence',B), { lastSeen: serverTimestamp(), online:true }));
 await expect('B reads who is online', true, ()=>getDocs(collection(db.B,'businesses',B,'presence')));
+await expect('B shows who they are typing to', true, ()=>setDoc(biz('B', B,'presence',B), { lastSeen: serverTimestamp(), online:true, typing:SB }));
+await expect('B puts something else there', false, ()=>setDoc(biz('B', B,'presence',B), { lastSeen: serverTimestamp(), online:true, typing:{ a:1 } }));
 await expect('B marks someone else online', false, ()=>setDoc(biz('B', B,'presence',SB), { lastSeen: serverTimestamp(), online:true }));
 await expect('B fakes its last-seen time', false, ()=>setDoc(biz('B', B,'presence',B), { lastSeen: Timestamp.fromDate(new Date(Date.now() + 86400e3)), online:true }));
 await expect('B adds extra fields to its presence', false, ()=>setDoc(biz('B', B,'presence',B), { lastSeen: serverTimestamp(), online:true, note:'x' }));
