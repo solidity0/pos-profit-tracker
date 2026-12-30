@@ -9848,7 +9848,17 @@
   function nowNamed(q){
     const was = pastNames(); let out = q; const done = new Set();
     Object.keys(was).forEach(w =>{ const re = new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'); if(!re.test(out) || askNames([w], allPending(true), x => x.name).length) return; const name = done.has(was[w]) ? '' : teamNames[was[w]]; done.add(was[w]); re.lastIndex = 0; out = out.replace(re, (all, a) => a + name); });
+    out = out.replace(/[A-Za-z]{3,}/g, (w, i) =>{ const u = shortName(w, !/(^|[.!?]\s*)$/.test(out.slice(0, i))); if(!u || done.has(u)) return w; done.add(u); return teamNames[u]; });
     return out === q ? q : out.replace(/ {2,}/g, ' ');
+  }
+  // Part of one person's name, as people call each other: "Tobi" for Oluwatobi. Never a word of its own ("less" in Blessing),
+  // unless it's written as a name, with a capital inside a sentence.
+  function shortName(word, inside){
+    const w = word.toLowerCase(), team = Object.keys(teamNames).filter(u => teamNames[u]), parts = u => teamNames[u].toLowerCase().split(/[^a-z]+/).filter(x => x && !PLAIN_NAME.test(x) && !ASK_TITLES.includes(x));
+    const fit = team.filter(u => parts(u).some(x => x.length > w.length && (x.startsWith(w) || (w.length > 3 && x.includes(w))))); if(fit.length !== 1 || team.some(u => parts(u).includes(w))) return null;
+    if(PLAIN_NAME.test(w) || ASK_TITLES.includes(w) || KNOWN_WORDS.includes(w) || TYPO_COMMON.includes(w) || TYPO_OURS.has(w) || SHORT[w]) return null;
+    if(!(inside && /^[A-Z][a-z]+$/.test(word)) && (!typoBook.bits || typoReal(w))) return null;
+    return askNames([w], allPending(true), p => p.name).length ? null : fit[0];
   }
   // A name the owner uses for someone, once they have said who it is: "Meso" for the one saved under another name.
   function nickKeep(word, uid){ const p = pad(); p.nick = Object.assign({}, p.nick, { [word.toLowerCase().replace(/['’]s$/, '')]: uid }); padSave(); }
