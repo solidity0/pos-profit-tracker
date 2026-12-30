@@ -4416,7 +4416,7 @@
   // Those writing in the chat with u: to me, or to everyone.
   const typingIn = u => Object.keys(presence).filter(p => p !== currentUser.uid && presence[p].typing && Date.now() - presence[p].typingAt < TYPING_FRESH && (u === ALL ? presence[p].typing === ALL : p === u && presence[p].typing === currentUser.uid));
   const DOTS = '<span class="dots" aria-hidden="true"><em></em><em></em><em></em></span>';
-  function hereHtml(u){ const l = typingIn(u); return !l.length ? escapeHtml(lastHere(u)) : `<span class="now">${u !== ALL ? 'typing' : l.length > 2 ? `${l.length} people are typing` : `${escapeHtml(l.map(p => nameFor(p).split(' ')[0]).join(' and '))} ${l.length > 1 ? 'are' : 'is'} typing`}${DOTS}</span>`; }
+  function hereHtml(u){ const l = typingIn(u); return !l.length ? escapeHtml(lastHere(u)).replace(/(\d+ )?online$/, '<b class="on">$&</b>') : `<span class="now">${u !== ALL ? 'typing' : l.length > 2 ? `${l.length} people are typing` : `${escapeHtml(l.map(p => nameFor(p).split(' ')[0]).join(' and '))} ${l.length > 1 ? 'are' : 'is'} typing`}${DOTS}</span>`; }
   function typingDraw(){
     if(sheet !== 'ask' || !$('#askForm') || !role) return; const el = $('#askHere'), html = chatWith ? hereHtml(chatWith.to) : '';
     if(el && el._html !== html) el.innerHTML = el._html = html; drawTabs();
