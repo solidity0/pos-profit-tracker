@@ -12454,9 +12454,49 @@
   const waveOf = w => /^\d+$/.test(w || '') ? w : '3'.repeat(VOICE_BARS);
   const voiceHtml = (id, v) => `<div class="voice" data-voice="${escapeHtml(id)}" data-s="${+v.s || 0}"><button type="button" class="voice-go" data-voice-go="${escapeHtml(id)}" aria-label="Play voice message, ${clock(v.s)}">${talkIcon(TALK.play)}</button><span class="voice-wave" data-voice-at="${escapeHtml(id)}" aria-hidden="true">${[...waveOf(v.w)].map(n => `<i style="height:${14 + n * 9}%"></i>`).join('')}</span><small>${clock(v.s)}</small></div>`;
   const micNo = e => e && /NotAllowed|Security/.test(e.name) ? 'Ledger needs the microphone. Allow it for this site in your browser, then try again.' : e && /NotFound/.test(e.name) ? 'No microphone was found on this device.' : "The microphone couldn't be opened. Close any other app that is using it, then try again.";
-  // The microphone. For a call, the phone takes out the echo; a voice message has none, and sounds fuller without that.
+  // The microphone, with all the phone can do to keep to the voice. (An iPhone takes the noise out only while it takes out the echo.)
   const soundFor = k =>{ try{ if(navigator.audioSession) navigator.audioSession.type = k; }catch(e){} }; // an iPhone stays quiet after recording, unless told
-  const micOpen = (echo, id) =>{ soundFor('auto'); return navigator.mediaDevices.getUserMedia({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: echo, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } }); };
+  const micOpen = (echo, id) =>{ soundFor('auto'); return navigator.mediaDevices.getUserMedia({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: echo, noiseSuppression: true, autoGainControl: true, voiceIsolation: true, channelCount: 1, sampleRate: 48000 } }); };
+  // Keeps the voice and takes out what is behind it: a generator, a fan, the street. In each narrow band of the sound, what is
+  // always there is learnt from the quietest moments, and only what rises above it is let through. It's given sound and gives back as
+  // much, HUSH_LATE samples later. Used as it is on a voice message, and in a call by its text, on the phone's own sound thread:
+  // so it uses nothing from outside itself.
+  function hushMaker(rate){
+    const N = 1024, H = 512, half = 513, win = new Float32Array(N), cos = new Float32Array(H), sin = new Float32Array(H), rev = new Uint16Array(N);
+    for(let i = 0; i < N; i++){ win[i] = Math.sin(Math.PI * (i + .5) / N); let r = 0; for(let b = 0; b < 10; b++) r |= ((i >> b) & 1) << (9 - b); rev[i] = r; }
+    for(let i = 0; i < H; i++){ cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
+    const re = new Float32Array(N), im = new Float32Array(N);
+    function fft(){
+      for(let i = 0; i < N; i++){ const j = rev[i]; if(j > i){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+      for(let s = 2; s <= N; s *= 2){ const h = s / 2, k = N / s; for(let i = 0; i < N; i += s) for(let j = 0, a = 0; j < h; j++, a += k){ const p = i + j, q = p + h, x = re[q] * cos[a] + im[q] * sin[a], y = im[q] * cos[a] - re[q] * sin[a]; re[q] = re[p] - x; im[q] = im[p] - y; re[p] += x; im[p] += y; } }
+    }
+    const SUBS = 8, LONG = Math.round(rate * .18 / H), slow = new Float32Array(half), low = Array.from({ length: SUBS }, () => new Float32Array(half).fill(1e9)), now = new Float32Array(half).fill(1e9), noise = new Float32Array(half), clean = new Float32Array(half), gain = new Float32Array(half).fill(1), g2 = new Float32Array(half);
+    const inp = new Float32Array(N), tail = new Float32Array(H), out = new Float32Array(H), a0 = Math.round(250 * N / rate), a1 = Math.round(3800 * N / rate); let at = 0, count = 0, sub = 0, seen = 0, talk = 0, door = 1, held = 0;
+    function frame(){
+      for(let i = 0; i < N; i++){ re[i] = inp[i] * win[i]; im[i] = 0; } fft();
+      let voice = 0;
+      for(let k = 0; k < half; k++){
+        const p = re[k] * re[k] + im[k] * im[k]; slow[k] = seen ? .8 * slow[k] + .2 * p : p; if(slow[k] < now[k]) now[k] = slow[k];
+        let m = now[k]; for(let s = 0; s < SUBS; s++) if(low[s][k] < m) m = low[s][k]; const n = noise[k] = m * 2 + 1e-9;
+        const post = p / n, prior = .96 * clean[k] / n + .04 * Math.max(0, post - 1), w = prior / (1 + prior); clean[k] = w * w * p; gain[k] = w;
+      }
+      for(let k = 0; k < half; k++){ const a = gain[k > 0 ? k - 1 : k], b = gain[k], c = gain[k < half - 1 ? k + 1 : k], w = Math.max(.06, (a + 2 * b + c) / 4); g2[k] = w; if(k >= a0 && k <= a1) voice += w * w * (re[k] * re[k] + im[k] * im[k]); }
+      // Someone else talking further off is not steady, but it is quieter: what is well below the one at the phone is turned down.
+      voice = Math.sqrt(voice); talk = voice > talk ? talk + (voice - talk) * .25 : talk * .9993;
+      const near = voice / (talk + 1e-9), want = near > .28 ? 1 : Math.max(.08, Math.pow(near / .28, 2)); if(want >= .8) held = 14; else if(held) held--;
+      door += ((held ? Math.max(want, .8) : want) - door) * (want > door ? .7 : .12);
+      for(let k = 0; k < half; k++){ const w = g2[k] * door; re[k] *= w; im[k] = -im[k] * w; if(k && k < half - 1){ re[N - k] = re[k]; im[N - k] = -im[k]; } } fft();
+      for(let i = 0; i < H; i++){ out[i] = tail[i] + re[i] / N * win[i]; tail[i] = re[H + i] / N * win[H + i]; }
+      inp.copyWithin(0, H); seen = 1; if(++count >= LONG){ count = 0; low[sub].set(now); now.fill(1e9); sub = (sub + 1) % SUBS; }
+    }
+    return (from, to) =>{ for(let i = 0; i < from.length; i++){ const v = from[i]; to[i] = out[at]; inp[H + at] = v; if(++at === H){ at = 0; frame(); } } };
+  }
+  const HUSH_LATE = 1024;
+  // What a call says goes through it on the way.
+  async function hushNode(ctx){
+    const url = URL.createObjectURL(new Blob([`const make = ${hushMaker}; registerProcessor('hush', class extends AudioWorkletProcessor{ constructor(){ super(); this.go = make(sampleRate); } process(i, o){ const from = i[0][0], to = o[0][0]; if(to) this.go(from || new Float32Array(to.length), to); return true; } });`], { type: 'text/javascript' }));
+    try{ await ctx.audioWorklet.addModule(url); }finally{ URL.revokeObjectURL(url); } return new AudioWorkletNode(ctx, 'hush', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+  }
   // Clear and loud: the rumble goes, the sounds that make words sharp are lifted, quiet and loud are brought together, and
   // the top is held so it never breaks up.
   function sharpen(ctx, from, to){
@@ -12467,7 +12507,7 @@
   let voiceRec = null, voiceBusy = false;
   async function voiceStart(){
     if(voiceRec || voiceBusy || !chatWith) return; if(callNow) return holdSay('End the call first.'); voicePause(); voiceBusy = true;
-    const to = chatWith.to; let stream; try{ stream = await micOpen(false); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
+    const to = chatWith.to; let stream; try{ stream = await micOpen(true); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
     if(!chatWith || chatWith.to !== to || !$('#askForm') || callNow) return stream.getTracks().forEach(t => t.stop());
     const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', ''].find(t => !t || MediaRecorder.isTypeSupported(t));
     const r = voiceRec = { to, stream, parts: [], size: 0, peaks: [], at: Date.now(), s: 0, mr: new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 56000 }) };
@@ -12505,11 +12545,12 @@
     if(voiceSound.has(id)) return voiceSound.get(id); const d = await fb.getDoc(bdoc('voice', id)); if(!d.exists()) return null;
     const x = { data: d.data().data.toUint8Array(), type: d.data().type }; voiceSound.set(id, x); if(voiceSound.size > 30) voiceSound.delete(voiceSound.keys().next().value); return x;
   }
-  // Made clear and loud before it plays, whichever phone recorded it: brought to one level, what is between the words turned
+  // Made clear and loud before it plays, whichever phone recorded it: the noise behind the voice taken out, brought to one level, what is between the words turned
   // down, then sharpened. Plain sound comes out, which every phone can play.
   async function voiceClear(data){
     const ctx = new AudioContext(); let a; try{ a = await ctx.decodeAudioData(data.slice().buffer); }finally{ ctx.close().catch(()=>{}); }
-    const p = a.getChannelData(0).slice(), rate = a.sampleRate, step = Math.round(rate * .02), n = Math.ceil(p.length / step), level = new Float32Array(n);
+    const rate = a.sampleRate, raw = a.getChannelData(0), late = new Float32Array(raw.length + HUSH_LATE), keep = hushMaker(rate); late.set(raw); keep(raw.subarray(0, rate * 3), new Float32Array(rate * 3)); keep(late, late); // (it hears the start twice, to know the noise from the first word)
+    const p = late.slice(HUSH_LATE), step = Math.round(rate * .02), n = Math.ceil(p.length / step), level = new Float32Array(n);
     for(let i = 0; i < n; i++){ let t = 0; const to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++) t += p[k] * p[k]; level[i] = Math.sqrt(t / step); }
     const top = [...level].sort((x, y) => y - x)[Math.floor(n * .05)] || 0, said = level.filter(x => x > top / 10), talk = Math.sqrt(said.reduce((t, x) => t + x * x, 0) / (said.length || 1));
     if(talk > .0002){ const up = Math.min(30, .1 / talk), hush = talk / 25; let g = 1; for(let i = 0; i < n; i++){ const near = Math.max(level[i], level[i + 1] || 0, level[i + 2] || 0, level[i - 1] || 0), want = Math.max(.3, Math.min(1, near / hush)), to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++){ g += (want - g) * (want > g ? .01 : .0006); p[k] *= g * up; } } }
@@ -12597,7 +12638,7 @@
   }
   function callDecline(){ const c = callNow; if(!c) return; callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); }
   // What is said is made clear and loud on its way out. Where that can't run, it goes as it is.
-  function callAir(c){ try{ const ctx = new AudioContext({ latencyHint: 'interactive' }); c.air = { ctx, in: ctx.createGain(), out: ctx.createMediaStreamDestination() }; c.air.in.gain.value = 2; sharpen(ctx, c.air.in, c.air.out); ctx.onstatechange = ()=>{ if(callNow !== c) return; if(ctx.state !== 'running') ctx.resume().catch(()=>{}); callSend(c); }; ctx.resume().catch(()=>{}); }catch(e){ c.air = null; } }
+  function callAir(c){ try{ const ctx = new AudioContext({ latencyHint: 'interactive' }); const air = c.air = { ctx, in: ctx.createGain(), out: ctx.createMediaStreamDestination() }, mid = ctx.createGain(); mid.gain.value = 2; air.in.connect(mid); sharpen(ctx, mid, air.out); hushNode(ctx).then(n =>{ air.in.disconnect(); air.in.connect(n); n.connect(mid); air.hush = true; }).catch(()=>{}); ctx.onstatechange = ()=>{ if(callNow !== c) return; if(ctx.state !== 'running') ctx.resume().catch(()=>{}); callSend(c); }; ctx.resume().catch(()=>{}); }catch(e){ c.air = null; } }
   function callFeed(c){ c.stream.getAudioTracks().forEach(t => t.enabled = !c.muted); if(c.air) try{ if(c.air.src) c.air.src.disconnect(); c.air.src = c.air.ctx.createMediaStreamSource(c.stream); c.air.src.connect(c.air.in); }catch(e){ c.air = null; } return callSend(c); }
   const callTrack = c => c.air && c.air.ctx.state === 'running' ? c.air.out.stream.getAudioTracks()[0] : c.stream && c.stream.getAudioTracks()[0];
   function callSend(c){ const t = callTrack(c); return t ? Promise.all([...c.peers.values()].map(p =>{ const s = p.pc && !p.gone && p.send; return s && s.track !== t ? s.replaceTrack(t).catch(()=>{}) : null; })) : null; }
