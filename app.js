@@ -12444,14 +12444,23 @@
   const waveOf = w => /^\d+$/.test(w || '') ? w : '3'.repeat(VOICE_BARS);
   const voiceHtml = (id, v) => `<div class="voice" data-voice="${escapeHtml(id)}" data-s="${+v.s || 0}"><button type="button" class="voice-go" data-voice-go="${escapeHtml(id)}" aria-label="Play voice message, ${clock(v.s)}">${talkIcon(TALK.play)}</button><span class="voice-wave" data-voice-at="${escapeHtml(id)}" aria-hidden="true">${[...waveOf(v.w)].map(n => `<i style="height:${14 + n * 9}%"></i>`).join('')}</span><small>${clock(v.s)}</small></div>`;
   const micNo = e => e && /NotAllowed|Security/.test(e.name) ? 'Ledger needs the microphone. Allow it for this site in your browser, then try again.' : e && /NotFound/.test(e.name) ? 'No microphone was found on this device.' : "The microphone couldn't be opened. Close any other app that is using it, then try again.";
-  const micOpen = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  // The microphone. For a call, the phone takes out the echo; a voice message has none, and sounds fuller without that.
+  const soundFor = k =>{ try{ if(navigator.audioSession) navigator.audioSession.type = k; }catch(e){} }; // an iPhone stays quiet after recording, unless told
+  const micOpen = (echo, id) =>{ soundFor('auto'); return navigator.mediaDevices.getUserMedia({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: echo, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } }); };
+  // Clear and loud: the rumble goes, the sounds that make words sharp are lifted, quiet and loud are brought together, and
+  // the top is held so it never breaks up.
+  function sharpen(ctx, from, to){
+    const f = (type, hz, db, q) =>{ const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; if(db) n.gain.value = db; if(q) n.Q.value = q; return n; };
+    const press = (at, ratio, knee, attack, release) =>{ const n = ctx.createDynamicsCompressor(); n.threshold.value = at; n.ratio.value = ratio; n.knee.value = knee; n.attack.value = attack; n.release.value = release; return n; };
+    [f('highpass', 100, 0, .7), f('peaking', 320, -2.5, 1), f('peaking', 3000, 5, .9), f('highshelf', 6000, 3), press(-28, 3.5, 10, .005, .18), press(-4, 20, 0, .001, .08)].reduce((a, b) => a.connect(b), from).connect(to);
+  }
   let voiceRec = null, voiceBusy = false;
   async function voiceStart(){
     if(voiceRec || voiceBusy || !chatWith) return; if(callNow) return holdSay('End the call first.'); voicePause(); voiceBusy = true;
-    const to = chatWith.to; let stream; try{ stream = await micOpen(); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
+    const to = chatWith.to; let stream; try{ stream = await micOpen(false); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
     if(!chatWith || chatWith.to !== to || !$('#askForm') || callNow) return stream.getTracks().forEach(t => t.stop());
     const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', ''].find(t => !t || MediaRecorder.isTypeSupported(t));
-    const r = voiceRec = { to, stream, parts: [], size: 0, peaks: [], at: Date.now(), s: 0, mr: new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32000 }) };
+    const r = voiceRec = { to, stream, parts: [], size: 0, peaks: [], at: Date.now(), s: 0, mr: new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 56000 }) };
     r.over = new Promise(done =>{ r.mr.onstop = ()=>{ clearInterval(r.tick); stream.getTracks().forEach(t => t.stop()); if(r.ctx) r.ctx.close().catch(()=>{}); r.stopped = true; recDraw(); done(); }; });
     r.mr.ondataavailable = e =>{ if(e.data && e.data.size){ r.parts.push(e.data); r.size += e.data.size; if(r.size > VOICE_BYTES - 40000) voiceStop(); } };
     stream.getTracks().forEach(t => t.onended = voiceStop); // another app took the microphone
@@ -12486,22 +12495,31 @@
     if(voiceSound.has(id)) return voiceSound.get(id); const d = await fb.getDoc(bdoc('voice', id)); if(!d.exists()) return null;
     const x = { data: d.data().data.toUint8Array(), type: d.data().type }; voiceSound.set(id, x); if(voiceSound.size > 30) voiceSound.delete(voiceSound.keys().next().value); return x;
   }
-  // A phone that can't play the kind another phone records: it's read whole, and played as plain sound.
-  async function voicePlain(data){
-    const ctx = new AudioContext(), a = await ctx.decodeAudioData(data.slice().buffer); ctx.close().catch(()=>{}); const p = a.getChannelData(0), out = new DataView(new ArrayBuffer(44 + p.length * 2)), say = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
-    say(0, 'RIFF'); out.setUint32(4, 36 + p.length * 2, true); say(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, a.sampleRate, true); out.setUint32(28, a.sampleRate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); say(36, 'data'); out.setUint32(40, p.length * 2, true);
-    for(let i = 0; i < p.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, p[i])) * 32767, true); return new Blob([out], { type: 'audio/wav' });
+  // Made clear and loud before it plays, whichever phone recorded it: brought to one level, what is between the words turned
+  // down, then sharpened. Plain sound comes out, which every phone can play.
+  async function voiceClear(data){
+    const ctx = new AudioContext(); let a; try{ a = await ctx.decodeAudioData(data.slice().buffer); }finally{ ctx.close().catch(()=>{}); }
+    const p = a.getChannelData(0).slice(), rate = a.sampleRate, step = Math.round(rate * .02), n = Math.ceil(p.length / step), level = new Float32Array(n);
+    for(let i = 0; i < n; i++){ let t = 0; const to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++) t += p[k] * p[k]; level[i] = Math.sqrt(t / step); }
+    const top = [...level].sort((x, y) => y - x)[Math.floor(n * .05)] || 0, said = level.filter(x => x > top / 10), talk = Math.sqrt(said.reduce((t, x) => t + x * x, 0) / (said.length || 1));
+    if(talk > .0002){ const up = Math.min(30, .1 / talk), hush = talk / 25; let g = 1; for(let i = 0; i < n; i++){ const near = Math.max(level[i], level[i + 1] || 0, level[i + 2] || 0, level[i - 1] || 0), want = Math.max(.3, Math.min(1, near / hush)), to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++){ g += (want - g) * (want > g ? .01 : .0006); p[k] *= g * up; } } }
+    const off = new OfflineAudioContext(1, p.length, rate), buf = off.createBuffer(1, p.length, rate), src = off.createBufferSource(); buf.copyToChannel(p, 0); src.buffer = buf; sharpen(off, src, off.destination); src.start();
+    const q = (await off.startRendering()).getChannelData(0); let peak = 0; for(const v of q) peak = Math.max(peak, Math.abs(v)); const fit = talk > .0002 && peak ? Math.min(4, .97 / peak) : 1;
+    const out = new DataView(new ArrayBuffer(44 + q.length * 2)), say = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+    say(0, 'RIFF'); out.setUint32(4, 36 + q.length * 2, true); say(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); say(36, 'data'); out.setUint32(40, q.length * 2, true);
+    for(let i = 0; i < q.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, q[i] * fit)) * 32767, true); return new Blob([out], { type: 'audio/wav' });
   }
   const voiceSecs = id =>{ const el = document.querySelector(`#askLog [data-voice="${id}"]`); return el ? +el.dataset.s : 1; };
   async function voicePlay(id, from){
     if(callNow) return holdSay('End the call first.');
     if(!voiceEl){ voiceEl = new Audio(); voiceEl.preload = 'auto'; ['timeupdate', 'pause', 'play', 'ended'].forEach(k => voiceEl.addEventListener(k, ()=>{ if(k === 'ended' && voiceNow){ voiceNow.done = true; } voicePaint(); })); }
     if(voiceNow && voiceNow.id === id && voiceNow.ready){ if(from !== undefined) voiceEl.currentTime = from; else if(!voiceEl.paused) return voiceEl.pause(); if(voiceNow.done){ voiceNow.done = false; if(from === undefined) voiceEl.currentTime = 0; } return voiceEl.play().catch(()=>{}); }
-    const now = voiceNow = { id, wait: true }; voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
+    soundFor('playback'); const now = voiceNow = { id, wait: true }; voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
     let sound = null, no = ''; try{ sound = await voiceLoad(id); if(!sound) no = 'This voice message is no longer here.'; }catch(e){ no = navigator.onLine === false ? 'There is no internet. Try again when it is back.' : 'This voice message is no longer here.'; }
     if(voiceNow !== now) return; if(!sound){ voiceNow = null; voicePaint(); return holdSay(no); }
     const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = false; await voiceEl.play(); };
-    try{ await go(new Blob([sound.data], { type: sound.type })); }catch(e){ if(voiceNow !== now) return; if(e.name !== 'NotAllowedError') try{ await go(await voicePlain(sound.data)); }catch(err){ if(voiceNow === now){ voiceNow = null; holdSay("This phone can't play that voice message."); } } }
+    const plain = ()=> go(new Blob([sound.data], { type: sound.type })); let clear = null; try{ clear = await voiceClear(sound.data); }catch(e){} if(voiceNow !== now) return;
+    try{ await (clear ? go(clear) : plain()); }catch(e){ if(voiceNow === now && e.name !== 'NotAllowedError') try{ await plain(); }catch(err){ if(voiceNow === now){ voiceNow = null; holdSay("This phone can't play that voice message."); } } }
     voicePaint();
   }
   function voicePause(){ if(voiceEl && !voiceEl.paused) voiceEl.pause(); }
@@ -12529,6 +12547,7 @@
   // other. calls/{id}: { by, name, who, all, st: { person: 'ring' | 'in:device' | 'no' | 'busy' | 'left' }, at, end }. Each
   // pair on a call has links/{a}_{b}: the one whose id comes first offers, the other answers.
   const CALL_WAIT = 45000, CALL_DEV = Math.random().toString(36).slice(2, 10), CALL_KEY = LS_PREFIX + 'callNow';
+  const IPHONE = /iPhone/.test(navigator.userAgent);
   const callCan = () => !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   let callNow = null, callStops = [], callFor = '', callBell = null, callIceAt = 0, callIce = null;
   const callDoc = c => fb.doc(fb.db, 'businesses', c.biz, 'calls', c.id), callLinks = c => fb.collection(fb.db, 'businesses', c.biz, 'calls', c.id, 'links'), callIn = s => /^in:/.test(s || ''), callPut = (c, x) => fb.updateDoc(callDoc(c), x).catch(()=>{});
@@ -12555,23 +12574,32 @@
   async function callStart(u){
     if(callNow || !callCan()) return callNow ? undefined : holdSay("This browser can't make calls."); if(navigator.onLine === false) return holdSay('There is no internet. Calls need it.');
     const me = currentUser.uid, who = u === ALL ? [me, ...chatTeam()] : [me, u], id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), all = u === ALL;
-    const c = callNow = { id, biz: bizId, by: me, name: nameFor(me).slice(0, 60), who: [...new Set(who)], all, st: { [me]: 'in:' + CALL_DEV }, state: 'out', peers: new Map(), joined: new Set() }; voicePause(); voiceCancel(); callDraw(); callServers();
-    try{ c.stream = await micOpen(); }catch(e){ if(callNow === c) callOver(''); return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
+    const c = callNow = { id, biz: bizId, by: me, name: nameFor(me).slice(0, 60), who: [...new Set(who)], all, st: { [me]: 'in:' + CALL_DEV }, state: 'out', peers: new Map(), joined: new Set() }; voicePause(); voiceCancel(); callAir(c); callDraw(); callServers();
+    try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c) callOver(''); return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
     try{ sessionStorage.setItem(CALL_KEY, id); }catch(e){} c.made = true;
     fb.setDoc(callDoc(c), { by: me, name: c.name, who: c.who, all, st: c.st, at: fb.serverTimestamp(), end: null }).catch(()=>{ if(callNow === c){ c.made = false; callOver('The call did not go through. Try again.'); } });
     c.wait = setTimeout(()=>{ if(callNow === c && !c.joined.size) callEnd('No answer'); }, CALL_WAIT); callTone(false); callReady(c); callDraw();
   }
   async function callAnswer(){
-    const c = callNow; if(!c || c.state !== 'ring') return; c.state = 'open'; clearTimeout(c.wait); callTone(null); callServers(); callDraw();
-    try{ c.stream = await micOpen(); }catch(e){ if(callNow === c){ callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); } return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
+    const c = callNow; if(!c || c.state !== 'ring') return; c.state = 'open'; clearTimeout(c.wait); callTone(null); callAir(c); callServers(); callDraw();
+    try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c){ callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); } return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
     c.state = 'on'; c.st = { ...c.st, [currentUser.uid]: 'in:' + CALL_DEV }; callPut(c, { [`st.${currentUser.uid}`]: 'in:' + CALL_DEV }); callReady(c); callSync(c); callDraw();
   }
   function callDecline(){ const c = callNow; if(!c) return; callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); }
+  // What is said is made clear and loud on its way out. Where that can't run, it goes as it is.
+  function callAir(c){ try{ const ctx = new AudioContext({ latencyHint: 'interactive' }); c.air = { ctx, in: ctx.createGain(), out: ctx.createMediaStreamDestination() }; c.air.in.gain.value = 2; sharpen(ctx, c.air.in, c.air.out); ctx.onstatechange = ()=>{ if(callNow !== c) return; if(ctx.state !== 'running') ctx.resume().catch(()=>{}); callSend(c); }; ctx.resume().catch(()=>{}); }catch(e){ c.air = null; } }
+  function callFeed(c){ c.stream.getAudioTracks().forEach(t => t.enabled = !c.muted); if(c.air) try{ if(c.air.src) c.air.src.disconnect(); c.air.src = c.air.ctx.createMediaStreamSource(c.stream); c.air.src.connect(c.air.in); }catch(e){ c.air = null; } return callSend(c); }
+  const callTrack = c => c.air && c.air.ctx.state === 'running' ? c.air.out.stream.getAudioTracks()[0] : c.stream && c.stream.getAudioTracks()[0];
+  function callSend(c){ const t = callTrack(c); return t ? Promise.all([...c.peers.values()].map(p =>{ const s = p.pc && !p.gone && p.send; return s && s.track !== t ? s.replaceTrack(t).catch(()=>{}) : null; })) : null; }
+  // Full, wide sound both ways, that mends itself when the network drops some of it.
+  const callWide = sdp =>{ const n = (sdp.match(/a=rtpmap:(\d+) opus\/48000/i) || [])[1]; if(!n) return sdp; const say = `a=fmtp:${n} minptime=10;useinbandfec=1;usedtx=0;stereo=0;maxplaybackrate=48000;maxaveragebitrate=64000`, at = new RegExp(`a=fmtp:${n} [^\\r\\n]*`); return at.test(sdp) ? sdp.replace(at, say) : sdp.replace(new RegExp(`(a=rtpmap:${n} [^\\r\\n]*)`), `$1\r\n${say}`); };
   // Listens for the other side of each pair, and keeps the screen on.
   function callReady(c){
+    callFeed(c);
     const me = currentUser.uid; c.stop = fb.onSnapshot(fb.query(callLinks(c), fb.where('who', 'array-contains', me)), s => s.docChanges().forEach(d =>{ if(d.type !== 'removed' && !d.doc.metadata.hasPendingWrites) callLink(c, d.doc.data()); }), ()=>{});
     if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l =>{ if(callNow === c) c.awake = l; else l.release(); }).catch(()=>{});
-    navigator.mediaDevices.enumerateDevices().then(l =>{ const f = re => l.find(d => d.kind === 'audioinput' && re.test(d.label)); const a = f(/speakerphone/i), b = f(/earpiece/i); if(a && b && callNow === c){ c.routes = [b.deviceId, a.deviceId]; callDraw(); } }).catch(()=>{}); // an Android phone names them; others choose for themselves
+    navigator.mediaDevices.enumerateDevices().then(l =>{ const f = re => l.find(d => d.kind === 'audioinput' && re.test(d.label)); const a = f(/speakerphone/i), b = f(/earpiece/i); if(a && b && callNow === c){ c.routes = [b.deviceId, a.deviceId]; callDraw(); } }).catch(()=>{}); // an Android phone names its speaker and earpiece
+    if(IPHONE) c.routes = ['', '']; // an iPhone uses its speaker while it takes out the echo, and its earpiece while it doesn't
     c.tick = setInterval(()=>{ if(callNow === c) callTime(); }, 1000);
   }
   function callSync(n){
@@ -12593,7 +12621,7 @@
     const me = currentUser.uid, p = { u, n: 0, first: me < u, go: Promise.resolve() }; c.peers.set(u, p);
     p.late = setTimeout(()=>{ if(!p.live) callLose(c, u); }, 30000);
     p.go = callServers().then(ice =>{
-      if(callNow !== c || c.peers.get(u) !== p) return; const pc = p.pc = new RTCPeerConnection({ iceServers: ice }); c.stream.getTracks().forEach(t => pc.addTrack(t, c.stream));
+      if(callNow !== c || c.peers.get(u) !== p) return; const pc = p.pc = new RTCPeerConnection({ iceServers: ice }); p.send = pc.addTrack(callTrack(c), c.stream);
       pc.ontrack = e =>{ p.el = p.el || Object.assign(new Audio(), { autoplay: true }); p.el.setAttribute('playsinline', ''); p.el.srcObject = e.streams[0] || new MediaStream([e.track]); p.el.play().catch(()=>{}); };
       pc.onconnectionstatechange = ()=>{ if(callNow !== c || c.peers.get(u) !== p) return; const s = pc.connectionState;
         if(s === 'connected'){ p.live = true; clearTimeout(p.late); c.joined.add(u); if(!c.since){ c.since = Date.now(); c.state = 'on'; clearTimeout(c.wait); callTone(null); } }
@@ -12610,8 +12638,8 @@
     const u = x.who.find(u => u !== currentUser.uid); if(callNow !== c || !c.who.includes(u)) return; if(!c.peers.has(u)) callPeer(c, u); const p = c.peers.get(u);
     p.go = p.go.then(async()=>{
       if(callNow !== c || c.peers.get(u) !== p || !p.pc) return;
-      if(!p.first && x.offer && x.n > p.n){ p.n = x.n; await p.pc.setRemoteDescription({ type: 'offer', sdp: x.offer }); await p.pc.setLocalDescription(await p.pc.createAnswer()); await callGathered(p.pc); if(callNow === c) await fb.updateDoc(callPair(c, u), { answer: p.pc.localDescription.sdp, an: x.n }); }
-      else if(p.first && x.answer && x.an === p.n && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: x.answer });
+      if(!p.first && x.offer && x.n > p.n){ p.n = x.n; await p.pc.setRemoteDescription({ type: 'offer', sdp: callWide(x.offer) }); await p.pc.setLocalDescription(await p.pc.createAnswer()); await callGathered(p.pc); if(callNow === c) await fb.updateDoc(callPair(c, u), { answer: p.pc.localDescription.sdp, an: x.n }); }
+      else if(p.first && x.answer && x.an === p.n && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: callWide(x.answer) });
     }).catch(()=>{});
   }
   // One person is gone from the call. When nobody is left, it's over.
@@ -12625,7 +12653,7 @@
     if(c.made || !mine) callPut(c, { [`st.${me}`]: 'left', ...(mine || !c.all ? { end: fb.serverTimestamp() } : {}) }); callOver(why || 'Call ended');
   }
   function callOver(why){
-    const c = callNow; if(!c) return; callNow = null; callTone(null); clearTimeout(c.wait); clearInterval(c.tick); if(c.stop) c.stop(); if(c.awake) c.awake.release().catch(()=>{}); if(c.stream) c.stream.getTracks().forEach(t => t.stop());
+    const c = callNow; if(!c) return; callNow = null; callTone(null); clearTimeout(c.wait); clearInterval(c.tick); if(c.stop) c.stop(); if(c.awake) c.awake.release().catch(()=>{}); if(c.air) c.air.ctx.close().catch(()=>{}); if(c.stream) c.stream.getTracks().forEach(t => t.stop());
     c.peers.forEach((p, u) =>{ clearTimeout(p.late); if(p.pc) p.pc.close(); if(p.el) p.el.srcObject = null; fb.deleteDoc(fb.doc(callLinks(c), [currentUser.uid, u].sort().join('_'))).catch(()=>{}); });
     if(c.made) callNote({ ...c, joined: [...c.joined], s: c.since ? Math.max(1, Math.round((Date.now() - c.since) / 1000)) : 0 }); try{ if(c.by === currentUser.uid) sessionStorage.removeItem(CALL_KEY); }catch(e){} callTell(null);
     const el = $('#callPage'); $('#callPill').hidden = true; if(el.hidden) return why && c.state !== 'ring' ? holdSay(why) : undefined; if(!why){ el.hidden = true; el.innerHTML = ''; callBack(); return; }
@@ -12657,7 +12685,7 @@
     pill.hidden = !c.small; if(c.small){ el.hidden = true; pill.innerHTML = `${talkIcon(TALK.phone)}<span>${escapeHtml(callWords(c))}</span>`; pill.setAttribute('aria-label', `On a call with ${name}. Open it`); return; }
     const state = u => u === me ? 'You' : callIn(c.st[u]) ? (c.peers.get(u) || {}).live ? 'On the call' : (c.peers.get(u) || {}).gone ? 'Lost the connection' : 'Connecting…' : { ring: 'Ringing…', no: 'Declined', busy: 'On another call', left: 'Left' }[c.st[u]] || 'Not in Ledger now';
     const html = `${c.state === 'ring' ? '' : `<button type="button" class="call-small" data-call-do="small" aria-label="Keep the call going and go back to Ledger">${talkIcon(TALK.down)}</button>`}<div class="call-who"><span class="call-face${c.since ? '' : ' ringing'}">${c.all && c.state !== 'ring' ? talkIcon('<circle cx="9" cy="9" r="3.200"/><path d="M3.500 19a5.500 5.500 0 0 1 11 0M15.500 6.200a3 3 0 0 1 0 5.700M17 14.200a5.500 5.500 0 0 1 3.500 4.800"/>') : escapeHtml(initials(top))}</span><b id="callTitle">${escapeHtml(top)}</b><span class="call-state" role="status">${escapeHtml(callWords(c))}</span>${(c.biz !== bizId || shopList().length > 1) && (!c.all || c.state === 'ring') ? `<small>${escapeHtml(shopNameOf(c.biz))}</small>` : ''}${c.all && c.state !== 'ring' ? `<ul>${c.who.filter(u => u !== me).map(u => `<li><b>${escapeHtml(personOn(c, u))}</b><span>${state(u)}</span></li>`).join('')}</ul>` : ''}</div>
-      <div class="call-acts">${c.state === 'ring' ? act('no', 'Decline', TALK.phone, 'red') + act('yes', 'Answer', TALK.phone, 'green') : `${act('mute', 'Mute', c.muted ? TALK.off : TALK.mic, '', !!c.muted)}${c.routes ? act('loud', 'Speaker', TALK.loud, '', c.loud !== false) : ''}${act('end', c.all && c.by === me ? 'End for all' : c.all ? 'Leave' : 'End', TALK.phone, 'red')}`}</div>`;
+      <div class="call-acts">${c.state === 'ring' ? act('no', 'Decline', TALK.phone, 'red') + act('yes', 'Answer', TALK.phone, 'green') : `${act('mute', 'Mute', c.muted ? TALK.off : TALK.mic, '', !!c.muted)}${c.routes ? act('loud', 'Speaker', TALK.loud, c.turning ? 'wait' : '', c.loud !== false) : ''}${act('end', c.all && c.by === me ? 'End for all' : c.all ? 'Leave' : 'End', TALK.phone, 'red')}`}</div>`;
     const new1 = el.hidden; el.classList.remove('over'); if(el._html !== html || !el.firstChild){ const had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.callDo; el.innerHTML = html; el._html = html; const b = had && el.querySelector(`[data-call-do="${had}"]`); if(b) b.focus(); } el.hidden = false;
     if(new1){ holdClose(); if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); const b = el.querySelector(c.state === 'ring' ? '[data-call-do="yes"]' : '[data-call-do="end"]'); if(b) b.focus({ preventScroll: true }); }
   }
@@ -12670,7 +12698,10 @@
   // Ledger is open but not in sight: the phone says so, if it may.
   function callTell(c){ if(!('serviceWorker' in navigator) || !window.Notification || Notification.permission !== 'granted' || (c && !document.hidden)) return; navigator.serviceWorker.getRegistration().then(r =>{ if(!r) return; if(c) r.showNotification(`${c.name} is calling`, { body: 'Open Ledger to answer.', tag: 'ledger-call', icon: 'icon-192.png', requireInteraction: true, vibrate: [400, 200, 400, 200, 400] }); else r.getNotifications({ tag: 'ledger-call' }).then(l => l.forEach(n => n.close())); }).catch(()=>{}); }
   async function callLoud(){
-    const c = callNow; if(!c || !c.routes) return; const loud = c.loud === false; try{ const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: c.routes[loud ? 1 : 0] }, echoCancellation: true } }), t = s.getAudioTracks()[0]; if(callNow !== c) return t.stop(); t.enabled = !c.muted; for(const p of c.peers.values()){ const out = p.pc && p.pc.getSenders().find(x => x.track); if(out && !p.gone) await out.replaceTrack(t); } c.stream.getTracks().forEach(t => t.stop()); c.stream = s; c.loud = loud; callDraw(); }catch(e){ holdSay("Couldn't change the speaker."); }
+    const c = callNow; if(!c || !c.routes || !c.stream || c.turning) return; const was = c.loud !== false, open = loud => micOpen(loud || !IPHONE, c.routes[loud ? 1 : 0]); c.loud = !was; c.turning = true; callDraw();
+    c.stream.getTracks().forEach(t => t.stop()); let s = null; // (the phone moves the sound only once the microphone was let go)
+    try{ s = await open(!was); }catch(e){ if(callNow === c){ c.loud = was; holdSay("Couldn't change the speaker."); s = await open(was).catch(()=> micOpen(true)).catch(()=> null); } }
+    if(callNow !== c) return s && s.getTracks().forEach(t => t.stop()); c.turning = false; if(!s) return callEnd('The microphone was lost'); c.stream = s; await callFeed(c); if(callNow === c) callDraw();
   }
   document.addEventListener('click', e =>{
     const t = e.target.closest('[data-rec], #askMic, [data-voice-go], [data-voice-rate], [data-voice-at], [data-call], [data-call-do], #callPill'); if(!t || !role) return; const d = t.dataset;
