@@ -10404,10 +10404,10 @@
       const line = t => `${By(t.loggedBy)}: ${typeLabel(t)} ${fmt(t.amount || 0)} on ${providerDisplay(t.provider)}, ${at(Date.parse(t.date))}.`;
       // Which of two Moniepoints it was isn't written down with a transaction.
       const numbered = term.find(p => new RegExp(` ${providerDisplay(p).toLowerCase()} \\d{1,2} `).test(said)), which = numbered ? `A transaction is saved under ${providerDisplay(numbered)}, not under which ${providerDisplay(numbered)} it was. So this is for all of them.` : '';
-      if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.', which], []);
-      if(onTerm && l.length > 1){
+      if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.', which, shift && all.some(t => !term.length || term.includes(t.provider)) ? `${shift.label.replace(/^in the |^from /, '').replace(/ to .*/, '')} is what that report counted. The whole day has ${many(all.filter(t => (!term.length || term.includes(t.provider)) && (!staff.length || staff.includes(t.loggedBy))).length, 'transaction')}${term.length ? ` on ${term.map(providerDisplay).join(' and ')}` : ''}.` : ''], term.length && shift ? [`Tell me all ${providerDisplay(term[0])} did ${span.label}`] : []);
+      if(onTerm){
         const u = tally(l.map(x => x.loggedBy)), kinds = kindTally(l), many1 = term.length > 1, day1 = span && span.day, net = money2(l.reduce((a, x)=> a + (x.netProfit || 0), 0));
-        return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [which, `${net < 0 ? 'Loss' : 'Profit'}: ${fmt(Math.abs(net))}`, kinds.length > 1 ? `${kindText(kinds)}.` : '', u.length > 1 ? `${u.map(([x, n]) => `${By(x)} logged ${n}`).join(', ')}.` : '', ...cut(l.map(t => `${day1 ? logTimeFormat.format(new Date(t.date)) : at(Date.parse(t.date)).replace(/^t/, 'T')}: ${typeLabel(t)} ${fmt(t.amount || 0)}${many1 ? ` on ${providerDisplay(t.provider)}` : ''}, fee ${fmt(t.customerFee || 0)}${u.length > 1 ? `, by ${by(t.loggedBy)}` : ''}`), 30), l.length > 30 ? 'See them all in the Transaction Log.' : ''], own ? [`How much did we make on ${providerDisplay(term[0])}?`, 'Which terminal made the most?'] : []);
+        return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [which, `${net < 0 ? 'Loss' : 'Profit'}: ${fmt(Math.abs(net))}`, kinds.length > 1 ? `${kindText(kinds)}.` : '', u.length > 1 ? `${u.map(([x, n]) => `${By(x)} logged ${n}`).join(', ')}.` : '', ...cut(l.map(t => `${day1 ? logTimeFormat.format(new Date(t.date)) : at(Date.parse(t.date)).replace(/^t/, 'T')}: ${typeLabel(t)} ${fmt(t.amount || 0)}${many1 ? ` on ${providerDisplay(t.provider)}` : ''}, fee ${fmt(t.customerFee || 0)}${u.length > 1 ? `, by ${by(t.loggedBy)}` : ''}`), 100), l.length > 100 ? 'See them all in the Transaction Log.' : ''], own ? [`How much did we make on ${providerDisplay(term[0])}?`, 'Which terminal made the most?'] : []);
       }
       const t = tally(l.map(x => x.loggedBy)); if(l.length === 1) return say(`${By(l[0].loggedBy)} logged it: ${typeLabel(l[0])} ${fmt(l[0].amount || 0)} on ${providerDisplay(l[0].provider)}, ${at(Date.parse(l[0].date))}.`, [`Service fee: ${fmt(l[0].customerFee || 0)}`], []);
       return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [t.length > 1 ? `${t.map(([u, n]) => `${By(u)} logged ${n}`).join(', ')}.` : staff.length ? '' : `${By(t[0][0])} logged all of them.`, ...cut(l.map(line), 12), l.length > 12 ? 'See them all in the Transaction Log.' : ''], own ? ['Biggest transaction today', 'What was deleted today?'] : []);
@@ -11672,6 +11672,19 @@
     return [...m.values()].sort((a, b)=> b.n - a.n || a.k.localeCompare(b.k));
   }
   const kindText = l => andList(l.map(o => `${o.n.toLocaleString('en-US')} ${kindName(o.k, o.n)}`));
+  // "Tell me all Moniepoint did today", "everything on OPay this morning", "Moniepoint yesterday": one terminal's transactions.
+  // "Tell me all Joy did today" is the same about a person. Only when nothing else is said: any other word makes it another question.
+  const DID_WORD = /^(please|pls|abeg|ok|okay|so|now|just|tell|show|give|let|see|me|us|i|we|want|need|to|know|can|could|you|all|every|everything|thing|things|that|which|what|whats|did|does|do|done|doing|has|have|had|been|was|were|is|are|how|on|in|with|by|for|of|about|the|a|my|our|and|full|whole|list|report|reports|summary|breakdown|activity|activities|details|work|worked|terminal|terminals|pos|machine|transaction|transactions)$/;
+  const DID_TIME = /^(today|todays|yesterday|yesterdays|tonight|morning|afternoon|evening|night|this|last|past|week|weeks|month|months|day|days|from|to|till|until|between|and|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|\d{1,2}(st|nd|rd|th)?|20\d\d)$/;
+  function didSay(q){
+    q = nowNamed(q); const words = askWords(q), said = ` ${words.join(' ')} `, any = re => re.test(said); if(words.length < 2 || words.length > 16 || any(/^ (and|what about|how about|what is|whats|is|are|was|can you|do you|i want to|i need to) (?!.*(did|done|doing|today|yesterday|this))/) || any(/^ (and|what about|how about) /)) return null;
+    const names = PROVIDERS.map(p => [p, [p, providerDisplay(p)].map(n => askWords(n).join(' ')).filter(Boolean)]), term = names.filter(([, l]) => l.some(n => said.includes(` ${n} `))).map(([p]) => p), staff = askNames(words, Object.keys(teamNames), u => teamNames[u]);
+    const called = new Set([...names.filter(([p]) => term.includes(p)).flatMap(([, l]) => l), ...staff.map(u => teamNames[u])].flatMap(n => n.toLowerCase().split(/\s+/))), rest = words.filter(w => !called.has(w)); if(!rest.every(w => DID_WORD.test(w) || DID_TIME.test(w))) return null;
+    const time = rest.filter(w => DID_TIME.test(w)).join(' ').replace(/^(and |to |from (?!.* to )|between (?!.* and ))+|( and| to| from)+$/g, '');
+    if(!term.length) return staff.length && any(/ (all|everything|every thing) .*(did|done|has|have|does|do) /) ? logAsk(`what did ${staff.map(u => teamNames[u]).join(' and ')} do ${time || 'today'}`) : null;
+    if(!any(/ (all|every|everything|did|done|do|doing|show|tell|give|list|report|summary|breakdown|activity|activities|details|about) /) && (!time || askLast)) return null;
+    return logAsk(`which transactions were done on ${term.map(providerDisplay).join(' and ')}${staff.length ? ` by ${staff.map(u => teamNames[u]).join(' and ')}` : ''} ${time}`);
+  }
   // "How many withdrawals, electricity and transfers were done on Kolomoni?"
   function kindSay(q){
     const said = ` ${askWords(q).join(' ')} `, any = re => re.test(said), words = said.trim().split(' '); if(words.length > 26 || any(/ (network|problems?|issues?) /) || !any(/ (how many|number of|count|breakdown|break down|each|types?|kinds?|total) /) || any(/ (if|will|would|should|why|staffs?|shops?|customers?|mean|means|terminals|average|deleted|pending|owe|owes|remind|draft|failed|than|cash|balance|fees?|charges?) /)) return null;
@@ -13636,6 +13649,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     q = q.replace(/\bsince (this )?morning( till now)?\b/i, 'today').replace(/\btoday\b(.*)\btoday\b/i, 'today$1').trim();
     const spelt = wordsAsk(q); if(spelt) return { mine: spelt };
     if(newsAsk(q)) return { mine: deskSay(q) };
+    const did = didSay(q); if(did) return { mine: deskSay(q) || did };
     const led = thinkAsk(q); if(led && led.mine) return led; if(led) q = led.q;
     const means = meanAsk(q); if(means && means.mine) return means; meanLast = null; if(means) q = means.q;
     // "Has Mama Ada paid?", about someone who is nowhere in Pending: said plainly.
