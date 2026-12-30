@@ -1559,6 +1559,8 @@
     #sheetBody{ width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; } .sheet:has(.shop-cards) #sheetBody{ max-width: 1000px; }
     html .sheet .sheet-top{ position: sticky; top: 0; z-index: 3; flex-wrap: wrap; gap: 8px 0; background: var(--bg); box-shadow: 0 -40px 0 var(--bg); } html .sheet[data-page="ask"] .sheet-top{ padding-top: calc(env(safe-area-inset-top, 0px) + 10px * var(--keep)); }
     .ask-icons{ flex: 1 0 100%; width: 0; } .sheet-top h2:not(.sr-only){ order: 3; flex: 1 0 100%; display: grid; place-items: center; min-height: 44px; font-size: 13px; letter-spacing: .09em; text-transform: uppercase; text-align: center; color: var(--muted); zoom: var(--keep); }
+    /* What can be asked stands in the middle, and so does The Mind's greeting until something is said. Then each side keeps to its own. */
+    #askLog > .ask-next:not(.pick){ justify-content: center; } #askLog:not(:has(.ask-me)) > .ask-it:not(.ask-from){ margin-left: auto; margin-right: auto; border-radius: 14px; } #askLog:not(:has(.ask-me)) > .ask-it:not(.ask-from)::before{ display: none; }
     html .sheet{ --ask-top: calc(78px * var(--keep) + 8px); } html .sheet.has-tabs{ --ask-top: calc(78px * var(--keep) + 54px); }
   }
   @media (max-width: 599px){

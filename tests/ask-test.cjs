@@ -693,5 +693,12 @@ for(const q of ['give me ideas to grow this business', 'my business is slow', 'w
   for(const who of [null, 'joy']) for(const q of ['😂', '🙏', '👍', '👎', '👋', '❤️', '😢', '😡', '😴', '🤒', '😰', '😋', '🎉', '👏', '😮', '😊', '🤔', '💰']){ const { a } = app(face(q), null, who); check(`${who ? 'staff' : 'owner'}: ${q} is answered`, !a.unknown && !!a.text && !/didn't understand/.test(a.text), a.text); }
   for(const q of ['that was funny', 'good one', 'ha', 'lol']) check(`“${q}” is a laugh`, /smiled|laughter/.test(app(q).a.text), app(q).a.text);
   const jokes = Array.from({ length: 30 }, () => app('tell me another joke').a.text); check('there are several jokes, never the same one twice running', new Set(jokes).size > 3 && jokes.every((j, i) => j !== jokes[i - 1]), jokes.slice(0, 5).join(' | ')); }
+// The noise behind a voice: a hum and a hiss go, the voice stays, and the same whether the sound is given in small pieces (a call) or all at once.
+{ const make = new Function(take('hushMaker') + 'return hushMaker')(), R = 48000, n = R * 6, said = i => i > R * 1.5 && Math.floor(i / R / .35) % 2 === 0, voice = new Float32Array(n), mix = new Float32Array(n); let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 1073741823.5 - 1;
+  for(let i = 0; i < n; i++){ const t = i / R, f = 150 + 25 * Math.sin(9 * t); if(said(i)) for(let h = 2; h < 18; h++) voice[i] += Math.sin(2 * Math.PI * f * h * t) * .05 / Math.sqrt(h); mix[i] = voice[i] + .03 * Math.sin(2 * Math.PI * 100 * t) + .02 * Math.sin(2 * Math.PI * 300 * t) + .04 * rnd(); }
+  const db = (a, on) =>{ let t = 0, c = 0; for(let i = R * 2; i < n - R; i++){ const edge = said(i) !== said(i - 4000) || said(i) !== said(i + 4000); if(!edge && said(i) === on){ t += a[i] * a[i]; c++; } } return 10 * Math.log10(t / c + 1e-12); };
+  const whole = Float32Array.from(mix), bits = new Float32Array(n), a = make(R), b = make(R); a(whole, whole); for(let i = 0; i + 128 <= n; i += 128) b(mix.subarray(i, i + 128), bits.subarray(i, i + 128));
+  const out = new Float32Array(n); out.set(whole.subarray(1024)); check('the noise behind a voice goes', db(mix, false) - db(out, false) > 15, `${db(mix, false).toFixed(1)} to ${db(out, false).toFixed(1)}`); check('...and the voice stays as loud', Math.abs(db(out, true) - db(voice, true)) < 3, `${db(voice, true).toFixed(1)} to ${db(out, true).toFixed(1)}`);
+  check('...in a call as in a message', whole.subarray(0, n - 256).every((v, i) => Math.abs(v - bits[i]) < 1e-6)); }
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
