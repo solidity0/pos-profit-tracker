@@ -14133,8 +14133,9 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   const onIphone = () => /iPhone|iPod/.test(navigator.userAgent) && innerWidth < innerHeight;
   // Opened from the Home Screen there are no browser bars, so more of the screen is left. (It may not say that it is installed, but
   // then its name leaves out Safari, which every browser on an iPhone has in it.)
-  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - Math.max(tallest, innerHeight) < 65));
-  const aboveKeys = () =>{ const tall = Math.max(screen.width, screen.height); return Math.round(installed() ? Math.max(tallest, innerHeight) - tall * .465 : tall * .41); };
+  const pageTall = () => document.documentElement.clientHeight; // the keyboard doesn't change this one
+  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - pageTall() < 65));
+  const aboveKeys = () =>{ const tall = Math.max(screen.width, screen.height); return Math.round(installed() ? pageTall() - tall * .465 : tall * .41); };
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
     if(document.activeElement !== box || keysFor !== box || !box.matches(':focus')) return 0;
@@ -14174,7 +14175,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
     // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const rest = !clear && atRest(), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? tallest : v.height;
+    const rest = !clear && atRest(), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? pageTall() : v.height;
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
