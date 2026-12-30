@@ -149,7 +149,7 @@
   .ask-form input:focus, .mail-box:focus, .teach :is(input, textarea):focus{ border-color: var(--text); outline: none; }
   .shops-btn:focus-visible, .bell-btn:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   .bell-btn{ position: relative; color: var(--text); }
-  #bellCount{ position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #DC2626; color: #fff; font: 700 10.5px/18px 'Inter', sans-serif; text-align: center; }
+  #bellCount, #chatCount{ position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #DC2626; color: #fff; font: 700 10.5px/18px 'Inter', sans-serif; text-align: center; }
   .top-meta{ display:flex; flex-direction:column; align-items:flex-end; gap: 5px; flex-shrink:0; text-align:right; }
   header.top .today{ font-size: 11.5px; line-height: 1.2; color: var(--muted-strong); font-weight:600; white-space:nowrap; }
   .theme-toggle{ width:34px; height:34px; border-radius:9px; background: var(--surface-2); border: 1.5px solid var(--line-soft); color: var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; transition: background 0.15s, border-color 0.15s; border-radius:10px; }
@@ -545,6 +545,15 @@
   /* The same in My Business, in its full-width boxes. */
   .settings #setCatBusiness .settings-box .field > :is(#bizNameInput, #ownerPhoneInput, #ownerUsernameInput){ padding: 0 38px; background-image: var(--pencil); background-repeat: no-repeat; background-position: 14px center; background-size: 16px; }
   .settings #setCatBusiness .settings-box .field > :is(#bizNameInput, #ownerPhoneInput, #ownerUsernameInput).just-saved{ border-color: var(--deepgreen); background-image: var(--tick); background-position: 12px center; background-size: 20px; }
+  .settings #setCatTeam .settings-box .field > .team-name-input, .settings #setCatTeam .field > .team-name-input{ padding: 0 38px; background-image: var(--pencil); background-repeat: no-repeat; background-position: 14px center; background-size: 16px; }
+  .settings #setCatTeam .field > .team-name-input.just-saved{ border-color: var(--deepgreen); background-image: var(--tick); background-position: 12px center; background-size: 20px; }
+  /* A name being changed: Cancel and Save under its box, until one is tapped. */
+  .edit-acts[hidden]{ display: none; }
+  .settings .edit-acts{ margin: 0 0 14px; }
+  .settings .edit-acts .pdfbtn{ margin: 0; min-height: 44px; }
+  .settings .team-edit{ margin: 0 0 14px; }
+  .settings .team-edit .edit-acts{ margin: 0; }
+  .settings .team-edit .status:not(:empty){ margin: 10px 0 0; text-align: center; }
   /* (A fee can be a range, e.g. 1,500 – 3,000.) */
   .settings #setCatFees .settings-box .field > input.combofee-input:not([type="checkbox"]):not(:disabled){ width: 156px; }
   :is(#setCatRates, #setCatFees) .settings-box .field label{ text-wrap: balance; }
@@ -980,7 +989,7 @@
   .count-box .owed-meta.logged-by{ margin-top: 6px; }
   /* Settings: changing the owner's email. */
   .email-change .hint{ margin-top: 12px; }
-  .email-change-actions{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .email-change-actions, .edit-acts{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .email-waiting{ margin: 0 0 14px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-3); font-size: 12.5px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
   /* Settings: how the shop stands against its capital, and what was taken out. */
   .capital-now{ margin-top: 10px; padding: 14px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line-soft); text-align: center; }
@@ -1227,17 +1236,18 @@
   .lock-screen[hidden]{ display: none; }
   html.is-locked body{ padding: 0; min-height: 0; }
   html.is-locked #appWrap#appWrap{ box-sizing: border-box; height: 0; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; overflow: hidden; opacity: 0; pointer-events: none; }
-  .lock-card{ box-sizing: border-box; width: 100%; max-width: 400px; margin: auto; padding: 28px 22px 22px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); text-align: center; }
-  .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; color: var(--text); }
-  .lock-brand .brand-mark{ width: 44px; height: 44px; border-radius: 13px; }
-  .lock-text{ display: block; margin: 18px 0 16px; font-size: 14px; line-height: 1.45; color: var(--muted-strong); }
-  .lock-card input{ width: 100%; height: 54px; margin: 0; padding: 0 12px; border: 1.5px solid var(--text); border-radius: 14px; background: var(--bg); color: var(--text); font-size: 20px; letter-spacing: .3em; text-indent: .3em; text-align: center; }
+  .lock-card{ box-sizing: border-box; width: 100%; max-width: 288px; margin: auto; padding: 20px 18px 10px; border: 1px solid var(--line-soft); border-radius: 18px; background: var(--surface); text-align: center; }
+  .lock-brand{ display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 17px; color: var(--text); }
+  .lock-brand .brand-mark{ width: 32px; height: 32px; border-radius: 9.5px; }
+  .lock-text{ display: block; margin: 12px 0; font-size: 13px; text-wrap: balance; line-height: 1.45; color: var(--muted-strong); }
+  .lock-card input{ width: 100%; height: 44px; margin: 0; padding: 0 12px; border: 1.5px solid var(--text); border-radius: 12px; background: var(--bg); color: var(--text); font-size: 20px; letter-spacing: .3em; text-indent: .3em; text-align: center; }
   .lock-card input::placeholder{ font-size: 16px; letter-spacing: 0; text-indent: 0; color: var(--muted); }
   .lock-card input:focus{ outline: 3px solid var(--line-soft); outline-offset: 0; box-shadow: none; }
   .lock-card input:disabled{ opacity: .5; }
   .lock-screen.wrong input{ border-color: var(--loss); }
-  .lock-status{ min-height: 20px; margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--loss); }
-  .lock-forgot{ min-height: 44px; margin-top: 2px; padding: 0 12px; border: 0; background: none; color: var(--muted-strong); font: inherit; font-size: 13.5px; cursor: pointer; }
+  .lock-status{ margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--loss); }
+  .lock-status:empty{ display: none; }
+  .lock-forgot{ min-height: 44px; margin-top: 0; padding: 0 12px; border: 0; background: none; color: var(--muted-strong); font: inherit; font-size: 12.5px; cursor: pointer; }
   .lock-forgot:focus-visible{ outline: 2px solid var(--text); border-radius: 10px; }
   .team-lock{ display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 28px); min-height: 48px; margin: 12px -14px 0; padding: 0 14px; border: 0; border-top: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
   .team-lock strong{ font-size: 12.5px; font-weight: 500; color: var(--muted-strong); }
@@ -1537,7 +1547,7 @@
   .ask-form.picking > :not(.ask-pick){ display: none; } .ask-pick{ display: flex; flex: 1; align-items: center; gap: 4px; min-height: 52px; } .ask-pick[hidden]{ display: none; } .ask-pick b{ flex: 1; font-size: 14px; } .ask-form .ask-pick button{ flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); font: 600 14px 'Inter', sans-serif; } .ask-form .ask-pick button[data-pick="drop"]{ color: var(--loss); } .ask-form .ask-pick button[data-pick="end"]{ width: auto; padding: 0 6px; } .ask-pick button:disabled{ opacity: .35; } .ask-pick svg{ width: 22px; height: 22px; }
   /* Who to chat with: Ledger and each person, on one line that slides when there are many. */
   .sheet.has-tabs{ --ask-top: 134px; } .has-tabs .sheet-top{ flex-wrap: wrap; row-gap: 10px; } .ask-tabs{ order: 9; display: flex; flex: 1 0 100%; width: 0; min-width: 100%; gap: 8px; overflow-x: auto; scrollbar-width: none; } .ask-tabs[hidden]{ display: none; } .ask-tabs::-webkit-scrollbar{ display: none; }
-  .ask-tabs button{ display: flex; flex: none; align-items: center; gap: 7px; max-width: 220px; min-height: 44px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 22px; background: var(--surface); color: var(--text); font: 600 14px 'Inter', sans-serif; cursor: pointer; } .ask-tabs span{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ask-tabs svg{ width: 17px; height: 17px; } .ask-tabs button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); } .ask-tabs i{ display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: var(--deepgreen); color: #fff; font: 700 11.5px/1 'Inter', sans-serif; } .ask-tabs button:focus-visible{ outline: 2px solid var(--text); outline-offset: -4px; }
+  .ask-tabs button{ display: flex; flex: none; align-items: center; gap: 7px; max-width: 220px; min-height: 44px; padding: 0 16px; border: 1.5px solid var(--line-soft); border-radius: 22px; background: var(--surface); color: var(--text); font: 600 14px 'Inter', sans-serif; cursor: pointer; } .ask-tabs span{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ask-tabs svg{ width: 17px; height: 17px; } .ask-tabs button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); } .ask-tabs i{ display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: #DC2626; color: #fff; font: 700 11.5px/1 'Inter', sans-serif; font-style: normal; } .ask-tabs button:has(i){ border-color: #DC2626; padding-right: 11px; } .ask-tabs button:focus-visible{ outline: 2px solid var(--text); outline-offset: -4px; }
   .ask-form .ask-mode button[aria-pressed="true"]{ border-color: var(--text); background: var(--text); color: var(--surface); }
   .ask-it[data-with]:not(.ask-from) > div::before{ content: 'Ledger · only you see this' !important; }
   /* What a held message opens. With a mouse there is also an arrow on the message. */
