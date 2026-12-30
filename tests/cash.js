@@ -582,7 +582,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   const held = async (p, sel) =>{ await p.locator(sel).last().click({ button: 'right' }); await p.waitForSelector('.hold', { timeout: 5000 }); return (await p.locator('.hold [data-hold]').allInnerTexts()).join(); }, pick = async (p, k) =>{ await p.click(`.hold [data-hold="${k}"]`); await wait(250); };
   check('the owner reminds staff in their own words', await mind(op, 'remind helper about the 2,000 she gave me.. she should add it to pending.', /I am reminding Helper now\.[\s\S]*Remember the ₦2,000 you gave me\. Please add it to Pending\./), (await chat(op)).slice(-400)); await wait(900); await shot(op, 'remind-sent.png');
   const passed = p => text(p, '#remindBar').catch(()=> '');
-  check('...and it shows on top of their page', await until(async()=> /Reminder from Boss\s*Remember the ₦2,000 you gave me\. Please add it to Pending\.\s*Done/.test(await passed(sp))) && await sp.isVisible('#remindBar'), await passed(sp));
+  check('...and it shows on top of their page', await until(async()=> /Reminder from Boss\s*Remember the ₦2,000 you gave me\. Please add it to Pending\.\s*(just now|a minute ago)\s*Done/.test(await passed(sp))) && await sp.isVisible('#remindBar'), await passed(sp));
   await sp.evaluate(()=> scrollTo(0, 0)); await shot(sp, 'remind-staff.png');
   await sp.click('#remindBar [data-got]'); check('Done puts it away', await until(async()=> !(await sp.isVisible('#remindBar'))));
   await wait(1500); check('...and the owner can see who has done it', await mind(op, 'show my reminders', /Done by Helper \(/), (await chat(op)).slice(-400)); await wait(900); await shot(op, 'remind-list.png');
