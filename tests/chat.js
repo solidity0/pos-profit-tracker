@@ -80,6 +80,13 @@ const str = v => ({ stringValue: v }), yes = { booleanValue: true };
   await type(op, '👍'); check('...and a thumb up', await until(async()=> !/smiled|laughter|understand/.test(await last(op, '.ask-it').innerText())), await last(op, '.ask-it').innerText());
   await type(op, '🦄'); check('...and a thing is called by its name', await until(async()=> /A unicorn!/.test(await last(op, '.ask-it').innerText())) && !/Questions to answer/.test(await last(op, '.ask-it').innerText()), await last(op, '.ask-it').innerText());
   await type(op, 'what does 🫠 mean?'); check('...or explained when asked', await until(async()=> /means "worried"/.test(await last(op, '.ask-it').innerText())), await last(op, '.ask-it').innerText()); await type(op, '🇳🇬'); await until(async()=> /flag of Nigeria/.test(await last(op, '.ask-it').innerText())); await shot(op, 'emoji-all.png');
+  // Two days in one chat: one label at the top while it moves, none over the words once it rests.
+  await op.evaluate(()=>{ const l = document.querySelector('#askLog'), was = [...l.children].filter(e => e.matches('.ask-it, .ask-mine')).slice(0, 8).map(e => e.cloneNode(true)), d = document.createElement('div'); d.className = 'ask-day'; d.textContent = 'Yesterday, 29 Dec 2026'; l.prepend(d, ...was); const s = document.querySelector('#sheet'); s.scrollTop = s.scrollHeight - 1; });
+  const labels = () => op.evaluate(()=> [...document.querySelectorAll('#askLog .ask-day')].map(d => ({ see: +getComputedStyle(d).opacity > .5, y: Math.round(d.getBoundingClientRect().top) })).filter(d => d.see && d.y >= 0 && d.y < innerHeight));
+  await op.evaluate(()=>{ document.querySelector('#sheet').scrollTop -= 60; }); await wait(400); let days = await labels(); check('one day shows while the chat moves, not two on top of each other', days.length === 1, JSON.stringify(days)); await op.screenshot({ path: path.join(OUT, 'day-moving.png') });
+  await wait(1500); days = await labels(); check('...and none covers the words when it rests', days.length === 0, JSON.stringify(days)); await op.screenshot({ path: path.join(OUT, 'day-rest.png') });
+  await op.evaluate(()=>{ document.querySelector('#sheet').scrollTop = 0; }); await wait(1700); days = await labels(); check('...but a day that starts there keeps its label', days.length >= 1, JSON.stringify(days));
+  await type(op, 'so we have enough cash?'); check('enough cash is answered from the count', await until(async()=> /Daily Report yet|Yes|No|Maybe|about ₦/.test(await last(op, '.ask-it').innerText())), await last(op, '.ask-it').innerText());
 
   // ---------- all staff ----------
   await tab(op, 'All staff'); await type(op, 'we open by 7 tomorrow'); await until(async()=> /We open by 7/.test(await log(sp)));
