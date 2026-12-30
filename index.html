@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=a1435667" />
+<link rel="stylesheet" href="app.css?v=2ccb9fde" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -103,6 +103,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <!-- Over everything once Ledger hasn't been used for a while: Settings → Lock screen. -->
 <!-- A call, over everything: the lock screen and every page. -->
 <div id="callPage" class="call" role="dialog" aria-modal="true" aria-labelledby="callTitle" hidden></div>
+<div id="filePage" class="file-page" role="dialog" aria-modal="true" aria-labelledby="fileTitle" hidden></div>
 <button type="button" id="callPill" class="call-pill" hidden></button>
 <div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockText" hidden>
   <div class="lock-card">
@@ -984,6 +985,6 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   </div>
 </div>
 
-<script src="app.js?v=fbd17d9a"></script>
+<script src="app.js?v=6f7c5f12"></script>
 </body>
 </html>
