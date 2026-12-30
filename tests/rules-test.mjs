@@ -211,6 +211,39 @@ console.log('--- notes (the team leaves them for whoever takes over; nobody rewo
   await expect("a stranger leaves one in A", false, ()=>setDoc(at('X','x1'), note(X)));
 }
 
+console.log('--- photos and files (the same people, the same time)');
+{
+  const at = (who, id, n=0, biz=A) => doc(db[who], 'businesses', biz, 'files', id, 'parts', String(n)), data = Bytes.fromUint8Array(new Uint8Array(3000)), one = (by, more={}) => ({ by, to:null, at:serverTimestamp(), data, ...more });
+  const say = (who, id, by, file={}, more={}) => setDoc(doc(db[who],'businesses',A,'notes',id), { text:'Photo', by, at:serverTimestamp(), to:null, about:'msg:', seen:{}, done:false, file:{ k:'pic', n:'Photo.jpg', b:3000, p:1, w:800, h:600, ...file }, ...more });
+  await expect('the owner sends a photo to staff', true, async()=>{ await say('A','f1',A,{},{ to:SA }); await setDoc(at('A','f1'), one(A,{ to:SA })); });
+  await expect('staff opens it', true, ()=>getDoc(at('SA','f1')));
+  await expect('staff sends a file in three pieces to the owner', true, async()=>{ await say('SA','f2',SA,{ k:'doc', n:'Statement.pdf', b:2500000, p:3 },{ to:A }); for(const n of [0,1,2]) await setDoc(at('SA','f2',n), one(SA,{ to:A })); });
+  await expect('the owner opens one that is not theirs', false, async()=>{ await setDoc(at('SA','f3'), one(SA,{ to:'someoneElse' })); await getDoc(at('A','f3')); });
+  await expect('one for everybody is opened by all', true, async()=>{ await setDoc(at('A','f4'), one(A)); await getDoc(at('SA','f4')); });
+  await expect('a stranger opens one', false, ()=>getDoc(at('X','f4')));
+  await expect('another owner opens one', false, ()=>getDoc(at('B','f4')));
+  await expect('all of them are listed', false, ()=>getDocs(collection(db.SA,'businesses',A,'files','f4','parts')));
+  await expect('one sent as somebody else', false, ()=>setDoc(at('SA','f5'), one(A)));
+  await expect('one with a made-up time', false, ()=>setDoc(at('SA','f5'), one(SA,{ at:new Date(0) })));
+  await expect('a seventh piece', false, ()=>setDoc(at('SA','f5',6), one(SA)));
+  await expect('something more in it', false, ()=>setDoc(at('SA','f5'), one(SA,{ type:'text/html' })));
+  await expect('a changed one', false, ()=>setDoc(at('A','f4'), one(A)));
+  await expect('staff takes away one that is not theirs, before its time', false, ()=>deleteDoc(at('SA','f4')));
+  await expect('its sender takes it back', true, ()=>deleteDoc(at('A','f4')));
+  await expect('either of them stars it', true, ()=>updateDoc(doc(db.SA,'businesses',A,'notes','f1'), { [`keep.${SA}`]:true }));
+  await expect('a file that says it is 50 MB', false, ()=>say('SA','f6',SA,{ b:50000000 }));
+  await expect('a file of a kind that does not exist', false, ()=>say('SA','f6',SA,{ k:'app' }));
+  await expect('a file with something else about it', false, ()=>say('SA','f6',SA,{ url:'https://example.com' }));
+  const old = async (id, days, keep) =>{ const t = { timestampValue: new Date(Date.now() - days * 86400e3).toISOString() }, w = (c, f) => fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${A}/${c}`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:f }) });
+    await w(`files/${id}/parts/0`, { by:{ stringValue:A }, to:{ stringValue:SA }, at:t }); await w(`notes/${id}`, { by:{ stringValue:A }, at:t, ...(keep ? { keep:{ mapValue:{ fields:{ [A]:{ booleanValue:true } } } } } : {}) }); };
+  await old('g1', 31); await old('g2', 31, true); await old('g3', 91, true); await old('g4', 29);
+  await expect('anyone on the team clears one after 30 days', true, ()=>deleteDoc(at('SA','g1')));
+  await expect('...but not a starred one', false, ()=>deleteDoc(at('SA','g2')));
+  await expect('...until 3 months', true, ()=>deleteDoc(at('SA','g3')));
+  await expect('...nor one of 29 days', false, ()=>deleteDoc(at('SA','g4')));
+  await expect('a stranger clears one', false, ()=>deleteDoc(at('X','g2')));
+}
+
 console.log('--- voice messages (only for the two, or the team; gone when their time is up)');
 {
   const at = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'voice', id), data = Bytes.fromUint8Array(new Uint8Array(3000)), snd = (by, more={}) => ({ by, to:null, at:serverTimestamp(), type:'audio/mp4', data, ...more });
