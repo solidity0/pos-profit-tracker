@@ -1235,7 +1235,7 @@ function sideAware(p){
   check('...and never sees the app', !(await xp.isVisible('#appWrap')));
 
   // ---------- sign out ----------
-  const toolsIn = () => sp.evaluate(()=>{ const b = document.getElementById('signOutBtn'), r = b.getBoundingClientRect(); return (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b ? '' : 'covered ') + b.closest('.side-head, .tips-topbar, .top-bar').className; });
+  const toolsIn = () => sp.evaluate(()=>{ const b = document.getElementById('signOutBtn'); b.closest('.top-right').scrollLeft = 9999; const r = b.getBoundingClientRect(); return (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b ? '' : 'covered ') + b.closest('.side-head, .tips-topbar, .top-bar').className; });
   await sp.evaluate(()=> document.getElementById('filterToggle').click()); await wait(500);
   check('Aa, day/dark and Sign out are on the menu too', (await toolsIn()) === 'side-head', await toolsIn());
   await sp.click('#safetyToggle'); await wait(500);
