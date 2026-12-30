@@ -1826,7 +1826,7 @@
   const sheetNow = () => document.documentElement.dataset.sheet || '';
   const onPage = () => !wideQuery.matches && !!(sheetNow() || openPageName());
   function phoneRow(){
-    const four = [$('#calcToggle'), $('#summaryToggle'), $('#lockNowBtn'), $('#mindBtn')], up = onPage(); if(wideQuery.matches || (four[0].parentNode === (up ? topTools : bottomRow))) return;
+    const four = [$('#calcToggle'), $('#summaryToggle'), $('#lockNowBtn'), $('#mindBtn')], up = onPage(); if(wideQuery.matches || four.every(b => b.parentNode === (up ? topTools : bottomRow))) return;
     if(up){ $('#topNav').after(four[0], four[1], four[3]); $('#signOutBtn').before(four[2]); } else bottomRow.prepend(...four);
   }
   // It's left where it was slid to, on whichever page.
