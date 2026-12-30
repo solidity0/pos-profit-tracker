@@ -563,9 +563,9 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('...and so does typing one', await until(async()=> /Mama Old owes ₦14,000\.[\s\S]*₦6,000 was an old payment, written down on/.test(await said1())) && (await rp.inputValue('#askBox')) === '', await said1());
   await rp.fill('#askBox', 'Tell me what staff is doing right.'); await rp.press('#askBox', 'Enter');
   check('it understands a question about staff, and says when there are none', await until(async()=> /You have no staff in Ledger yet/.test(await said1())), await said1());
-  await rp.fill('#askBox', '<b>were we short today</b>'); await rp.click('#askForm button'); await until(async()=> /short/i.test(await said1()) && (await rp.locator('.ask-it').count()) === 4);
+  await rp.fill('#askBox', '<b>were we short today</b>'); await rp.click('#askForm button[type="submit"]'); await until(async()=> /short/i.test(await said1()) && (await rp.locator('.ask-it').count()) === 4);
   check('what is typed is only ever text', (await rp.locator('#askLog .ask-me b').count()) === 0);
-  const fitAsk = await rp.evaluate(()=>{ const f = document.querySelector('#askForm').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight + 1 && f.top > 0, small: Math.min(...[...document.querySelectorAll('.ask-next button, #askForm button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height)) }; });
+  const fitAsk = await rp.evaluate(()=>{ const f = document.querySelector('#askForm').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight + 1 && f.top > 0, small: Math.min(...[...document.querySelectorAll('.ask-next button, #askForm button[type="submit"]')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height)) }; });
   check('the question box stays in view and nothing runs off', fitAsk.wide && fitAsk.seen && fitAsk.small >= 40, JSON.stringify(fitAsk));
   await rp.screenshot({ path: path.join(OUT, 'ask.png') });
   await rp.goBack(); await until(()=> rp.isVisible('[data-sheet="ask"]')); await rp.screenshot({ path: path.join(OUT, 'ask-bell.png') }); await rp.goBack(); await until(async()=> !(await rp.isVisible('#sheet')));

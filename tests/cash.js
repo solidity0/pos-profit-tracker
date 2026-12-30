@@ -499,7 +499,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('whoever saved the report can leave a note for the next person', await until(()=> op.isVisible('#handNoteBtn')) && !(await op.$('.hand-brief')) && !(await sp.$('#handNoteBtn')));
   await op.click('#handNoteBtn');
   check('...in Ask Ledger, which asks what to say', await until(async()=> /What should I tell the next person\?/.test(await text(op, '#askLog'))), await text(op, '#askLog').catch(String));
-  await op.fill('#askBox', ''); await op.type('#askBox', 'a customer sent 5100 and has not collected'); await op.click('#askForm button');
+  await op.fill('#askBox', ''); await op.type('#askBox', 'a customer sent 5100 and has not collected'); await op.click('#askForm button[type="submit"]');
   check('...and keeps it', await until(async()=> /Kept\. I will tell the next person\.“A customer sent ₦5,100 and has not collected their cash yet\.”/.test(await text(op, '#askLog'))), await text(op, '#askLog'));
   await op.locator('#askLog').screenshot({ path: path.join(OUT, 'note-left.png') });
   await sp.click('#countPart button[data-val="afternoon"]');
@@ -513,14 +513,14 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await sp.screenshot({ path: path.join(OUT, 'brief-chat.png') });
   await sp.click('#askLog [data-ask="Got it"]');
   check('Got it puts it away', await until(async()=> /Good, Helper/.test(await text(sp, '#askLog'))) && await until(async()=> !(await sp.$('.hand-brief'))));
-  await sp.fill('#askBox', 'now leave a note for the next staff that the gate key is with the guard'); await sp.click('#askForm button');
+  await sp.fill('#askBox', 'now leave a note for the next staff that the gate key is with the guard'); await sp.click('#askForm button[type="submit"]');
   check('staff leave one by asking for it', await until(async()=> /I will tell the next person\.“The gate key is with the guard\.”/.test(await text(sp, '#askLog'))), await text(sp, '#askLog'));
   await sp.click('#sheetClose'); await until(async()=> !(await sp.isVisible('#sheet'))); await op.click('#sheetClose'); await until(async()=> !(await op.isVisible('#sheet'))); await wait(400);
   await op.click('#countPart button[data-val="afternoon"]');
   check('...and the owner sees it too, with who left it', await until(async()=> /Helper left you a note\.Helper's note \(.*\):“The gate key is with the guard\.”/.test(await text(op, '.hand-brief'))), await text(op, '#countHandover'));
   await op.locator('#countCard').screenshot({ path: path.join(OUT, 'brief-phone.png') });
   // ---------- calculations: on every device, and taken out on every device ----------
-  { const other = await open('owner@test.com', 'owner', pc), log = p => p.locator('.ask-it').last(), ask = async (p, q, want) =>{ await p.fill('#askBox', q); await p.click('#askForm button'); return until(async()=> want.test(await log(p).innerText().catch(()=> ''))); }, seen = async p => (await log(p).innerText().catch(()=> '')).replace(/\s+/g, ' ');
+  { const other = await open('owner@test.com', 'owner', pc), log = p => p.locator('.ask-it').last(), ask = async (p, q, want) =>{ await p.fill('#askBox', q); await p.click('#askForm button[type="submit"]'); return until(async()=> want.test(await log(p).innerText().catch(()=> ''))); }, seen = async p => (await log(p).innerText().catch(()=> '')).replace(/\s+/g, ' ');
     await op.click('#mindBtn'); await until(()=> op.isVisible('#askForm')); await ask(op, '500,000-45,000', /455,000/); await ask(op, '20,000 + 5,000', /25,000/); await ask(op, '7,000 x 3', /21,000/);
     await wait(1500); await other.click('#mindBtn'); await until(()=> other.isVisible('#askForm'));
     check('calculations made on the phone are on the computer', await ask(other, 'show my calculations', /455,000[\s\S]*25,000[\s\S]*21,000/), await seen(other)); await other.screenshot({ path: path.join(OUT, 'calc-pc.png') });
@@ -538,7 +538,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await op.click('#mindBtn'); await until(()=> op.isVisible('#askForm'));
   check('Ask Ledger is a page of its own: nothing of the page before it is drawn', await op.evaluate(()=> ['#countCard', '#entryCard', '.top', '.side-drawer', '#mind'].every(s => getComputedStyle(document.querySelector(s)).visibility === 'hidden' || !document.querySelector(s).offsetParent) && getComputedStyle(document.querySelector('#askForm')).visibility === 'visible'));
   await mind(op, 'work out the afternoon report', /How much is in/);
-  for(let i = 0; i < 8 && !/Short by|Over by|Balanced/.test(await op.locator('.ask-it').last().innerText()); i++){ const n = await op.locator('.ask-it').count(); await op.fill('#askBox', '100'); await op.click('#askForm button'); await until(async()=> await op.locator('.ask-it').count() > n); }
+  for(let i = 0; i < 8 && !/Short by|Over by|Balanced/.test(await op.locator('.ask-it').last().innerText()); i++){ const n = await op.locator('.ask-it').count(); await op.fill('#askBox', '100'); await op.click('#askForm button[type="submit"]'); await until(async()=> await op.locator('.ask-it').count() > n); }
   check('several things said at once are worked out one by one', await mind(op, 'someone sent 5100, I gave Ada 200 and bought fuel 150', /Given to Ada\s*−\u2060?₦200[\s\S]*Fuel\s*−\u2060?₦150[\s\S]*Was the cash for the ₦5,100 given/), await chat(op)); await shot(op, 'mind-many.png');
   await op.locator('#askLog [data-ask="They have not collected it"]').last().click(); check('...and again with the answer', await mind(op, '', /Not collected yet\s*\+\u2060?₦5,100/), await chat(op));
   check('what is missing stays open', await mind(op, 'what is still open?', /still open\.[\s\S]*missing in the Morning report/), await chat(op)); await shot(op, 'mind-open.png');
