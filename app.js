@@ -1804,7 +1804,7 @@
     $('#topNav').hidden = !role;
     document.documentElement.dataset.row = role === 'owner' ? 'owner' : 'staff'; // (which order the icons stand in: app.css)
     // Every page keeps its icon in its place; the one that is open is filled in.
-    [...$('#topNav').children, $('#summaryToggle')].forEach(b =>{ if(b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    [...$('#topNav').children, $('#summaryToggle'), $('#mindBtn'), $('#bellBtn')].forEach(b =>{ if(b.id === 'mindBtn' ? sheetNow() === 'ask' : b.id === 'bellBtn' ? sheetNow() === 'bell' : !(onPage() && sheetNow()) && b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
@@ -1823,13 +1823,33 @@
       else if(btn.parentNode !== topTools) $('#lockNowBtn').before(btn);
     }
   }
+  // On a phone, home has them at the bottom. On a page they join the others at the top, in one row that slides, and only the
+  // back arrow stays down there.
+  const sheetNow = () => document.documentElement.dataset.sheet || '';
+  const onPage = () => !wideQuery.matches && !!(sheetNow() || openPageName());
+  function phoneRow(){
+    const four = [$('#calcToggle'), $('#summaryToggle'), $('#lockNowBtn'), $('#mindBtn')], up = onPage(); if(wideQuery.matches || (four[0].parentNode === (up ? topTools : bottomRow))) return;
+    if(up){ $('#topNav').after(four[0], four[1], four[3]); $('#signOutBtn').before(four[2]); } else bottomRow.prepend(...four);
+  }
+  // It's left where it was slid to, on whichever page.
+  let slidTo = 0;
+  // The open page's own icon is always in sight when the page opens.
+  let slidFor = '';
+  function slideShow(){
+    const b = onPage() && topTools.querySelector('[aria-current]'), at = b ? b.id : ''; if(!onPage()){ slidFor = ''; return; }
+    if(b && at !== slidFor){ const t = topTools.getBoundingClientRect(), x = b.getBoundingClientRect(); if(x.left < t.left + 30 || x.right > t.right - 30) topTools.scrollLeft += (x.left + x.right - t.left - t.right) / 2 / ((t.width / topTools.offsetWidth) || 1); }
+    slidFor = at; slideEnds();
+  }
+  function slideEnds(){ topTools.classList.toggle('slid', topTools.scrollLeft > 4); topTools.classList.toggle('end', topTools.scrollLeft + topTools.clientWidth >= topTools.scrollWidth - 4); }
+  topTools.addEventListener('scroll', ()=>{ if(!onPage()) return; slidTo = topTools.scrollLeft; slideEnds(); }, { passive: true });
   function placeBottomRow(){
     const wide = wideQuery.matches;
-    if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); $('#mindBtn').before($('#lockNowBtn')); }
+    if(wide) bottomRow.prepend($('#calcToggle'), $('#summaryToggle'), $('#mindBtn'));
+    if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); phoneRow(); }
     placeClosers();
     $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
   }
-  placeBottomRow(); wideQuery.addEventListener('change', placeBottomRow);
+  placeBottomRow(); wideQuery.addEventListener('change', ()=>{ placeTopTools(); placeBottomRow(); });
   // Ledger's message: under the shop card, or inside it on a computer.
   function placeMindCard(){ if(desktopQuery.matches) $('.top-context').append($('#mindCard')); else $('#remindBar').after($('#mindCard')); }
   placeMindCard(); desktopQuery.addEventListener('change', placeMindCard);
@@ -1837,10 +1857,12 @@
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
     drawTopNav();
-    const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
-    if(topTools.parentNode === host) return;
-    if(host === topToolsHome) host.appendChild(topTools);
+    const host = onPage() && sheetNow() ? $('#askIcons') : $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
+    phoneRow();
+    if(topTools.parentNode === host) return slideShow();
+    if(host === topToolsHome || host.id === 'askIcons') host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-title'));
+    if(onPage()){ topTools.scrollLeft = slidTo; slideShow(); }
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
   ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
@@ -1903,8 +1925,8 @@
     if(!stepped) goHome(then);
   }
   // On the main screen it goes back to the top.
-  $('#homeBtn').addEventListener('click', ()=>{ if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
-  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) goToPage(b.dataset.page); });
+  $('#homeBtn').addEventListener('click', ()=>{ if(sheet) outOfSheets(()=> goHome()); else if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) outOfSheets(()=> goToPage(b.dataset.page)); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
@@ -4413,10 +4435,10 @@
   function renderReminders(){
     const root = $('#remindBar'), on = role && currentUser, l = on ? remindersDue() : [], m = on ? passedOn() : [];
     const come = m.filter(n => !passGot.has(n.id)); if(come.length){ come.forEach(n => passGot.add(n.id)); writePresence(document.visibilityState !== 'hidden'); }
-    const card = (n, title, more, done, chat) => `<div class="hand-brief"><div><span class="mind-from"><span class="mind-face">${THINK_ICON}</span><b>${escapeHtml(title)}</b></span>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p><div class="ask-acts">${chat ? `<button type="button" class="main" data-chat="${escapeHtml(n.id)}">Chat</button>` : ''}<button type="button"${chat ? '' : ' class="main"'} data-${chat ? 'reply' : 'got'}="${escapeHtml(n.id)}">${chat ? 'One reply' : done}</button><button type="button" data-${chat ? 'got' : 'reply'}="${escapeHtml(n.id)}">${chat ? done : 'Reply'}</button></div></div></div>`;
+    const card = (n, title, more, done, chat) => `<div class="hand-brief"><div><span class="mind-from"><span class="mind-face">${THINK_ICON}</span><b>${escapeHtml(title)}</b></span>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p>${n.atMs ? `<small class="card-ago" data-ago="${n.atMs}"></small>` : ''}<div class="ask-acts">${chat ? `<button type="button" class="main" data-chat="${escapeHtml(n.id)}">Chat</button>` : ''}<button type="button"${chat ? '' : ' class="main"'} data-${chat ? 'reply' : 'got'}="${escapeHtml(n.id)}">${chat ? 'One reply' : done}</button><button type="button" data-${chat ? 'got' : 'reply'}="${escapeHtml(n.id)}">${chat ? done : 'Reply'}</button></div></div></div>`;
     const mine = m.filter(n => tagged(n.text)).slice(-4), show = m.filter(n => mine.includes(n) || !mine.length || m.indexOf(n) >= m.length - (4 - mine.length)).slice(-4);
     const html = show.map(n => card(n, passTitle(n), passOf(n), 'Got it', true)).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
-    if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; }
+    if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; agoTick(); }
     if(!on || sheet !== 'ask' || !$('#askForm') || askBusy) return;
     if(passChat()) drawAskEnd(); else if($('#askLog')._html !== askHtml() && !document.querySelector('#askLog .armed, .mail-box')) drawAsk(); // someone has read one
   }
@@ -4492,12 +4514,15 @@
   function agoText(ms){
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
     if(m < 1) return 'just now';
-    if(m < 60) return m + ' min ago';
+    if(m < 60) return m === 1 ? 'a minute ago' : m + ' minutes ago';
     const h = Math.floor(m / 60);
-    if(h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    if(h < 24) return h === 1 ? 'an hour ago' : h + ' hours ago';
     const d = Math.floor(h / 24);
-    return d + (d === 1 ? ' day ago' : ' days ago');
+    return d === 1 ? 'a day ago' : d + ' days ago';
   }
+  // How long ago a message came, kept right while it's looked at.
+  function agoTick(){ document.querySelectorAll('[data-ago]').forEach(el =>{ const s = agoText(Number(el.dataset.ago)); if(el.textContent !== s) el.textContent = s; }); if(role && document.documentElement.dataset.sheet === 'ask') typingDraw(); }
+  setInterval(()=>{ if(!document.hidden) agoTick(); }, 15000); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) agoTick(); });
   const whenText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ', ' + logTimeFormat.format(d); };
   const ACTIVITY_LABELS = {
     login: ['🔑', 'signed in'], logout: ['🚪', 'signed out'],
@@ -7726,7 +7751,7 @@
   }
   function showSheet(name){
     if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; if(name === 'teach'){ teachNote = ''; teachGoing = null; } }
-    sheet = name; document.documentElement.dataset.sheet = name; placeClosers();
+    sheet = name; document.documentElement.dataset.sheet = name; askRow();
     $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; drawMind();
     $('#sheetTitle').textContent = SHEETS[name];
     $('#sheetBody')._html = null; $('#askTabs').hidden = true;
@@ -7736,12 +7761,15 @@
     renderSheet(); fitAsk(); if(name === 'ask') chatEnd();
     $('#sheetClose').focus({ preventScroll: true });
   }
+  // On a phone Ask Ledger has the icons in place of its title.
+  function askRow(){ placeTopTools(); placeBottomRow(); $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches); }
+  wideQuery.addEventListener('change', ()=> $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches));
   function stopShopTx(){ Object.values(others).forEach(o =>{ if(o.txStop) o.txStop(); }); }
   function hideSheet(){
     if(!sheet) return;
     holdClose(); picked = null;
     if(sheet === 'ask' && role && currentUser) passQuit();
-    sheet = null; sheetNote = sheetErr = ''; newShop = null; delete document.documentElement.dataset.sheet;
+    sheet = null; sheetNote = sheetErr = ''; newShop = null; delete document.documentElement.dataset.sheet; askRow();
     $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; fitAsk();
     document.documentElement.classList.remove('sheet-open');
     stopShopTx(); drawMind();
@@ -12245,7 +12273,7 @@
     return (askLog.length && !alone ? (first ? `<button type="button" class="ask-earlier" id="askEarlier">Show earlier</button>` : '') + askLog.slice(first).map((m, i) => one(m, i + first)).join('') : chatWith ? `<div class="ask-hello"><b>No messages with ${escapeHtml(withName(chatWith.to))} yet</b><small>What you type here goes to ${chatWith.to === ALL ? `everyone in ${escapeHtml(shopNameOf(bizId))}. Type @ to tag someone, or to ask Ledger` : 'them'}.</small></div>` : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>${alone ? dated(askLog[0]) : ''}`)
       + (busy ? '<div class="ask-it wait">Looking…</div>' : askLog.length > 1 && !holdKnown() ? `<small class="ask-tip">${matchMedia('(hover: hover)').matches ? 'Right-click a message for more options.' : 'Tap and hold a message for more options.'}</small>` : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
-  const lastHere = u => u === ALL ? (l => `${l.length} ${role === 'owner' ? 'staff' : 'people'}${l.some(isLive) ? `, ${l.filter(isLive).length} online` : ''}`)(chatTeam()) : isLive(u) ? 'online' : (presence[u] || {}).lastSeenMs ? `last seen ${stampText(presence[u].lastSeenMs)}` : '';
+  const lastHere = u => u === ALL ? (l => `${l.length} ${role === 'owner' ? 'staff' : 'people'}${l.some(isLive) ? `, ${l.filter(isLive).length} online` : ''}`)(chatTeam()) : isLive(u) ? 'online' : (presence[u] || {}).lastSeenMs ? `last seen ${agoText(presence[u].lastSeenMs)}` : '';
   // The day stays at the top while the chat is moved, and goes when it rests, so it covers nobody's words. Only one is
   // ever seen: a day before it that is still held there is under it.
   let dayRest = null;
@@ -12371,7 +12399,7 @@
   // anything put back with Backspace.
   const TYPOS = new Map(`teh the,adn and,nad and,taht that,thta that,waht what,wich which,whcih which,wiht with,wtih with,thier their,theri their,freind friend,freinds friends,peopel people,poeple people,becuase because,becasue because,beacuse because,becos because,becaus because,recieve receive,recive receive,recieved received,recived received,seperate separate,definately definitely,tommorow tomorrow,tomorow tomorrow,tommorrow tomorrow,tomorow tomorrow,tommorw tomorrow,yesteday yesterday,yestaday yesterday,yesterdy yesterday,
 custmer customer,cutomer customer,custumer customer,costumer customer,costomer customer,cusotmer customer,custmers customers,costumers customers,costomers customers,custumers customers,tranfer transfer,transfar transfer,trasfer transfer,trasnfer transfer,transfered transferred,tranfered transferred,withdrawl withdrawal,withdrawls withdrawals,widrawal withdrawal,withdrwal withdrawal,witdrawal withdrawal,widraw withdraw,witdraw withdraw,withdrow withdraw,witdrew withdrew,widrew withdrew,blance balance,balence balance,balanse balance,balace balance,reciept receipt,recipt receipt,receit receipt,ammount amount,amout amount,amunt amount,mony money,moeny money,monye money,bussiness business,busines business,buisness business,bisness business,cahs cash,chagre charge,chrage charge,reprot report,repot report,staf staff,
-morining morning,monring morning,mornig morning,morninng morning,aftenoon afternoon,afternon afternoon,afernoon afternoon,evning evening,evenning evening,nigth night,tonigth tonight,pament payment,paymet payment,payement payment,alredy already,allready already,alraedy already,togather together,togehter together,untill until,writting writing,comming coming,occured occurred,openning opening,calcualte calculate,calculat calculate,terminel terminal,termianl terminal,moneypoint Moniepoint,monipoint Moniepoint,moniepiont Moniepoint,evry every,eveyone everyone,evryone everyone,evrything everything,befor before,befroe before,agian again,somone someone,sombody somebody,shuld should,shoud should,woud would,wuold would,coud could,cuold could,knwo know,konw know,jsut just,liek like,tkae take,mkae make,hvae have,haev have,sned send,snet sent,abuot about,abot about,aslo also,oepn open,cloes close,
+morining morning,monring morning,mornig morning,morninng morning,aftenoon afternoon,afternon afternoon,afernoon afternoon,evning evening,evenning evening,nigth night,tonigth tonight,pament payment,paymet payment,payement payment,alredy already,allready already,alraedy already,togather together,togehter together,untill until,writting writing,comming coming,occured occurred,openning opening,calcualte calculate,calculat calculate,terminel terminal,termianl terminal,moneypoint Moniepoint,monipoint Moniepoint,moneipoint Moniepoint,moniepiont Moniepoint,evry every,eveyone everyone,evryone everyone,evrything everything,befor before,befroe before,agian again,somone someone,sombody somebody,shuld should,shoud should,woud would,wuold would,coud could,cuold could,knwo know,konw know,jsut just,liek like,tkae take,mkae make,hvae have,haev have,sned send,snet sent,abuot about,abot about,aslo also,oepn open,cloes close,
 thankyou thank you,thnaks thanks,thansk thanks,thnks thanks,goodmorning good morning,goodafternoon good afternoon,goodevening good evening,alot a lot,infact in fact,atleast at least,pleas please,plese please,plase please,pleae please,confrim confirm,comfirm confirm,diffrent different,imformation information,infomation information,intrest interest,minuts minutes,mintues minutes,probelm problem,problm problem,quikly quickly,realy really,wating waiting,waitting waiting,wekend weekend,remeber remember,rember remember,remmber remember,necesary necessary,adress address,acount account,acounts accounts,accout account,numbr number,nubmer number,firs first,secend second,quesiton question,qustion question,anwser answer,answr answer,hapened happened,happend happened,finsh finish,finshed finished,compleet complete,beleive believe,belive believe,
 dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent aren't,wasnt wasn't,werent weren't,havent haven't,hasnt hasn't,hadnt hadn't,couldnt couldn't,shouldnt shouldn't,wouldnt wouldn't,im I'm,ive I've,thats that's,whats what's,wheres where's,theres there's,youre you're,theyre they're,shes she's,i I`.replace(/\n/g, '').split(',').map(x => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
   const TYPO_REAL = new Set('quite quiet trial trail angel angle diary dairy casual causal united untied course coarse planed planned tranche coming caming staring starring hoping hopping'.split(' ')), typoKept = new Set(); let typoDone = null, typoWords = null;
@@ -12943,7 +12971,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     if(show && card.hidden && !desktopQuery.matches && handsOn()){ clearTimeout(mindWait); mindWait = setTimeout(drawMind, 1500); return; }
     const row = $('.dashboard-row'), was = row.getBoundingClientRect().top;
     if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
-    if(show){ $('#mindMore').textContent = mindOn.more ? `and ${mindOn.more} more` : ''; $('#mindMore').hidden = !mindOn.more; }
+    if(show){ const at = mindOn.note && mindOn.note.at, more = mindOn.more ? `and ${mindOn.more} more` : '', html = (at ? `<span data-ago="${at}">${agoText(at)}</span>` : '') + (at && more ? ' · ' : '') + more; if($('#mindMore')._html !== html) $('#mindMore').innerHTML = $('#mindMore')._html = html; $('#mindMore').hidden = !html; }
     card.hidden = !show;
     // Further down the page, what is being looked at stays where it is (Safari does not see to that itself).
     if(!sheet && was < 0 && !CSS.supports('overflow-anchor', 'auto')) window.scrollBy(0, row.getBoundingClientRect().top - was);
@@ -12954,6 +12982,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // A hello, or something to talk about, goes by itself after a while.
   function mindLater(ms, gone){ clearTimeout(mindTimer); mindTimer = setTimeout(()=> handsOn() && mindOn ? mindLater(2000, gone) : gone(), ms); }
   function openMind(){
+    if(sheet === 'ask') return;
     const m = mindOn; mindDone(); drawMind();
     openSheet('ask');
     if(!m || (m.note && /\|(hand|note):/.test(m.note.key) && askLog.some(x => x.hand))) return;
@@ -13819,6 +13848,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
       cashStatus('#topNote', msg, 'error'); // under the button, on whichever screen it was tapped
       return;
     }
+    if(onPage()) setTimeout(()=>{ topTools.scrollLeft = topTools.scrollWidth; }); // the word is longer than the icon
     armTapTwice($('#signOutBtn'), 'Sign out', 'Confirm', async ()=>{
       // Noted first (waiting a moment at most), since it can't be written once signed out.
       await Promise.race([logActivity('logout'), new Promise(r => setTimeout(r, 1500))]);

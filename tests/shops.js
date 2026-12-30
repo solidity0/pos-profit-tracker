@@ -351,7 +351,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await wait(600); await sp.screenshot({ path: path.join(OUT, 'ask-kept.png') });
   await later(0);
   check('what was asked before can be asked for', await staffAsk('what did i ask you about elephants', /You asked me[\s\S]*tell me about elephants/), (await sp.innerText('#askLog')).slice(-300));
-  const keptOnes = () => sp.evaluate(()=>{ const k = Object.keys(localStorage).find(x => /mindChat_/.test(x)); return JSON.parse(localStorage.getItem(k)).map(m => m.id); }), n1 = (await keptOnes()).length;
+  const keptOnes = () => sp.evaluate(()=>{ const k = Object.keys(localStorage).find(x => /mindChat_/.test(x) && !/_up$/.test(x)); return JSON.parse(localStorage.getItem(k)).map(m => m.id); }), n1 = (await keptOnes()).length;
   const stamps = await sp.evaluate(()=> [...document.querySelectorAll('#askLog > :is(.ask-it, .ask-me)')].map(e => (e.querySelector('.ask-at') || {}).textContent || '')), days = await sp.locator('.ask-day').allInnerTexts();
   check('every message says its time on a 12-hour clock, under its date', stamps.length > 2 && stamps.every(t => /^(1[0-2]|[1-9]):\d\d [ap]m$/i.test(t)) && days.length > 0 && days.every(t => /\d{1,2} \w+ 20\d\d$/.test(t)), JSON.stringify([stamps, days]));
   // Press and hold opens what can be done with a message; a finger that moves is scrolling.
