@@ -8,7 +8,7 @@
 // own offline copy of the records.
 const CACHE = 'ledger-v2'; // bumped when a library version changes, so old copies are cleared
 const WAIT_MS = 2500; // how long a weak connection is given before the saved copy is used
-const APP_FILES = ['terms.html', 'privacy.html', 'manifest.webmanifest',
+const APP_FILES = ['terms.html', 'privacy.html', 'manifest.webmanifest', 'words.bin',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const LIBRARIES = [
   'https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js',
