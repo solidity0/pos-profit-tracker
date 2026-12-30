@@ -6120,7 +6120,7 @@
     const offer = latest && last && !isHandover(last) && loggerOf(c[last]) !== currentUser.uid && !taking && !countEditing && !over;
     // What was left for this person, over the report they are about to count.
     const brief = latest && !over && !countEditing && (offer || !c[countPart]) ? handBrief() : null, mine = latest && last && countPart === last && loggerOf(c[last]) === currentUser.uid && !countEditing;
-    const briefHtml = brief ? `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(brief.text)}</b>${brief.lines.map(l => `<small>${lineHtml(l)}</small>`).join('')}<button type="button" id="handGotBtn">Got it</button></div></div>` : '';
+    const refOf = l => (brief.refs.find(x => x.line === l) || {}).id, briefHtml = brief ? `<div class="hand-brief"><div><span class="mind-face">${THINK_ICON}</span><b>${escapeHtml(brief.text)}</b>${brief.lines.map(l => refOf(l) ? `<button type="button" class="note-line" data-ref="${escapeHtml(refOf(l))}">${lineHtml(l)}</button>` : `<small>${lineHtml(l)}</small>`).join('')}<button type="button" id="handGotBtn">Got it</button></div></div>` : '';
     // Right under the report being taken over; above the boxes of any other.
     if((offer || mine) && countPart === last){ if($('#countResult').nextElementSibling !== root) $('#countResult').after(root); }
     else if($('#countHint').previousElementSibling !== root) $('#countHint').before(root);
@@ -6131,6 +6131,9 @@
     root._html = html; root.innerHTML = html;
     const go = $('#handoverBtn'), cancel = $('#handoverCancelBtn'), got = $('#handGotBtn'), leave = $('#handNoteBtn');
     if(got) got.addEventListener('click', ()=>{ handGot(); renderCount(); bellSoon(); });
+    // A note opens the message it was made from. With only one, the whole card does.
+    const notesIn = root.querySelectorAll('[data-ref]'), card = root.querySelector('.hand-brief'); if(notesIn.length === 1) card.classList.add('one');
+    if(card) card.addEventListener('click', e =>{ const at = e.target.closest('[data-ref]') || (notesIn.length === 1 && !e.target.closest('button') && !String(getSelection()) && notesIn[0]), n = at && notes.find(x => x.id === at.dataset.ref); if(n){ openSheet('ask'); noteGo(n); } });
     if(leave) leave.addEventListener('click', ()=>{ openSheet('ask'); passQuit(); ask('Leave a note'); });
     if(go) go.addEventListener('click', ()=>{ const now = dayKey(new Date());
       if(countDay() === now) countPart = partsIn(counts[now]).pop() + 'To'; else { $('#countDay').value = now; countPart = 'opening'; }
@@ -9706,9 +9709,17 @@
     if(!countsReady || !pendingReady) return null;
     const h = handFacts(all), l = noteOpen(all); if(!h && !l.length) return null;
     const who = [...new Set(l.map(n => nameFor(n.by)))], own = n => `${nameFor(n.by)}'s note${n.to && n.to !== currentUser.uid ? ` for ${nameFor(n.to)}` : ''} (${handAt(n.atMs)}):\n“${n.text}”`;
-    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, tag: h ? 'Handover Alert' : 'Handover', text: h ? handShort(h.who, h.v.text, PART_NAMES[h.part]) : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
+    return { hand: [h ? h.key : '', ...l.map(n => n.id)].join('|'), kept: true, refs: l.slice(-6).map(n => ({ line: own(n), id: n.id })), tag: h ? 'Handover Alert' : 'Handover', text: h ? handShort(h.who, h.v.text, PART_NAMES[h.part]) : `${who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`} left you ${l.length === 1 ? 'a note' : `${l.length} notes`}.`,
       lines: [...(h ? [`${h.who} counted ${fmt(h.total)}. It should have been ${fmt(money2(h.total - h.diff))}.`, `This was at ${handAt(h.at)}. The money was already missing before you took over.`] : []), ...l.slice(-6).map(own), ...(h ? ['Before you start, count all the cash and check every terminal. Write only what is really there in your own report.'] : [])], next: ['Got it', ...(h ? ['Work out my report'] : []), 'Leave a note'] };
   }
+  // The message a note was made from ("Add text to note"), however long ago: the last one before it that says the same.
+  function noteFrom(n){
+    const same = t => t && t[0].toLowerCase() === n.text[0].toLowerCase() && noteTidy(t.slice(0, 590).trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase())) === n.text;
+    for(let i = askLog.length - 1; i >= 0; i--){ const m = askLog[i]; if(m.id && !m.hand && !m.kept && !(m.mail && m.mail.state !== 'sent') && (m.sent || m.at || 0) <= n.atMs + 60000 && same(msgWords(m).trim())) return m; }
+    return null;
+  }
+  // To that message in its chat, or else to the note as The Mind tells it.
+  function noteGo(n){ const m = noteFrom(n) || askLog.find(m => m.hand); if(m) chatShow(m.id); }
   function handGot(){
     const h = handFacts(), l = noteOpen(), p = pad(); if(!h && !l.length) return false;
     if(h){ p.got = (p.got || []).concat(h.key).slice(-20); padSave(); }
@@ -12333,7 +12344,10 @@
   });
   // One message, brought to the middle and marked for a moment.
   function chatShow(id, slow){
-    if(!id) return; const find = () => document.querySelector(`#askLog [data-mid="${id}"]`); if(!find() && askLog.some(m => m.id === id)){ chatShown = askLog.length; drawAsk(); }
+    const m = askLog.find(m => m.id === id); if(!m) return;
+    // In someone else's chat: that one opens first.
+    if(!inChat(m, chatWith && chatWith.to)){ const u = ['', ...chatWho(), ALL].find(u => inChat(m, u)); if(u !== undefined) tabGo(u); }
+    const find = () => document.querySelector(`#askLog [data-mid="${id}"]`); if(!find() && askLog.some(m => m.id === id)){ chatShown = askLog.length; drawAsk(); }
     const at = find(); if(at){ at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); setTimeout(()=> at.classList.remove('found'), 1400); }
   }
   // Held: the menu. Pulled to the right: a reply. (Not from the very edge, where an iPhone goes back.)
@@ -12360,7 +12374,7 @@
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const mails = l => l.map(x => x.from ? `<div class="mail-one"><b>${escapeHtml(x.from)}</b><blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${passActs(x.id)}</div>` : `<div class="mail-one"><b>${escapeHtml(mailTitle(x))}</b>${mailHtml(x, true)}</div>`).join('');
     const from = (m, f = msgFrom(m)) => `<div class="ask-it ask-from"><div class="from-in"${qSize(f.quote)}>${chatWith && chatWith.to !== ALL && f.name !== MIND && f.name !== 'Ledger' ? '' : `<b class="ask-who">${escapeHtml(f.name)}</b>`}${quoteHtml(f.quote)}${talkHtml(m, f.words)}${at(m)}${more(m)}</div>${passActs(m.msg)}</div>`;
-    const sentHere = m => m.mine || (chatWith && m.mail && m.mail.state !== 'draft'), bubble = m => sentHere(m) ? mailMine(m.mail, m, more(m)) : m.msg ? from(m) : m.mail ? `<div class="ask-it">${THINK_ICON}<div><span class="ask-tag">${m.mail.state === 'draft' ? '<b>Draft</b>' : ''}${isRemind(m.mail) ? 'Reminder' : 'Message'}</span><p>${escapeHtml(mailTitle(m.mail))}</p>${mailHtml(m.mail)}</div></div>` : m.me ? `<div class="ask-me"${qSize(m.quote)}>${quoteHtml(m.quote)}<span>${escapeHtml(m.text)}</span>${at(m)}${more(m)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.mid ? `data-quote="${escapeHtml(x.mid)}"` : x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.mails ? mails(m.mails) : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
+    const sentHere = m => m.mine || (chatWith && m.mail && m.mail.state !== 'draft'), bubble = m => sentHere(m) ? mailMine(m.mail, m, more(m)) : m.msg ? from(m) : m.mail ? `<div class="ask-it">${THINK_ICON}<div><span class="ask-tag">${m.mail.state === 'draft' ? '<b>Draft</b>' : ''}${isRemind(m.mail) ? 'Reminder' : 'Message'}</span><p>${escapeHtml(mailTitle(m.mail))}</p>${mailHtml(m.mail)}</div></div>` : m.me ? `<div class="ask-me"${qSize(m.quote)}>${quoteHtml(m.quote)}<span>${escapeHtml(m.text)}</span>${at(m)}${more(m)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l =>{ const ref = m.refs && m.refs.find(x => x.line === l), n = ref && notes.find(x => x.id === ref.id), was = n && noteFrom(n); return was ? `<li><button type="button" class="note-go" data-quote="${escapeHtml(was.id)}"><span>${lineHtml(l)}</span>${GO_ICON}</button></li>` : `<li>${lineHtml(l)}</li>`; }).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.mid ? `data-quote="${escapeHtml(x.mid)}"` : x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.mails ? mails(m.mails) : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const askLog = chatHere(), busy = askBusy && askWith === (chatWith ? chatWith.to : ''), last = askLog[askLog.length - 1], next = askBusy || chatWith ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     const alone = askLog.length === 1 && askLog[0].talk, first = Math.max(0, askLog.length - chatShown);
     const one = (m, i) =>{ const day = (i === first || chatDay(m.at || Date.now()) !== chatDay(askLog[i - 1].at || Date.now())) ? `<div class="ask-day">${(d => /^(Today|Yesterday)$/.test(d) ? `${d}, ${dayText(dayKey(new Date(m.at || Date.now())))}` : d)(chatDay(m.at || Date.now()))}</div>` : ''; return day + dated(m); };
