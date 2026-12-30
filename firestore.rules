@@ -332,6 +332,11 @@ service cloud.firestore {
             || (('voice' in resource.data || 'file' in resource.data) && note().diff(resource.data).affectedKeys().hasOnly(['keep'])
                 && note().get('keep', {}).diff(resource.data.get('keep', {})).affectedKeys().hasOnly([request.auth.uid])
                 && note().get('keep', {}).get(request.auth.uid, true) == true)
+            // react: one emoji each, on a message they sent or got.
+            || ((resource.data.by == request.auth.uid || resource.data.to == null || resource.data.to == request.auth.uid)
+                && note().diff(resource.data).affectedKeys().hasOnly(['react'])
+                && note().get('react', {}).diff(resource.data.get('react', {})).affectedKeys().hasOnly([request.auth.uid])
+                && note().get('react', {}).get(request.auth.uid, 'x') is string && note().get('react', {}).get(request.auth.uid, 'x').size() > 0 && note().get('react', {}).get(request.auth.uid, 'x').size() <= 32)
             || (note().diff(resource.data).affectedKeys().hasOnly(['done']) && note().done == true
                 && (resource.data.by == request.auth.uid || isOwnerOf(b))));
         allow delete: if false;
