@@ -10402,6 +10402,7 @@
       const all = transactions.filter(t => !t.deleted && (own || t.loggedBy === me) && within(Date.parse(t.date), span)), shift = onTerm && span && shiftPick(said, span), l = all.filter(t => !shift || shift.has(t)).filter(t => (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!kind || kind.test(t.type)) && (!amounts.length || (over && under ? t.amount >= Math.min(...amounts) && t.amount <= Math.max(...amounts) : over ? t.amount >= amounts[0] : under ? t.amount <= amounts[0] : amounts.includes(t.amount)))).sort((a, b)=> Date.parse(b.date) - Date.parse(a.date));
       const bit = [amounts.length ? over ? `of ${fmt(amounts[0])} or more` : under ? `of ${fmt(amounts[0])} or less` : `of ${amounts.map(fmt).join(' or ')}` : '', term.length ? `on ${term.map(providerDisplay).join(' and ')}` : '', staff.length ? `by ${staff.map(by).join(' and ')}` : '', shift ? shift.label : '', span ? span.label : 'in the records I have open'].filter(Boolean).join(' '), word = any(/ withdrawals? /) ? 'withdrawal' : any(/ transfers? /) ? 'transfer' : any(/ bills? /) ? 'bill' : 'transaction';
       const line = t => `${By(t.loggedBy)}: ${typeLabel(t)} ${fmt(t.amount || 0)} on ${providerDisplay(t.provider)}, ${at(Date.parse(t.date))}.`;
+      if(onTerm) didLast = { q };
       // Which of two Moniepoints it was isn't written down with a transaction.
       const numbered = term.find(p => new RegExp(` ${providerDisplay(p).toLowerCase()} \\d{1,2} `).test(said)), which = numbered ? `A transaction is saved under ${providerDisplay(numbered)}, not under which ${providerDisplay(numbered)} it was. So this is for all of them.` : '';
       if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.', which, shift && all.some(t => !term.length || term.includes(t.provider)) ? `${shift.label.replace(/^in the |^from /, '').replace(/ to .*/, '')} is what that report counted. The whole day has ${many(all.filter(t => (!term.length || term.includes(t.provider)) && (!staff.length || staff.includes(t.loggedBy))).length, 'transaction')}${term.length ? ` on ${term.map(providerDisplay).join(' and ')}` : ''}.` : ''], term.length && shift ? [`Tell me all ${providerDisplay(term[0])} did ${span.label}`] : []);
@@ -11676,14 +11677,41 @@
   // "Tell me all Joy did today" is the same about a person. Only when nothing else is said: any other word makes it another question.
   const DID_WORD = /^(please|pls|abeg|ok|okay|so|now|just|tell|show|give|let|see|me|us|i|we|want|need|to|know|can|could|you|all|every|everything|thing|things|that|which|what|whats|did|does|do|done|doing|has|have|had|been|was|were|is|are|how|on|in|with|by|for|of|about|the|a|my|our|and|full|whole|list|report|reports|summary|breakdown|activity|activities|details|work|worked|terminal|terminals|pos|machine|transaction|transactions)$/;
   const DID_TIME = /^(today|todays|yesterday|yesterdays|tonight|morning|afternoon|evening|night|this|last|past|week|weeks|month|months|day|days|from|to|till|until|between|and|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|\d{1,2}(st|nd|rd|th)?|20\d\d)$/;
+  let didLast = null; // the last list or count of transactions: { q, count }, so a short "what about OPay?" gives the same again
+  // A terminal's name in two words, or spelt a little wrong, put right.
+  function termFix(q){
+    const names = PROVIDERS.map(p => [p, providerDisplay(p).toLowerCase()]), hit = w => (names.find(([p, n]) => n === w || p.toLowerCase() === w) || (w.length > 5 && names.find(([, n]) => n.length > 6 && lettersApart(w, n) <= (n.length > 7 ? 2 : 1))) || [])[0], exact = w => names.some(([p, n]) => n === w || p.toLowerCase() === w);
+    return q.replace(/([a-z]{1,5})[ -]([a-z]{3,7})\b/gi, (all, a, b, i, s) => !/[a-z]/i.test(s[i - 1] || '') && exact((a + b).toLowerCase()) ? a + b : all).replace(/[a-z]{4,}/gi, w =>{ const p = hit(w.toLowerCase().replace(/(?<=[a-z]{5})s$/, '')) || hit(w.toLowerCase()); return p ? providerDisplay(p) : w; });
+  }
+  // "What about OPay?", "and yesterday?", "Joy?" after such an answer: the same thing, with that one part changed.
+  function didNext(q, was){
+    const words = askWords(q), said = ` ${words.join(' ')} `; if(!words.length || words.length > 10 || !/^ (?:(?:ok|okay|so|then|now|alright|please|pls|abeg|and|also) )*(?:what about|how about|what of|and|also) /.test(said) && !(was && words.length < 4)) return null;
+    const term = PROVIDERS.filter(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase())), staff = askNames(words, Object.keys(teamNames), u => teamNames[u]), named = new Set([...term.flatMap(p => [p, providerDisplay(p)]), ...staff.map(u => teamNames[u])].flatMap(n => n.toLowerCase().split(/\s+/)));
+    const rest = words.filter(w => !named.has(w)); if(!rest.every(w => DID_WORD.test(w) || DID_TIME.test(w) || /^(then|also|alright|same|too)$/.test(w))) return null;
+    const time = didTime(rest); if(!term.length && !(was && (staff.length || time))) return null; if(!was) return askLast ? null : didSay(`tell me all ${term.map(providerDisplay).join(' and ')} did ${time}`);
+    const old = new Set(PROVIDERS.flatMap(p => [p.toLowerCase(), providerDisplay(p).toLowerCase()])); let l = askWords(was.q);
+    const swap = (l, is, put, join) =>{ const i = l.findIndex(is), out = l.filter((w, k) => !is(w) && !(w === 'and' && k && is(l[k - 1]) && l[k + 1] && is(l[k + 1]))); if(i < 0) out.push(join); out.splice(i < 0 ? out.length : i, 0, ...put); return out.filter(Boolean); };
+    if(term.length) l = swap(l, w => old.has(w), term.map(p => providerDisplay(p).toLowerCase()).join(' and ').split(' '), 'on');
+    if(staff.length){ const parts = new Set(Object.values(teamNames).flatMap(n => n.toLowerCase().split(/\s+/))); l = swap(l, w => parts.has(w), staff.map(u => teamNames[u].toLowerCase()).join(' and ').split(' '), 'by'); }
+    if(time){ const from = l.findIndex(w => /^(from|between)$/.test(w)); l = l.filter((w, i) => !DID_TIME.test(w) || (w === 'and' && !(from >= 0 && i > from))).concat(/^(morning|afternoon|evening|night)$/.test(time) ? ['in', 'the'] : [], time.split(' ')); }
+    const next = l.join(' ').replace(/^what did (.+) do (.*)$/, (all, who, when) => term.length ? `which transactions were done on ${term.map(providerDisplay).join(' and ')} by ${who.replace(/ on .*/, '')} ${when.replace(/ ?\bon .*/, '')}` : all);
+    return was.count ? kindSay(next) : didKeep(next);
+  }
+  const didTime = l => l.filter(w => DID_TIME.test(w)).join(' ').replace(/^(and |to |from (?!.* to )|between (?!.* and ))+|( and| to| from)+$|^(and|to|from|between)$/g, '');
   function didSay(q){
-    q = nowNamed(q); const words = askWords(q), said = ` ${words.join(' ')} `, any = re => re.test(said); if(words.length < 2 || words.length > 16 || any(/^ (and|what about|how about|what is|whats|is|are|was|can you|do you|i want to|i need to) (?!.*(did|done|doing|today|yesterday|this))/) || any(/^ (and|what about|how about) /)) return null;
+    q = termFix(nowNamed(q)); const words = askWords(q), said = ` ${words.join(' ')} `, any = re => re.test(said); if(words.length < 2 || words.length > 16 || any(/^ (and|what about|how about|what is|whats|is|are|was|can you|do you|i want to|i need to) (?!.*(did|done|doing|today|yesterday|this))/) || any(/^ (and|what about|how about) /)) return null;
     const names = PROVIDERS.map(p => [p, [p, providerDisplay(p)].map(n => askWords(n).join(' ')).filter(Boolean)]), term = names.filter(([, l]) => l.some(n => said.includes(` ${n} `))).map(([p]) => p), staff = askNames(words, Object.keys(teamNames), u => teamNames[u]);
     const called = new Set([...names.filter(([p]) => term.includes(p)).flatMap(([, l]) => l), ...staff.map(u => teamNames[u])].flatMap(n => n.toLowerCase().split(/\s+/))), rest = words.filter(w => !called.has(w)); if(!rest.every(w => DID_WORD.test(w) || DID_TIME.test(w))) return null;
-    const time = rest.filter(w => DID_TIME.test(w)).join(' ').replace(/^(and |to |from (?!.* to )|between (?!.* and ))+|( and| to| from)+$/g, '');
-    if(!term.length) return staff.length && any(/ (all|everything|every thing) .*(did|done|has|have|does|do) /) ? logAsk(`what did ${staff.map(u => teamNames[u]).join(' and ')} do ${time || 'today'}`) : null;
+    const time = didTime(rest);
+    if(!term.length) return staff.length && any(/ (all|everything|every thing) .*(did|done|has|have|does|do) /) ? didKeep(`what did ${staff.map(u => teamNames[u]).join(' and ')} do ${time || 'today'}`) : null;
     if(!any(/ (all|every|everything|did|done|do|doing|show|tell|give|list|report|summary|breakdown|activity|activities|details|about) /) && (!time || askLast)) return null;
-    return logAsk(`which transactions were done on ${term.map(providerDisplay).join(' and ')}${staff.length ? ` by ${staff.map(u => teamNames[u]).join(' and ')}` : ''} ${time}`);
+    return didKeep(`which transactions were done on ${term.map(providerDisplay).join(' and ')}${staff.length ? ` by ${staff.map(u => teamNames[u]).join(' and ')}` : ''} ${time}`);
+  }
+  const didKeep = q =>{ const a = logAsk(q); if(a) didLast = { q }; return a; };
+  // "How much did it make?" after one terminal's list is about that terminal, over the same time.
+  function didIt(q, was){
+    const w = was ? askWords(was.q) : [], term = PROVIDERS.filter(p => w.includes(providerDisplay(p).toLowerCase())); if(term.length !== 1) return q;
+    const out = q.replace(/\b(did|has|does) it (make|made|earn|earned|charge|cost|do|done)\b/i, (all, a, b) => `${a} ${providerDisplay(term[0])} ${b}`); return out === q || askWords(q).some(x => DID_TIME.test(x)) ? out : `${out.replace(/[?.!\s]+$/, '')} ${didTime(w.filter(x => DID_TIME.test(x)))}`;
   }
   // "How many withdrawals, electricity and transfers were done on Kolomoni?"
   function kindSay(q){
@@ -11694,6 +11722,7 @@
     const staff = own ? named : [me], w = askWhen(words) || askWhen(['today']); if(new Date(+w.from).toISOString() < recentSinceISO()) return null;
     const shift = shiftPick(said, w), all = transactions.filter(t => !t.deleted && Date.parse(t.date) >= +w.from && Date.parse(t.date) < +w.to && (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!shift || shift.has(t)));
     const fits = (t, k) => k === 'Bill' ? /Bill/.test(t.type) : KIND_WORD[k] ? t.type.includes(k === 'Withdrawal' ? 'Withdraw' : k) : (t.type === 'Bill' && t.biller === k) || (t.billPayments || []).some(b => b.biller === k), list = want.length ? all.filter(t => want.some(k => fits(t, k))) : all;
+    didLast = { q, count: true };
     const at = `${term.length ? ` on ${andList(term.map(providerDisplay))}` : ''}${staff.length ? ` by ${own ? andList(staff.map(nameFor)) : 'you'}` : ''}${shift ? ` ${shift.label}` : ''} ${w.label}`, l = kindTally(list), none = want.filter(k => !list.some(t => fits(t, k)));
     if(!list.length) return { text: `No ${want.length ? andList(want.map(k => kindName(k, 2))).replace(/ and /, ' or ').replace(/\bBill\b/, 'bills') : 'transactions'}${at}.`, lines: [all.length ? `Done instead: ${kindText(kindTally(all))}` : ''].filter(Boolean), next: [], needs: true };
     return { text: `${kindText(l)}${at}.`, lines: [...l.map(o => `${kindName(o.k, 2).replace(/^w/, 'W').replace(/^t/, 'T')}: ${fmt(money2(o.worth))}, ${o.net < 0 ? 'loss' : 'profit'} ${fmt(Math.abs(money2(o.net)))}${Object.keys(o.bills).length ? `. Bills: ${andList(Object.keys(o.bills).map(b => `${o.bills[b]} ${b}`))}` : ''}`),
@@ -12234,7 +12263,7 @@
   const chatOwn = m => m.hand || m.oldChat || m.wipe || (m.mails || [m.mail]).some(x => x && x.state === 'draft');
   const chatDayOf = m => new Date(m.sent || m.at).toISOString().slice(0, 10);
   function chatPack(m){
-    const { teach, pick, offer, ...x } = m; if(x.msg && x.sent) x.at = x.sent;
+    const { teach, pick, offer, re, ...x } = m; if(re && reactOwn(m)) x.re = re; if(x.msg && x.sent) x.at = x.sent;
     const plain = y =>{ if(!y) return y; const { edit, ...z } = y; return z; };
     if(x.mail) x.mail = plain(x.mail); if(x.mails) x.mails = x.mails.map(plain); return JSON.stringify(x);
   }
@@ -12263,7 +12292,7 @@
         // Changed here since, so it has a new note: a device that only knows the old one, which was closed, has it wrong.
         const a = near && near.mail, z = m.mail; if(a && z && a.state === 'sent' && z.state === 'gone' && !z.ids.some(k => a.ids.includes(k)) && mailNotes(a).some(n => !n.done)){ b.ids[id] = h; delete chatSent[id]; return; }
         if(!near){ askLog.push(m); more = true; }
-        else if(b.ids[id] === chatHash(chatPack(near)) && b.ids[id] !== h){ const { teach, pick, offer, at } = near; askLog[askLog.indexOf(near)] = JSON.parse(JSON.stringify({ ...m, at, teach, pick, offer })); if(mailLast && mailLast === near.mail) mailLast = askLog.find(x => x.id === id).mail; other = true; }
+        else if(b.ids[id] === chatHash(chatPack(near)) && b.ids[id] !== h){ const { teach, pick, offer, at, re } = near; askLog[askLog.indexOf(near)] = JSON.parse(JSON.stringify({ ...m, at, teach, pick, offer, ...(reactOwn(m) ? {} : { re }) })); if(mailLast && mailLast === near.mail) mailLast = askLog.find(x => x.id === id).mail; other = true; }
         b.ids[id] = h; delete chatSent[id];
       });
       here.forEach((m, id) =>{ if(b.ids[id] && !(id in items) && chatDayOf(m) === day) went.add(id); });
@@ -12331,7 +12360,7 @@
   function clearOldAsk(){
     if(!askAt || askBusy || Date.now() - askAt < ASK_KEEP_MS) return;
     if(askEdit || ($('#askBox') && $('#askBox').value.trim() && passMode())) return; // still writing to someone
-    if(askReply && !chatWith) passQuit(); askAt = 0; askLast = null; askOffer = null; askMissed = null;
+    if(askReply && !chatWith) passQuit(); askAt = 0; askLast = null; askOffer = null; askMissed = null; didLast = null;
     const last = askLog[askLog.length - 1]; if(last && last.teach) delete last.teach;
     askLog = askLog.filter(m => !m.kept).concat(padRecap());
     if(sheet === 'ask' && $('#askLog')) drawAsk();
@@ -12354,20 +12383,59 @@
     if(x && (x.state === 'gone' || mailEditing(x))) return ends ? ['drop'] : []; if(callOf(m)) return ['info', 'drop', 'more']; if(voiceOf(m) || fileOf(m)) return ['reply', forwardTo().length && 'forward', x && x.file && mailOpen(x) && mailNotes(x).length && !fileNew.has(x.k) && !x.ids.some(id => fileUp.has(id)) && 'edit', 'info', 'star', 'drop', 'more'].filter(Boolean);
     return [live && !m.kept && !m.mails && !(x && isRemind(x)) && (!m.msg || msgFrom(m).by) && 'reply', live && forwardTo().length && 'forward', 'copy', x && mailOpen(x) && (!sent || mailNotes(x).length) && 'edit', live && !m.kept && 'note', 'info', ends && 'star', ends && 'drop', ends && 'more'].filter(Boolean);
   }
+  // ---- An emoji on a message ----
+  // On what someone sent it's kept with that message, so everyone who can read it sees it; on what The Mind says, only here.
+  const REACT_SIX = ['👍', '❤️', '😂', '😮', '😢', '🙏'], isEmoji = s => typeof s === 'string' && s.length <= 32 && (/^[0-9#*]\ufe0f?\u20e3$/.test(s) || ((s.match(EMOJI_BIT) || []).length === 1 && !s.replace(EMOJI_BIT, '')));
+  const reactNotes = m => m.msg ? notes.filter(n => n.id === m.msg) : m.mail && m.mail.state === 'sent' ? mailNotes(m.mail) : [], reactOwn = m => !m.msg && !m.mail;
+  const canReact = m => !m.kept && !m.talk && !callOf(m) && (reactOwn(m) || (reactNotes(m).length > 0 && !mailEditing(m.mail || {})));
+  const reactsOf = m => Object.entries(m.re || {}).filter(([, e]) => isEmoji(e)), reactMine = m => (m.re || {})[currentUser.uid];
+  // Taken over from the messages as they are now. (One over 30 days old is no longer open: it stays as it was last seen.)
+  function reactKeep(){
+    const all = new Map(notes.map(n => [n.id, n]));
+    askLog.forEach(m =>{ const l = (m.msg ? [m.msg] : m.mail && m.mail.state === 'sent' ? m.mail.ids : []).map(id => all.get(id)).filter(Boolean); if(!l.length) return; const now = Object.assign({}, ...l.map(n => n.react || {})), text = o => JSON.stringify(Object.entries(o || {}).sort()); if(text(now) !== text(m.re)){ if(Object.keys(now).length) m.re = now; else delete m.re; } });
+  }
+  function reactSet(m, e){
+    const me = currentUser.uid, next = reactMine(m) === e ? null : e; if(!canReact(m) || (next && !isEmoji(next))) return;
+    if(reactOwn(m)){ if(next) m.re = { [me]: next }; else delete m.re; return drawAsk(); }
+    reactNotes(m).forEach(n => fb.updateDoc(bdoc('notes', n.id), { [`react.${me}`]: next || fb.deleteField() }).catch(()=> holdSay("That wasn't saved. Try again.")));
+  }
+  const reactWho = u => u === currentUser.uid ? 'You' : nameFor(u);
+  function reactHtml(m){
+    const l = reactsOf(m); if(!l.length) return ''; const n = {}; l.forEach(([, e]) => n[e] = (n[e] || 0) + 1); const kinds = Object.keys(n).sort((a, b)=> n[b] - n[a]);
+    return `<button type="button" class="reacts" data-reacts="${escapeHtml(m.id)}" aria-haspopup="dialog" aria-label="${escapeHtml(`Reactions: ${l.map(([u, e]) => `${reactWho(u)} ${e}`).join(', ')}`)}">${kinds.slice(0, 4).map(e => `<span>${escapeHtml(e)}</span>`).join('')}${l.length > 1 ? `<b>${l.length}</b>` : ''}</button>`;
+  }
+  const reactBtn = (e, on, name) => `<button type="button" class="react${on ? ' on' : ''}" data-react="${escapeHtml(e)}" aria-pressed="${!!on}" aria-label="${escapeHtml(name || e)}"${name ? ` title="${escapeHtml(name)}"` : ''}>${escapeHtml(e)}</button>`;
+  function reactBar(m){ const mine = reactMine(m), l = mine && !REACT_SIX.includes(mine) ? [mine, ...REACT_SIX.slice(0, 5)] : REACT_SIX; return `<div class="hold-react" role="group" aria-label="React with an emoji">${l.map(e => reactBtn(e, e === mine)).join('')}<button type="button" class="react add" data-react="+" aria-label="More emojis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`; }
+  const reactList = m => `<p class="hold-ask">Reactions</p>${reactsOf(m).map(([u, e]) => u === currentUser.uid ? `<button type="button" class="hold-act react-who" data-react="${escapeHtml(e)}"><i>${escapeHtml(e)}</i><span>You<small>Tap to remove</small></span></button>` : `<div class="hold-act react-who"><i>${escapeHtml(e)}</i><span>${escapeHtml(reactWho(u))}</span></div>`).join('')}${holdRow('close', 'Close')}`;
+  // Every emoji there is a name for, to look through or search. Any other can be typed in the box from the phone's own keyboard.
+  const REACT_GROUPS = [['Faces and feelings', null], ['Hands and people', ['body', 'person', 'job']], ['Animals and nature', ['animal', 'nature', 'weather']], ['Food and drink', ['food', 'drink']], ['Places and travel', ['place', 'travel', 'help']], ['Sport and music', ['sport', 'music']], ['Things', ['money', 'object', 'clothes', 'clock']], ['Signs', ['sign', 'shape', 'star', 'faith', 'loss', 'other']]];
+  let reactAll = null;
+  function reactBook(){
+    if(reactAll) return reactAll; const full = e => /^\p{Emoji_Presentation}/u.test(e) ? e : e + '\ufe0f', seen = new Set(), add = (e, name) => seen.has(e) || !seen.add(e) ? null : [full(e), name];
+    return reactAll = REACT_GROUPS.map(([title, keys]) => [title, (keys ? keys.flatMap(k => [...(EMOJI_NAMES[k] || '').matchAll(/(\p{Extended_Pictographic})([^\p{Extended_Pictographic}]+)/gu)].map(x => add(x[1], x[2].replace(/^[-=]/, '').trim()))) : EMOJI.flatMap(([say, l, means]) => [...l].map(e => add(e, `${means}, ${say}`)))).filter(Boolean)]).filter(([, l]) => l.length);
+  }
+  function reactGrid(q){
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), l = reactBook().map(([t, l]) => [t, words.length ? l.filter(([, n]) =>{ const s = n.toLowerCase(); return words.every(w => s.split(/[^a-z0-9]+/).some(x => x.startsWith(w))); }) : l]).filter(([, l]) => l.length);
+    return l.length ? l.map(([t, l]) => `<h4>${t}</h4><div>${l.map(([e, n]) => reactBtn(e, false, n.split(',')[0])).join('')}</div>`).join('') : '<p>None by that name. Try another word, or type the emoji from your keyboard.</p>';
+  }
+  function reactMore(){ holdOn.el.classList.add('emojis'); if(!matchMedia('(hover: hover)').matches) holdOn.at.top = Math.min(holdOn.at.top, 70); /* clear of the keyboard */ holdMenu(`<input type="text" id="reactFind" placeholder="Search, or type any emoji" aria-label="Search, or type any emoji" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="react-grid" id="reactGrid">${reactGrid('')}</div>`); }
+  document.addEventListener('input', e =>{ if(e.target.id !== 'reactFind' || !holdOn) return; const e1 = (e.target.value.match(EMOJI_BIT) || e.target.value.match(/[0-9#*]\ufe0f?\u20e3/) || [])[0]; if(e1) return reactDo(e1); const g = $('#reactGrid'); g.innerHTML = reactGrid(e.target.value); g.scrollTop = 0; });
+  function reactDo(e){ if(e === '+') return reactMore(); const m = holdOn && askLog.find(m => m.id === holdOn.id); holdClose(true); if(m) reactSet(m, e); }
   function holdOpen(id, from){
     const m = askLog.find(m => m.id === id), was = document.querySelector(`#askLog [data-mid="${id}"]`), acts = m && holdActs(m); if(!was || !acts.length || askBusy || holdOn || picked || document.documentElement.classList.contains('is-locked')) return;
     if(document.activeElement && document.activeElement.blur && document.activeElement !== from) document.activeElement.blur();
     try{ localStorage.setItem(HOLD_KEY, '1'); }catch(e){}
-    const el = document.createElement('div'), copy = was.cloneNode(true); copy.removeAttribute('data-mid'); copy.querySelectorAll('.ask-acts, .ask-more, .ask-from > .ask-say').forEach(x => x.remove()); copy.querySelectorAll('[id], [data-quote]').forEach(x =>{ x.removeAttribute('id'); x.removeAttribute('data-quote'); });
+    const el = document.createElement('div'), copy = was.cloneNode(true); copy.removeAttribute('data-mid'); copy.querySelectorAll('.ask-acts, .ask-more, .reacts, .ask-from > .ask-say').forEach(x => x.remove()); copy.querySelectorAll('[id], [data-quote]').forEach(x =>{ x.removeAttribute('id'); x.removeAttribute('data-quote'); });
     el.className = 'hold'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Message options');
     el.innerHTML = `<div class="hold-in${m.me || m.mine ? ' mine' : ''}"><div class="hold-msg" aria-hidden="true" inert></div><div class="hold-menu"></div></div>`; el.querySelector('.hold-msg').append(copy);
     document.body.append(el); holdOn = { el, id, from: from || null }; const at = was.getBoundingClientRect(), log = $('#askLog').getBoundingClientRect(); holdOn.at = { top: at.top, left: log.left, width: log.width }; $('#sheet').inert = true; const tip = document.querySelector('#askLog .ask-tip'); if(tip) tip.remove();
-    holdMenu(acts.map(k => holdRow(k, { reply: 'Reply', forward: 'Forward', copy: 'Copy', edit: 'Edit', note: 'Add text to note', info: 'Info', star: m.star ? 'Unstar' : 'Star', drop: 'Delete', more: 'More…' }[k], HOLD_ICONS[k], k === 'drop')).join(''));
+    if(canReact(m)) el.querySelector('.hold-in').insertAdjacentHTML('afterbegin', reactBar(m));
+    holdMenu(acts.map(k => holdRow(k, { reply: 'Reply', forward: 'Forward', copy: 'Copy', edit: 'Edit', note: 'Add text to note', info: 'Info', star: m.star ? 'Unstar' : 'Star', drop: 'Delete', more: 'More…' }[k], HOLD_ICONS[k], k === 'drop')).join(''), true);
   }
   const holdRow = (k, label, icon, red) => `<button type="button" class="hold-act${red ? ' red' : ''}" data-hold="${escapeHtml(k)}">${icon ? ICON(icon) : ''}<span>${escapeHtml(label)}</span></button>`;
-  function holdMenu(html){ const el = holdOn.el.querySelector('.hold-menu'); el.innerHTML = html; holdPlace(); const b = el.querySelector('button'); if(b) b.focus({ preventScroll: true }); }
+  function holdMenu(html, first){ const el = holdOn.el.querySelector('.hold-menu'), bar = !first && holdOn.el.querySelector('.hold-react'); if(bar) bar.remove(); el.innerHTML = html; holdPlace(); const b = el.querySelector('button'); if(b) b.focus({ preventScroll: true }); }
   // Where the message was, moved only as much as it takes for all of it to fit.
-  function holdPlace(){ const box = holdOn.el.querySelector('.hold-in'), z = +getComputedStyle(document.documentElement).getPropertyValue('--app-zoom') || 1, at = holdOn.at, vh = window.visualViewport ? Math.max(visualViewport.height, innerHeight * .6) : innerHeight; box.style.left = `${at.left / z}px`; box.style.width = `${at.width / z}px`; box.style.top = `${Math.max(14, Math.min(at.top, vh - box.offsetHeight * z - 16)) / z}px`; }
+  function holdPlace(){ const box = holdOn.el.querySelector('.hold-in'), z = +getComputedStyle(document.documentElement).getPropertyValue('--app-zoom') || 1, bar = box.querySelector('.hold-react'), at = holdOn.at, vh = window.visualViewport ? Math.max(visualViewport.height, innerHeight * .6) : innerHeight; box.style.left = `${at.left / z}px`; box.style.width = `${at.width / z}px`; box.style.top = `${Math.max(14, Math.min(at.top - (bar ? (bar.offsetHeight + 10) * z : 0), vh - box.offsetHeight * z - 16)) / z}px`; }
   function holdFrame(copy, many, mine){
     const el = document.createElement('div'); el.className = 'hold'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Message options');
     el.innerHTML = `<div class="hold-in${mine ? ' mine' : ''}"><div class="hold-msg" aria-hidden="true" inert></div><div class="hold-menu"></div></div>`; if(copy) el.querySelector('.hold-msg').append(copy);
@@ -12434,12 +12502,14 @@
   function replyAbout(id){
     const i = askLog.findIndex(m => m.id === id), m = askLog[i]; if(!m) return; askOffer = i === askLog.length - 1 ? askOffer : null; askMissed = null;
     let k = i; while(k > 0 && !askLog[k].me) k--; const own = !m.me && (m.talk || m.note || m.hand || m.oldChat || !askLog[k].me);
-    try{ const about = askRead(own ? m.text : askLog[k].text, null); askLast = about.about ? about : null; }catch(e){ askLast = null; }
+    try{ const about = askRead(own ? m.text : askLog[k].text, null); askLast = about.about ? about : null; didLast = null; if(!own) didSay(askLog[k].text); }catch(e){ askLast = null; }
     const sum = !m.me && String(m.text).match(/^([−-])?(₦)?(\d[\d,]*(?:\.\d+)?)(?![\d%])/); if(sum) mathLast = { v: (sum[1] ? -1 : 1) * +sum[3].replace(/,/g, ''), money: !!sum[2] };
   }
   document.addEventListener('click', e =>{
     const p = e.target.closest('[data-pick]'); if(p) return pickDo(p.dataset.pick);
     const c = picked && !holdOn && e.target.closest('#askLog .can-pick'); if(c){ e.preventDefault(); const id = c.dataset.mid; if(!picked.delete(id)) picked.add(id); return pickDraw(); }
+    const re = holdOn && e.target.closest('.hold [data-react]'); if(re) return reactDo(re.dataset.react);
+    const who = !picked && !holdOn && e.target.closest('#askLog [data-reacts]'); if(who){ holdOpen(who.dataset.reacts, who); if(holdOn) holdMenu(reactList(askLog.find(m => m.id === holdOn.id))); return; }
     const b = e.target.closest('[data-hold]'); if(b && holdOn) return holdDo(b.dataset.hold);
     if(holdOn && e.target.closest('.hold')) return e.target.closest('.hold-menu') ? undefined : holdClose(true);
     const more = e.target.closest('[data-more]'); if(more) return holdOpen(more.dataset.more, more);
@@ -12478,14 +12548,14 @@
     document.addEventListener('contextmenu', e =>{ const m = on(e); if(!m || !holdActs(askLog.find(x => x.id === m.dataset.mid) || { kept: 1, mail: { state: 'gone' } }).length) return; e.preventDefault(); if(!holdOn){ stop(); holdOpen(m.dataset.mid); } });
     document.addEventListener('keydown', e =>{ const c = picked && !holdOn && (e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('#askLog .can-pick'); if(c){ e.preventDefault(); c.click(); } });
     // Tab stays in the menu; the arrows go up and down it.
-    document.addEventListener('keydown', e =>{ if(!holdOn || !['Tab', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; const l = [...holdOn.el.querySelectorAll('button')], i = l.indexOf(document.activeElement); e.preventDefault(); l[(i + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1) + l.length) % l.length].focus(); });
+    document.addEventListener('keydown', e =>{ if(!holdOn || !['Tab', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; const l = [...holdOn.el.querySelectorAll('button, input')], i = l.indexOf(document.activeElement); e.preventDefault(); l[(i + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1) + l.length) % l.length].focus(); });
   }
   // A message listed in an answer opens the message itself, in whichever chat it is.
   const msgFor = x => askLog.find(m => m.id && !m.mails && !m.kept && (m.msg ? m.msg === x.id || (x.ids || []).includes(m.msg) : m.mail && m.mail.state === 'sent' && (m.mail.k === x.k || (m.mail.ids || []).some(i => (x.ids || []).includes(i)))));
   function askHtml(){
-    chatIds();
+    chatIds(); reactKeep();
     // Each message says its time, and the day stands over each day's messages.
-    const at = m => m.at ? `<small class="ask-at">${starOf(m)}${logTimeFormat.format(new Date(m.sent || m.at))}${m.mail && m.mail.state === 'sent' && !isRemind(m.mail) ? mailTicks(m.mail) : ''}</small>` : '', more = m => m.id && holdActs(m).length ? `<button type="button" class="ask-more" data-more="${m.id}" aria-haspopup="dialog" aria-label="Message options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
+    const at = m => m.at ? `<small class="ask-at">${starOf(m)}${logTimeFormat.format(new Date(m.sent || m.at))}${m.mail && m.mail.state === 'sent' && !isRemind(m.mail) ? mailTicks(m.mail) : ''}</small>` : '', more = m => (m.id ? reactHtml(m) : '') + (m.id && holdActs(m).length ? `<button type="button" class="ask-more" data-more="${m.id}" aria-haspopup="dialog" aria-label="Message options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : '');
     const dated = m => (sentHere(m) || m.me || m.msg ? bubble(m) : bubble(m).replace(/<\/div><\/div>$/, `${m.with ? shareHtml(m) : ''}${at(m)}</div>${more(m)}</div>`)).replace(/^<div /, `<div data-mid="${m.id}" ${m.with ? `data-with="${!m.shared ? 1 : m.with === ALL ? 'all' : 'two'}" ` : ''}`);
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const opens = (x, html) =>{ const m = msgFor(x); return m ? html.replace(/<blockquote class="mail-text">([\s\S]*?)<\/blockquote>/, (all, words) => `<button type="button" class="mail-text mail-go" data-quote="${escapeHtml(m.id)}" aria-label="Open this message"><span>${words}</span>${GO_ICON}</button>`) : html; };
@@ -12594,7 +12664,7 @@
   // The chat of this shop and person, read from this phone.
   function askReady(){
     if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
-      askLog = chatLoad().concat(padRecap()); askAt = 0; askLast = null; askOffer = null; askMissed = null; askBusy = false; chatWith = null; mailLast = null; }
+      askLog = chatLoad().concat(padRecap()); askAt = 0; askLast = null; askOffer = null; askMissed = null; askBusy = false; chatWith = null; mailLast = null; didLast = null; }
   }
   function drawChat(){
     askReady(); chatOn(); clearOldAsk();
@@ -13649,7 +13719,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     q = q.replace(/\bsince (this )?morning( till now)?\b/i, 'today').replace(/\btoday\b(.*)\btoday\b/i, 'today$1').trim();
     const spelt = wordsAsk(q); if(spelt) return { mine: spelt };
     if(newsAsk(q)) return { mine: deskSay(q) };
-    const did = didSay(q); if(did) return { mine: deskSay(q) || did };
+    const was = didLast; q = didIt(q, was); const did = didNext(termFix(nowNamed(q)), was) || didSay(q); if(!did && !/^\W*(ok|okay|thanks?|thank you|nice|good|great|wow)\W*$/i.test(q)) didLast = null; if(did) return { mine: deskSay(q) || did };
     const led = thinkAsk(q); if(led && led.mine) return led; if(led) q = led.q;
     const means = meanAsk(q); if(means && means.mine) return means; meanLast = null; if(means) q = means.q;
     // "Has Mama Ada paid?", about someone who is nowhere in Pending: said plainly.
