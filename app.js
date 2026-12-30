@@ -1638,6 +1638,7 @@
   // button return to the list where it was left, then to wherever Settings was opened from.
   let settingsPage = null, settingsListTop = 0;
   function showSettingsList(){
+    dropEdits(); // what was typed and never saved goes with the page
     document.querySelectorAll('.just-saved').forEach(i => i.classList.remove('just-saved'));
     document.querySelectorAll('.settings-cat').forEach(sec =>{ sec.classList.remove('open'); sec.querySelector('.settings-cat-body').hidden = true; });
     document.querySelectorAll('.settings-group').forEach(g => g.classList.remove('has-open'));
@@ -4593,7 +4594,7 @@
   // Ledger closes behind a 6-digit code once it hasn't been used for a while. Each person has their own code and
   // time, on every phone and computer they use. The owner sets their own (Settings → Lock screen), the same in all
   // their shops, and each staff member's (Settings → Team), then tells them the code. Kept in settings/lock as
-  // people: { uid: { on, minutes, salt, hash } }, so only a scrambled copy of a code is ever stored. A locked Ledger stays locked through a
+  // people: { uid: { on, minutes, salt, hash, old } }, so only a scrambled copy of a code is ever stored. A locked Ledger stays locked through a
   // reload; signing in again with a password opens it, which is the way back in for a forgotten code.
   const LOCK_TRIES = 5, lockKey = () => `${LS_PREFIX}lock_${bizId}`, usedKey = () => `${LS_PREFIX}used_${currentUser.uid}`;
   let locks = {}, lock = null, lockUnsub = null, lockTimer = null, lockWait = null, locked = false, lockBusy = false, usedHere = null, usedSeen = 0;
@@ -4751,9 +4752,15 @@
     if(on && !code && !was.hash) return bad('Enter a 6-digit code.');
     if(code && code.length < 6) return bad('The code must be 6 digits.');
     if(code && (/^(\d)\1{5}$/.test(code) || '01234567890'.includes(code) || '09876543210'.includes(code))) return bad('That code is too easy to guess. Choose another.');
-    const now = { on, minutes: lockMinutes, salt: was.salt || '', hash: was.hash || '' }, uid = currentUser.uid;
+    const now = { on, minutes: lockMinutes, salt: was.salt || '', hash: was.hash || '', old: was.old || [] }, uid = currentUser.uid;
     if(code){
       $('#lockSaveBtn').disabled = true;
+      // A new code has to be new: not the one in use, nor any of the five before it (kept scrambled too).
+      const before = [...(was.hash ? [{ salt: was.salt, hash: was.hash }] : []), ...now.old]; let used = -1;
+      try{ used = (await Promise.all(before.map(o => lockHash(code, o.salt).then(h => h === o.hash)))).indexOf(true); }catch(e){}
+      if(!currentUser || currentUser.uid !== uid || lockWho() !== who) return;
+      if(used >= 0){ showLockForm(); $('#lockCode').select(); return bad(used === 0 && was.hash ? `That is ${own ? 'your' : 'their'} code now. Choose a different one.` : `${own ? 'You have' : 'They have'} used that code before. Choose a new one.`); }
+      now.old = before.slice(0, 5);
       now.salt = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
       try{ now.hash = await lockHash(code, now.salt); }catch(e){ showLockForm(); return bad("It couldn't be saved. Reload Ledger, then try again."); }
       if(!currentUser || currentUser.uid !== uid || lockWho() !== who) return;
@@ -6384,9 +6391,33 @@
     $('#whoLabel').innerHTML = bizName ? `<span class="who-biz">${escapeHtml(bizName)}</span>${sep}${person}` : person;
     fitShopCard();
     const bizInput = $('#bizNameInput');
-    if(bizInput && document.activeElement !== bizInput) bizInput.value = bizName;
+    if(bizInput && document.activeElement !== bizInput && $('#bizNameActs').hidden) bizInput.value = bizName;
+    showSaveButtons();
   }
 
+  // A name being typed in Team is kept here until Save or Cancel, however often the list is drawn again.
+  const teamDrafts = new Map(), teamNotes = new Map(), teamSaved = new Set();
+  function teamEdit(row, uid){
+    const on = teamDrafts.has(uid), next = on && uid === ownerId() && !teamNotes.has(uid) && !isMasterAdmin() ? nextEditDate('ownerNameChangedAt', NAME_EDIT_DAYS) : null, st = row.querySelector('.team-edit .status');
+    row.querySelector('.team-name-input').classList.toggle('just-saved', !on && teamSaved.has(uid));
+    row.querySelector('.edit-acts').hidden = !on;
+    st.className = teamNotes.has(uid) ? 'status error' : 'status';
+    st.textContent = teamNotes.get(uid) || (!on || uid !== ownerId() || isMasterAdmin() ? '' : next ? `You can change your name again on ${longDate(next)}.` : 'Your name can be changed once every 30 days.');
+  }
+  function teamCancel(row, uid){ teamDrafts.delete(uid); teamNotes.delete(uid); row.querySelector('.team-name-input').value = teamNames[uid] || ''; teamEdit(row, uid); }
+  function teamSave(row, uid){
+    const inp = row.querySelector('.team-name-input'), v = inp.value.trim(), was = teamNames[uid] || '';
+    if(v === was) return teamCancel(row, uid);
+    if(!v){ teamNotes.set(uid, 'Enter a name.'); teamEdit(row, uid); inp.focus(); return; }
+    const again = why =>{ teamDrafts.set(uid, v); teamNotes.set(uid, why); teamSaved.delete(uid); renderTeamUI(); };
+    const next = uid === ownerId() && nextEditDate('ownerNameChangedAt', NAME_EDIT_DAYS);
+    if(next){ teamCancel(row, uid); teamNotes.set(uid, `You can change your name again on ${longDate(next)}.`); teamEdit(row, uid); return; }
+    teamDrafts.delete(uid); teamNotes.delete(uid); teamEdit(row, uid);
+    // (merge, so renaming never touches someone's access or email)
+    (uid === ownerId() ? renameOwner(v) : fb.setDoc(bdoc('staff', uid), { name: v }, { merge: true }))
+      .then(()=>{ if(!teamDrafts.has(uid)) teamSaved.add(uid); renderTeamUI(); logActivity(uid === ownerId() ? 'profile' : 'staff_changed', `Name: ${was || 'blank'} → ${v}`); })
+      .catch(err => again('Name not saved: ' + err.message));
+  }
   function renderTeamUI(){
     renderSettingsValues();
     const el = $('#teamInputs');
@@ -6406,20 +6437,18 @@
           ${m.email && !isUsernameLogin(m.email) ? `<button type="button" class="team-reset" data-uid="${uid}">Send password reset email</button>` : ''}
           ${m.active ? `<button type="button" class="team-remove danger" data-uid="${uid}">Remove access</button>` : `<button type="button" class="team-restore" data-uid="${uid}">Restore access</button><button type="button" class="team-delete danger" data-uid="${uid}">Delete permanently</button>`}
         </div>${m.active ? `<button type="button" class="team-lock" data-uid="${uid}" aria-expanded="false"><span>Lock screen</span><strong></strong></button><div class="team-lock-slot" data-uid="${uid}"></div>` : ''}`;
-      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (owner)' : (m.trainee ? 'Trainee staff' : 'Staff')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" /></div>${meta}</div>`;
+      return `<div class="team-row${m.active ? '' : ' removed'}"><div class="field"><label>${isOwnerRow ? 'You (owner)' : (m.trainee ? 'Trainee staff' : 'Staff')}</label><input type="text" class="team-name-input" data-uid="${uid}" autocomplete="off" placeholder="Name" aria-label="Name" /></div><div class="team-edit"><div class="edit-acts" hidden><button class="pdfbtn team-cancel" type="button">Cancel</button><button class="pdfbtn main-btn team-save" type="button">Save</button></div><div class="status" role="status"></div></div>${meta}</div>`;
     }).join('');
     lockPlace(lockFor);
     el.querySelectorAll('.team-name-input').forEach(inp=>{
-      inp.value = teamNames[inp.dataset.uid] || '';
-      inp.addEventListener('change', ()=>{
-        const v = inp.value.trim();
-        if(inp.dataset.uid === ownerId()){ renameOwner(inp, v); return; }
-        const was = teamNames[inp.dataset.uid] || 'blank';
-        // merge, so renaming never touches someone's access or email
-        fb.setDoc(bdoc('staff', inp.dataset.uid), { name: v }, { merge: true })
-          .then(()=> logActivity('staff_changed', `Name: ${was} → ${v || 'blank'}`))
-          .catch(err => setStatus('Name not saved: ' + err.message, 'error'));
-      });
+      const uid = inp.dataset.uid, row = inp.closest('.team-row');
+      inp.value = teamDrafts.has(uid) ? teamDrafts.get(uid) : teamNames[uid] || '';
+      teamEdit(row, uid);
+      inp.addEventListener('focus', ()=>{ teamSaved.delete(uid); inp.classList.remove('just-saved'); });
+      inp.addEventListener('input', ()=>{ teamNotes.delete(uid); if(inp.value.trim() === (teamNames[uid] || '')) teamDrafts.delete(uid); else teamDrafts.set(uid, inp.value); teamEdit(row, uid); });
+      inp.addEventListener('keydown', e => editKeys(e, ()=> teamSave(row, uid), ()=> teamCancel(row, uid), teamDrafts.has(uid)));
+      row.querySelector('.team-save').addEventListener('click', ()=> teamSave(row, uid));
+      row.querySelector('.team-cancel').addEventListener('click', ()=> teamCancel(row, uid));
     });
     el.querySelectorAll('.team-trainee-input').forEach(box=>{
       box.addEventListener('change', ()=>{
@@ -8433,6 +8462,7 @@
       short.length ? `One thing to look at: ${many(short.length, 'report')} came out short today.` : '', late.length ? `${many(late.length, 'customer')} ${late.length === 1 ? 'is' : 'are'} late to pay back.` : ''].filter(Boolean);
   }
   // [what was said, the ways to answer it, lines under it, what to offer next]
+  const JOKES = ['Why did the POS terminal go to school? To get a better connection.', 'Why was the calculator never worried? It could always count on itself.', 'Why did the receipt get promoted? It was always on paper, never on excuses.', 'What did the ₦1,000 note say to the ₦500 note? “You are only half the note I am.”', 'Why does the cash drawer never win at hide and seek? It always opens up.', 'Why did the network ask for a day off? It needed time to reconnect.'];
   const CHAT = [
     [/^$/, r => / (morning|afternoon|evening|day) /.test(` ${r.words.join(' ')} `) ? [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `${dayPart()}${chatName()}! I hope you are well.`] : [`${dayPart()}${chatName()}! Good to see you.`, `${dayPart()}${chatName()}! How is it going?`, `Hello${chatName()}! I'm here.`], chatPulse, 1],
     [/^(what ?s ?up|whats? ?sup|sup|wassup|wazzup|wats ?up|whatsup|how far|how far now|how now|wetin dey|wetin dey sup|wetin dey happen|how things?|how is it going|hows it going|how is everything|hows everything|how is life|hows life|whats new|what is new|whats good|whats the gist|any gist|any news|xup)$/, () => [`All good here${chatName()}! I'm keeping an eye on the books.`, `I'm good${chatName()}! Just watching the numbers.`, `Not much${chatName()}. Glad you came by.`], chatPulse, 1],
@@ -8447,7 +8477,9 @@
     [/^(how was (your|the) (night|day|weekend)|did you sleep well|how did you sleep)$/, () => ["Quiet, thank you. Nothing was lost on my side. How was yours?", 'Peaceful! I kept the records safe. And yours?'], () => [], 0, ["I'm fine", "I'm tired", "What's up?"]],
     [/^(thank you|thanks|thank u|thx|tnx|ty|many thanks|god bless you|bless you|i appreciate( it| you)?|much appreciated|well done|good job|nice one|you do well|you try|weldone)( so much| very much| a lot| alot)?$/, () => [`You're welcome${chatName()}. Any time.`, "You're welcome! That's what I'm here for.", "You're welcome. It's a pleasure to help."], () => [], 1],
     [/^(you are|youre|u are|ur|this is|thats|that is|ledger is|so|very)? ?(so |very |really |too |the |a )*(smart|clever|good|great|nice|cool|sweet|amazing|awesome|wonderful|helpful|funny|brilliant|intelligent|excellent|perfect|best|beautiful|lovely|genius)$/, () => ["Thank you! You just made my day.", "That's kind of you. I had a good teacher: your records.", "Thank you! You're not bad yourself."], () => [], 1],
-    [/^(l+o+l+|ha(ha)+h?|he(he)+|lmao|rofl|very funny|so funny|thats funny)$/, () => ["Ha! Glad you smiled.", "Good, a shop needs some laughter."], () => [], 0, ['Tell me another joke', 'Tell me a story']],
+    [/^(l+o+l+|(ha)+h?|he(he)+|lmao|rofl|(very|so|too) funny|(that|this|it|that one|this one)( i)?(s| is| was) (a )?(very |so |really |too )?(funny|good joke|good one|hilarious)|(good|nice|funny) (joke|one))$/, () => ["Ha! Glad you smiled.", "Good, a shop needs some laughter."], () => [], 0, ['Tell me another joke', 'Tell me a story']],
+    [/^((please |can you |abeg )?(tell|give|say) (me |us )?)?(a |an |one |some |any |another |one more |more )*(funny )?jokes?( please| abeg)?$/, () => JOKES, () => ["Smile with the next customer. It's catching."], 0, ['Tell me another joke', 'Tell me a story']],
+    [/^(i am |im |am )?(so |very |a bit |still )?(confused|lost)$|^(i )?(dont|didnt|did not|do not|no) (get|understand) (it|that|this)$|^(it is |its |thats |that is )?not clear$/, () => ["Which part isn't clear? Tell me in a few words and I'll say it more simply.", "Let me try again. Which part should I explain?"], () => [], 0],
     [/^(wow|really|seriously|omg|chai|ehen|ah|aha|hmm+|interesting|are you sure|you sure|for real|na wa)$/, () => ["Yes! I only say what is in the records.", 'True. If something looks wrong, ask me about it another way and we can check it.'], () => [], 1],
     [/^(yes|yeah|yep|yea|sure|of course|alright|ok|okay|k|kk|cool|got it|i understand|understood|noted|no problem|fine then|oya|perfect then)( thanks| thank you)?$/, () => ["Good. What should we look at?", "Alright. I'm here when you need me."], () => [], 1],
     [/^(no|nope|nah|no thanks|no thank you|not now|not really|nothing|never ?mind|forget it|later|dont worry|leave it)$/, () => ["No problem. I'm here when you need me.", 'Alright. Just ask when you are ready.'], () => [], 0],
@@ -8467,6 +8499,99 @@
     [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['I keep our chat on this device for 3 months, for you alone.'], 0],
     [/^(who is your (boss|owner|favou?rite)|do you (like|love) me|do you (like|love) (us|working here)|whats your favou?rite (colou?r|food|thing|terminal))$/, () => ["I like everyone who logs their transactions on time. That includes you, I hope!"], () => [], 0],
   ];
+  // ---------- Emojis ----------
+  // A message that is only emojis is taken as the words it stands for, so it's answered as those words would be.
+  // A feeling decides first; anything else is called by its name. (With words beside them, the words do.)
+  // [the words it stands for, the emojis, what one of them means]
+  const EMOJI = [
+    ['haha', '😂🤣😆😹😅😄😁😜😝🤪🙈😸😛🤭🙃😏😈💀☠💩😼', 'laughing'],
+    ['thank you', '🙏🤝🙇', 'thank you'],
+    ['ok', '👍👌✅✔☑💯🆗🫡✌🙆', 'yes, all good'],
+    ['no', '👎❌🚫🙅✋🖐🛑⛔', 'no'],
+    ['hello', '👋🤗🙋🤙🫂👐🖖', 'hello'],
+    ['i love you', '❤😍🥰😘💕💖💗💙💚💛🧡💜🖤🤍🤎💞💓😻🫶😚❣💘💝💟♥💋💏💑😽😗😙🤟🌹💌🩷🩵🩶', 'love'],
+    ['i feel sad', '😢😭😔😞☹🙁😿💔😥😓😩😫🥺😦😧🥀🙍🥲', 'sad'],
+    ['i am angry', '😡😠🤬👿💢😤😾🙎🖕', 'angry'],
+    ['annoying', '😒🙄😑🤦', 'annoyed'],
+    ['i am tired', '😴🥱😪💤🫩', 'tired'],
+    ['i am sick', '🤒🤕🤢🤮🤧😷🥵🥶🥴😵', 'sick'],
+    ['i am stressed', '😰😨😟😣😖😬🫨🫠🫪', 'worried'],
+    ['i am hungry', '😋🤤🍔🍕🍛🍗🍲🍚', 'hungry'],
+    ['congratulations', '🎉🥳🎊🏆🥇🎂🍾', 'congratulations'],
+    ['well done', '👏💪🔥⭐🌟🙌👊✊🤛🤜🤘🤩✨💫🎖', 'well done'],
+    ['wow', '😮😱🤯😲😳👀😯🙀🫢🫣', 'surprised'],
+    ['i am happy', '😊🙂😀😃☺😇😌😎😉😺🥹', 'happy'],
+    ['i dont get it', '🤔😕❓❔🤷🧐🤨😐🫤😶🫥', 'not sure'],
+    ['good morning', '🌅🌄', 'good morning'],
+    ['good night', '🌙🌛🌜🛌', 'good night'],
+    ['amen', '🤲🤞📿', 'hoping for the best'],
+    ['how much did we make today', '💰💵💸🤑💴💳📈📊', 'money'],
+  ];
+  // Every other emoji: its picture, then its name. "-" takes no "a" and "=" takes "the".
+  const EMOJI_NAMES = {
+    help: '🏥hospital🚑ambulance🚒fire engine🚓police car🚔police car🚨-police lights🆘call for help⛑rescue helmet🔫gun💣bomb🔪knife🗡dagger🧯fire extinguisher⚠warning sign☢radiation sign☣biohazard sign🩸drop of blood👮police officer🧨firecracker💥explosion',
+    loss: '⚰coffin⚱funeral urn🪦gravestone',
+    faith: '🛐place of worship✝cross☦cross☪star and crescent🕉om sign☸wheel of dharma✡star of David🔯six-pointed star🕎menorah☯yin yang sign🪯khanda⛪church🕌mosque🕍synagogue🕋=Kaaba🛕temple⛩shrine👼angel🪔lamp of light',
+    star: '⛎Ophiuchus♈Aries♉Taurus♊Gemini♋Cancer♌Leo♍Virgo♎Libra♏Scorpio♐Sagittarius♑Capricorn♒Aquarius♓Pisces',
+    drink: '🥛glass of milk🍺beer🍻-two beers🥂-glasses raised🍷glass of wine🥃glass of drink🍸cocktail🍹cold drink🍶bottle of drink🍵cup of tea🥤cup with a straw☕cup of coffee🍼baby bottle🧃juice box🧉-mate tea🧋-bubble tea🫖teapot🫗-a drink being poured',
+    animal: '🐵monkey🙉monkey covering its ears🙊monkey covering its mouth🐽pig nose🐤chick🐣chick just hatched🐥chick🦖T-rex🦕dinosaur🐋whale🐅tiger🐄cow🐖pig🐁mouse🐕dog🐈cat🐇rabbit🐎horse🐡puffer fish🐐goat🐂bull🐃buffalo🐪camel🐫camel🐾-paw prints🐲dragon🐿squirrel🐞ladybird🦊fox🐼panda🕷spider🦏rhino🦛hippo🐛caterpillar🐝bee🕸spider web🐚sea shell🐆leopard🦣mammoth🦤dodo🦥sloth🦦otter🦧orangutan🦨skunk🦩flamingo🦫beaver🦬bison🦭seal🦮guide dog🪰fly🪱worm🪲beetle🪳cockroach🪶feather🪼jellyfish🪽wing🪿goose🫍orca🫎moose🫏donkey🪹empty nest🪺nest with eggs🦠germ🐶dog🐱cat🐭mouse🐹hamster🐰rabbit🐻bear🐨koala🐯tiger🦁lion🐮cow🐷pig🐸frog🦑squid🐙octopus🦐shrimp🦍gorilla🐒monkey🐔chicken🐧penguin🐦bird🦆duck🦅eagle🦉owl🦇bat🐺wolf🐗boar🐴horse🦄unicorn🦋butterfly🐌snail🐜ant🦗grasshopper🦂scorpion🦀crab🐍snake🦎lizard🐢turtle🐠tropical fish🐟fish🐬dolphin🦈shark🐳whale🐊crocodile🦓zebra🦌deer🦒giraffe🐘elephant🐏ram🐑sheep🐀rat🐓rooster🦃turkey🕊dove🐩poodle🦔hedgehog🦝raccoon🦙llama🦘kangaroo🦡badger🦢swan🦚peacock🦜parrot🦞lobster🦟mosquito🐉dragon',
+    food: '🍖piece of meat🍳fried egg🍤fried prawn🦪oyster🧄-garlic🧅onion🧆falafel🧇waffle🧈-butter🫐-blueberries🫑green pepper🫒olive🫓flatbread🫔tamale🫕fondue🫘-beans🫚-ginger🫛pea pod🫜root vegetable🌰nut🍴fork and knife🍽plate with a fork and knife🥄spoon🥢-chopsticks🧂-salt🥡takeaway box🥣bowl and spoon🥘pan of food🍜bowl of noodles🍝-spaghetti🍙rice ball🍘rice cracker🍢-food on a stick🍡-sweets on a stick🍧-shaved ice🍨-ice cream🍦-ice cream🍰piece of cake🍮custard🍯pot of honey🌭hot dog🍟-chips🍞-bread🥖-bread🥬-green vegetables🥗salad🍑peach🍍pineapple🍠sweet potato🥜-peanuts🍇-grapes🍒-cherries🍩doughnut🍫bar of chocolate🍬sweet🍭lollipop🍿-popcorn🥓-bacon🧀-cheese🌽-corn🥦-broccoli🥩steak🥞-pancakes🥙stuffed flatbread🥫tin of food🍱lunch box🍣-sushi🍥fish cake🥯bagel🌶hot pepper🥝kiwi fruit🍆garden egg🍏green apple🍎apple🍐pear🍊tangerine🍋lemon🍌banana🍉watermelon🍓strawberry🍈melon🥥coconut🥭mango🥑avocado🍅tomato🥒cucumber🥕carrot🥔potato🥐croissant🥨pretzel🥚egg🥪sandwich🌮taco🌯burrito🥠fortune cookie🥧pie🧁cupcake🥮moon cake🥟dumpling🍪cookie',
+    weather: '☀=sun🌞=sun🌤-sun and a small cloud⛅-sun and cloud🌥-sun behind a cloud🌦-sun and rain☁cloud🌧-rain⛈-thunder and rain🌩-lightning⚡-lightning❄snowflake🌨-snow⛄snowman☃snowman🌬-wind💨-wind🌪tornado🌫-fog🌁-fog☂umbrella☔umbrella in the rain⛱sun umbrella🌂umbrella🌈rainbow🌡thermometer🌀storm',
+    nature: '🌎=world🌍=world, with Africa in front🌏=world🌕full moon🌖=moon🌗half moon🌘=moon🌑new moon🌒=moon🌓half moon🌔=moon🌚=moon🌝full moon☄comet🪐planet💧drop of water💦-splashes of water🌊wave of the sea🌌=night sky🌠shooting star🍃-leaves🍂-fallen leaves🍁maple leaf🌾-rice in the field🌿-herbs☘shamrock🌳tree🌲tree🌴palm tree🌵cactus🌱young plant🌸blossom🌼flower🌺flower🎍-bamboo🎋decorated tree💐bunch of flowers💮flower🏵flower badge🪴potted plant🪵-wood🪷lotus flower🪸-coral🪻hyacinth🪾bare tree🪨rock🍄mushroom🎃pumpkin with a face🎄Christmas tree🌻sunflower🌷tulip🍀four-leaf clover',
+    place: '🏠house🏡house with a garden🏘-houses🏚broken house🏢-offices🏬big shop🏪shop🏣post office🏤post office🏦bank🏨hotel🏩hotel💒wedding chapel🏫school🏛public building🏰castle🏯castle🏟stadium🗽=Statue of Liberty🗼tower🏭factory⛲fountain⛰mountain🏔mountain with snow🗻mountain🌋volcano🗾map of Japan🏕campsite⛺tent🏞park🛣motorway🛤railway line🏜desert🏖beach🏝island🌇=city at sunset🌆=city in the evening🏙city🌃=city at night🌉bridge at night🎑-moon viewing🛖hut🏗building site🎪circus tent🚏bus stop🚉railway station⛽fuel station🎡big wheel🎢roller coaster🎠merry-go-round🏧cash machine💈barber pole',
+    travel: '🚗car🚙car🚘car🚕taxi🚖taxi🚌bus🚍bus🚎bus🚐minibus🏎racing car🚚delivery van🚛lorry🚜tractor🛴scooter🏍motorcycle🛵motorbike🚲bicycle🚡cable car🚠cable car🚟hanging railway🚃train carriage🚋tram car🚝train🚄fast train🚅fast train🚈train🚞mountain train🚂steam train🚆train🚇underground train🚊tram🛸flying saucer🚁helicopter🛩small plane✈plane🛫plane taking off🛬plane landing⛵sailing boat🛥motor boat🚤speedboat⛴ferry🛳ship🚢ship🚀rocket🛰satellite💺seat🛶canoe⚓anchor🚧-road works🚦-traffic lights🚥-traffic lights🛺keke🛻pick-up truck🛞wheel🛟life ring🧳suitcase🗺map🧭compass',
+    sport: '🎱pool ball🏓-table tennis⛳-golf🎿-skis🏹bow and arrow🎣fishing rod🥅goal🥌curling stone🛷sledge🏈American football⚽football🎽running vest🥍-lacrosse🏑-hockey🏒-ice hockey🏏-cricket🏉rugby ball🎾tennis ball🏀basketball🎯target, hit in the middle🎲dice🎰slot machine🎮video game👾game monster♟chess piece🧩jigsaw puzzle🃏joker🀄mahjong tile🎴playing card♠spade♣club♦diamond🎳-bowling🏁finish flag🤿diving mask🛼roller skate🪀yo-yo🪁kite🪂parachute🪃boomerang🛝slide🥋karate suit⚾baseball🥎softball🏐volleyball🥏flying disc🏸badminton⛸ice skate🛹skateboard🥊boxing glove',
+    music: '🎤microphone🎧-headphones🎼-sheet music🎹piano🥁drum🎷saxophone🎺trumpet🎸guitar🎻violin🎵-music🎶-music📻radio🎙microphone🪇-maracas🪈flute🪉harp🪊trombone🪕banjo🪗accordion🪘drum💃woman dancing🕺man dancing👯-people dancing🪩disco ball',
+    body: '👂ear🦻ear with a hearing aid👃nose👁eye🧠brain🦷tooth👅tongue👄mouth🫦-lips🦶foot🦵leg👣-footprints🫀heart🫁-lungs🦴bone🦾metal arm🦿metal leg☝finger pointing up👆finger pointing up👇finger pointing down👈finger pointing left👉finger pointing right🫵finger pointing at me✍-writing🤳selfie💅-painted nails🤏small amount🤌-pinched fingers🫱open hand🫲open hand🫳hand🫴open hand🤚raised hand🫰-fingers crossed🫷hand saying stop🫸hand saying stop🫆fingerprint',
+    person: '👤person👥-two people🗣person talking👶baby🧒child👦boy👧girl🧑person👨man👩woman👱person with fair hair🧔man with a beard🧓older person👴old man👵old woman👲man in a cap🧕woman in a headscarf👳person in a turban👷builder💂guard🕵detective🦸superhero🦹villain🤶Mother Christmas🎅Father Christmas🧙wizard🧝elf🧛vampire🧟zombie🧞genie🧜mermaid🧚fairy🤰pregnant woman🫃pregnant person🫄pregnant person🤱mother feeding her baby👸princess🤴prince🫅person in a crown👰bride🤵groom🏃person running🚶person walking🧍person standing🧎person kneeling🧏deaf person👫couple👬-two men👭-two women💁person helping💇haircut💆head massage🧖person in a steam bath👪family🥷ninja🥸person in disguise🤠cowboy🤓clever face🤥person telling a lie🤫-a secret🤐-sealed lips🤡clown👹monster👺monster👻ghost👽alien🤖robot🧌troll🫈hairy monster🏌golfer⛷skier🏂snowboarder🤺fencer🤼-wrestlers🤸person doing a cartwheel🤾handball player🚣person rowing🧗climber🏊swimmer🤽water polo player🧘person sitting calmly🏄surfer🛀person having a bath⛹basketball player🏋weight lifter🚴cyclist🚵cyclist🏇horse race🕴man in a suit🤹juggler🗿stone face🦰-red hair🦱-curly hair🦲bald head🦳-white hair',
+    clothes: '🧥coat🥼lab coat👚blouse👕T-shirt👖-jeans👔shirt and tie👗dress👙bikini👘kimono💄lipstick🥿flat shoe👠high-heeled shoe👡sandal👢boot👞shoe👟trainer🥾boot🧦-socks🧤-gloves🧣scarf👒hat🎩top hat🧢cap🎓graduation cap👑crown🎒school bag👝small bag👛purse👜handbag💼briefcase👓-glasses🕶-sunglasses🥽-goggles💍ring🥻sari🩰-ballet shoes🩱swimsuit🩲-pants🩳-shorts🩴slipper🦺safety vest🪖army helmet🪮comb🪭hand fan',
+    sign: '🔢-numbers☮peace sign🆔ID⚛atom📴-phone off📳-vibrate✴star✳star❇sparkle🆚-versus🈴sign in Japanese🈳sign in Japanese🈹sign in Japanese🈶sign in Japanese🈚sign in Japanese🈸sign in Japanese🈺sign in Japanese🈷sign in Japanese🈵sign in Japanese🈲sign in Japanese🈯sign in Japanese🈂sign in Japanese🈁sign in Japanese🉑sign in Japanese🉐sign in Japanese㊙sign in Japanese㊗sign in Japanese🅰-blood type A🅱-blood type B🆎-blood type AB🅾-blood type O🆑clear sign📛name badge⭕circle♨hot spring🚷-no walking🚯-no litter🚳-no bicycles🚱-not for drinking🔞-over 18 only📵-no phones❗exclamation mark❕exclamation mark‼-two exclamation marks⁉-a question and an exclamation mark🔅-low brightness🔆-high brightness🔱trident⚜lily sign〽wavy mark🚸-children crossing🔰beginner sign♻recycling sign❎cross in a box💠diamond shape➿double loop🌐=internetⓂ-the letter M🛂-passport control🛃-customs🛄-baggage🛅-left baggage♿wheelchair🚭-no smoking🚾toilet sign🅿parking sign🚰-drinking water🚹-the men’s sign🚺-the women’s sign🚼baby sign🚻toilet sign🚮litter bin🎦cinema sign📶-network bars🆖-no good🆙-up🆒-cool🆕-new🆓-free🔟-10⏏eject button▶play button⏸pause button⏭next button⏹stop button⏺record button⏯play or pause button⏮previous button⏩-fast forward⏪-rewind🔀-shuffle🔁-repeat🔂-repeat once◀back button🔼-up🔽-down⏫-up, fast⏬-down, fast➡arrow to the right⬅arrow to the left⬆arrow up⬇arrow down↗arrow going up↘arrow going down↙arrow going down↖arrow going up↕-up and down↔-left and right🔄-refresh↪arrow turning right↩arrow turning back⤴arrow turning up⤵arrow turning downℹ-information🔤-letters🔡-small letters🔠-capital letters🔣-symbols〰wavy line➰loop🔃-refresh➕plus sign➖minus sign➗division sign✖times sign🟰equals sign♾-forever💲dollar sign💱-changing money©copyright sign®registered sign™trademark sign🔚-end🔙-back🔛-on🔝-top🔜-soon🔘button🔈speaker🔉speaker🔊loud speaker🔇-sound off📣megaphone📢loudspeaker🔔bell🔕-bell off💭thought🗯loud word💬message🗨message♀female sign♂male sign⚕medical sign⚧transgender sign🛗lift🛜-Wi-Fi🪧placard🏴black flag🏳white flag🚩red flag🎌-crossed flags🪬hand of protection🫟splash🫯fight🛘landslide',
+    shape: '⚪white circle⚫black circle🔴red circle🔵blue circle🟠orange circle🟡yellow circle🟢green circle🟣purple circle🟤brown circle🟥red square🟦blue square🟧orange square🟨yellow square🟩green square🟪purple square🟫brown square🔸orange diamond🔹blue diamond🔶orange diamond🔷blue diamond🔺red triangle🔻red triangle▪black square▫white square⬛black square⬜white square◼black square◻white square◾black square◽white square🔲square button🔳square button',
+    money: '💶-euros💷-pounds🧾receipt📒ledger🪙coin💹rising chart📉falling chart🏷price tag🛍-shopping bags🛒shopping trolley💎precious stone🧧red envelope',
+    object: '🎟ticket🎫ticket🎭theatre mask🎨-paint and a brush🎬film clapper🎗ribbon🏅medal🥈silver medal🥉bronze medal📱phone📲phone ringing⌨keyboard🖥computer🖱computer mouse🖲trackball🕹joystick🗜clamp💽disc💾floppy disk💿CD📀DVD📼video tape📸camera🎥film camera📽projector🎞-film📞phone☎phone📟pager📠fax machine📺TV🎚slider🎛-control knobs⏲timer🕰clock⏳hourglass⌛hourglass📡satellite dish🔋battery🔌plug💡light bulb🔦torch🕯candle🗑dustbin🛢drum of oil⚖scale🧰toolbox🔧spanner⚒-tools🛠-tools⛏pickaxe🔩nut and bolt⚙gear🧱brick⛓chain⚔-swords🛡shield🚬cigarette🏺clay pot🔮crystal ball🧿blue charm⚗lab flask🕳hole🧬-DNA🧫lab dish🧻-toilet paper🚽toilet🚿shower🛁bathtub🧼-soap🧴bottle of lotion🗝old key🛋sofa🛏bed🛎service bell🖼picture🎏-flags🎁gift🎎-dolls🎐wind chime🏮lantern✉letter📩envelope📨envelope📧-email📮postbox📪mailbox📫mailbox📬mailbox📭mailbox📦parcel📯horn📥inbox📤outbox📃page📑-pages📄page📅calendar📆calendar🗓calendar📇card index🗃box of files🗳ballot box🗄filing cabinet🗒notepad📁folder📂folder🗂-folders🗞newspaper📓notebook📕book📗book📘book📙book📔notebook📚-books📖open book🧷safety pin📎paper clip🖇-paper clips✂-scissors📐set square📏ruler📌pin📍location pin🔐lock and key🔒lock🔓open lock🔏lock and pen🖊pen🖋pen✒pen📝note📋clipboard✏pencil🖍crayon🖌paintbrush🔍magnifying glass🔎magnifying glass🎆-fireworks🎇sparkler🦯walking stick🦼wheelchair🦽wheelchair🧊ice block🩻X-ray🩼crutch🪄magic wand🪅piñata🪆nesting doll🪎treasure chest🪏shovel🪑chair🪒razor🪓axe🪚saw🪛screwdriver🪜ladder🪝hook🪞mirror🪟window🪠plunger🪡needle🪢knot🪣bucket🪤mousetrap🪥toothbrush🪪ID card🪫low battery🫙jar🫧-bubbles💊tablet💉injection🧶ball of wool🧵-thread🧮calculator🩺stethoscope🩹plaster🔨hammer🔑key🚪door🧹broom🧽sponge🧺basket🎈balloon🎀ribbon📰newspaper📜scroll🔗chain link🔖bookmark⌚watch⏱stopwatch⏰alarm clock🖨printer📷camera📹video camera💻laptop🧲magnet🔭telescope🔬microscope🧪test tube🧸teddy bear'
+  };
+  // Several people or things joined into one, and what else they come to mean together.
+  const EMOJI_WHOLE = { '😮\u200d💨': 'i am tired', '😵\u200d💫': 'i am stressed', '😶\u200d🌫': 'i dont get it', '🙂\u200d↔': 'no', '🙂\u200d↕': 'ok', '🏳\u200d🌈': '-rainbow flag', '🏴\u200d☠': '-pirate flag', '🐻\u200d❄': '-polar bear', '🐈\u200d⬛': '-black cat', '🐦\u200d⬛': '-black bird', '🐕\u200d🦺': '-service dog', '🐦\u200d🔥': '-phoenix', '🍋\u200d🟩': '-lime', '🍄\u200d🟫': '-brown mushroom', '⛓\u200d💥': '-broken chain' };
+  const EMOJI_JOBS = { '⚕': 'health worker', '🌾': 'farmer', '🍳': 'cook', '🎓': 'graduate', '🎤': 'singer', '🏫': 'teacher', '🏭': 'factory worker', '💻': 'computer worker', '💼': 'office worker', '🔧': 'mechanic', '🔬': 'scientist', '🎨': 'artist', '🚒': 'firefighter', '✈': 'pilot', '🚀': 'astronaut', '⚖': 'judge', '🍼': 'parent feeding a baby', '🎄': 'Father Christmas' };
+  const EMOJI_LINES = {
+    animal: ['Nice to see one here.', 'That made me smile.'], food: ["Don't work on an empty stomach.", 'Now everybody is thinking of food.'], drink: ['Cheers! Drink some water too.', 'Enjoy it.'],
+    weather: ['I hope it is kind to our customers today.', 'Keep the terminals dry and out of the sun.'], nature: ['Beautiful.', 'Lovely.'], place: ['A good one.', 'I know that one.'], travel: ['Safe journey, if you are going anywhere.', 'Travel safely.'],
+    sport: ['Enjoy the game.', 'May the best side win.'], music: ['A little music helps the day along.', 'Enjoy it. Not too loud for the customers.'], person: ['Nice.', 'I see.'], job: ['Respect to everyone who works hard.', 'Good work deserves respect.'], clothes: ['Looking good.', 'Nice one.'],
+    star: ['A star sign.'], faith: ['Peace to you.'], loss: ["I'm sorry if you have lost someone. Take your time."], help: ['If someone is in danger, leave the money, get safe, and call 112.'], flag: ['Greetings to everyone there.', 'A good country to know.'], clock: ['Time is money.', 'Noted.'],
+    money: ['I can help with that. Ask me about today, a report or who owes.', 'Good. Shall we look at the figures?'], other: ['What can I do for you?', 'Tell me in a few words what you need.'],
+  };
+  const EMOJI_BIT = /\p{RI}{2}|\p{Extended_Pictographic}[\ufe0f\p{EMod}\u{E0020}-\u{E007F}]*(?:\u200d\p{Extended_Pictographic}[\ufe0f\p{EMod}]*)*/gu;
+  let emojiKnown = null;
+  // What one emoji is: { say, means } for a feeling, or { name, kind } for a thing.
+  function emojiIs(bit){
+    const c = bit.replace(/[\ufe0f\p{EMod}]/gu, ''), mood = w => { const m = EMOJI.find(([s]) => s === w); return m && { say: m[0], means: m[2] }; }, all = [...c];
+    if(/^\p{RI}{2}$/u.test(c)){ const code = all.map(x => String.fromCharCode(x.codePointAt(0) - 0x1F1E6 + 65)).join(''); let n = ''; try{ n = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(code); }catch(e){} return n ? { name: `the flag of ${n}`, kind: 'flag' } : null; }
+    if(/[\u{E0020}-\u{E007F}]/u.test(c)){ const n = { gbeng: 'England', gbsct: 'Scotland', gbwls: 'Wales' }[all.slice(1).map(x => String.fromCharCode(x.codePointAt(0) - 0xE0000)).join('').replace(/[^a-z]/g, '')]; return n ? { name: `the flag of ${n}`, kind: 'flag' } : null; }
+    const an = n => n[0] === '-' ? n.slice(1) : n[0] === '=' ? `the ${n.slice(1)}` : `${/^(?!uni|eu)[aeiou]|^X-/i.test(n) ? 'an' : 'a'} ${n}`;
+    const whole = EMOJI_WHOLE[c]; if(whole) return whole[0] === '-' ? { name: an(whole.slice(1)), kind: /flag/.test(whole) ? 'other' : 'animal' } : mood(whole);
+    if(c.includes('\u200d')){ const l = c.split('\u200d'); if(l.includes('❤')) return mood('i love you'); if(l.length > 1 && l.every(x => /[👨👩👧👦🧑🧒]/u.test(x))) return { name: 'a family', kind: 'person' }; const job = EMOJI_JOBS[l[1]]; if(job && /[👨👩🧑]/u.test(l[0])) return { name: an(job), kind: 'job' }; }
+    const n = c.codePointAt(0), hit = EMOJI.find(([, l]) => l.includes(all[0])); if(hit) return { say: hit[0], means: hit[2] };
+    if(n >= 0x1F550 && n <= 0x1F567) return { name: n < 0x1F55C ? `${n - 0x1F54F} o'clock` : `half past ${n - 0x1F55B}`, kind: 'clock' };
+    if(!emojiKnown){ emojiKnown = new Map(); for(const k in EMOJI_NAMES) for(const m of EMOJI_NAMES[k].matchAll(/(\p{Extended_Pictographic})([^\p{Extended_Pictographic}]+)/gu)) emojiKnown.set(m[1], [m[2], k]); }
+    const x = emojiKnown.get(all[0]); return x ? { name: an(x[0]), kind: x[1] } : null;
+  }
+  const emojiBits = q => [...new Set(q.match(EMOJI_BIT) || [])];
+  function emojiSay(q){
+    if(/[\p{L}\p{N}]/u.test(q) || !emojiBits(q).length) return null;
+    const felt = emojiBits(q).map(emojiIs).find(x => x && x.say); return felt ? felt.say : '?';
+  }
+  // Things are named: "A cow and a rooster!"
+  function emojiTell(q){
+    const l = emojiBits(q).map(emojiIs).filter(x => x && x.name), names = [...new Set(l.map(x => x.name))].slice(0, 3); if(!names.length) return '';
+    const said = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0], kind = EMOJI_LINES[l[0].kind] ? l[0].kind : 'other';
+    return `${said[0].toUpperCase()}${said.slice(1)}! ${chatOne('emoji ' + kind, EMOJI_LINES[kind])}`;
+  }
+  // "What does 🫠 mean?"
+  function emojiMeans(q){
+    const bits = emojiBits(q).slice(0, 4), words = q.replace(EMOJI_BIT, ' ').toLowerCase().replace(/[^a-z ]/g, '').trim();
+    if(!bits.length || !/^(please |pls )?(what|whats|wetin|explain|tell me|the meaning|meaning)\b/.test(words) || !/^(please|pls|what|whats|wetin|explain|tell|me|the|meaning|means?|does|do|did|is|are|be|this|that|these|those|emojis?|of|a|an|and|by|sign|face|it|for|about| )+$/.test(words)) return '';
+    return bits.map(b =>{ const x = emojiIs(b); return !x ? `I don't know ${b} yet.` : x.say ? `${b} means "${x.means}".` : `${b} is ${x.name}.`; }).join(' ');
+  }
   // ---------- Remarks ----------
   // "People are wicked!" isn't a question. It's answered as a person would, with what was being talked about in mind.
   const BAD_FOLK = '(so |very |just |really |too |all |full of )*(wicked(ness)?|bad|evil|heartless|ungrateful|selfish|dishonest|shameless|stubborn|difficult|annoying|terrible|horrible|mean|rude|greedy|liars?|thieves|thief|crooks|fraudsters|criminals|cheats|wahala|trouble|not (good|nice|fair|honest|serious|trustworthy)|not to be trusted|funny|something else|like (this|that))';
@@ -11966,10 +12091,13 @@
   }
   const lastHere = u => u === ALL ? (l => `${l.length} staff${l.some(isLive) ? `, ${l.filter(isLive).length} online` : ''}`)(remindTeam()) : isLive(u) ? 'online' : (presence[u] || {}).lastSeenMs ? `last seen ${stampText(presence[u].lastSeenMs)}` : '';
   // Who to chat with, at the top: Ledger, then each person, with how many of theirs are not read yet.
+  // How many messages wait to be read: from one person, or from everybody, which the chat button shows.
+  const unread = u => passedOn().filter(x => !u || chatOf(x) === u).length;
   function drawTabs(){
     const el = $('#askTabs'), who = chatWho().filter(u => u && u !== currentUser.uid), on = chatWith && chatWith.to; if(role === 'owner' && who.length > 1) who.unshift(ALL); if(on && !who.includes(on)) who.push(on);
+    who.sort((a, b)=> (b !== on && unread(b) > 0) - (a !== on && unread(a) > 0)); // whoever waits to be read comes first, where they are seen
     const many = role === 'owner' && shopList().filter(s => !shopOff(s)).length > 1;
-    const html = who.length || many ? (many ? `<button type="button" data-tab-shop="1" aria-haspopup="dialog" aria-label="Shop: ${escapeHtml(shopNameOf(bizId))}. Change shop">${SHOP_ICON}<span>${escapeHtml(shopNameOf(bizId))}</span><b aria-hidden="true">▾</b></button>` : '') + [['', 'Ledger'], ...who.map(u => [u, withName(u)])].map(([u, name]) =>{ const n = u && u !== on ? passedOn().filter(x => chatOf(x) === u).length : 0; return `<button type="button" data-tab="${escapeHtml(u)}" aria-pressed="${u === (on || '')}">${u ? '' : THINK_ICON}<span>${escapeHtml(name)}</span>${n ? `<i aria-label="${n} not read">${n}</i>` : ''}</button>`; }).join('') : '';
+    const html = who.length || many ? (many ? `<button type="button" data-tab-shop="1" aria-haspopup="dialog" aria-label="Shop: ${escapeHtml(shopNameOf(bizId))}. Change shop">${SHOP_ICON}<span>${escapeHtml(shopNameOf(bizId))}</span><b aria-hidden="true">▾</b></button>` : '') + [['', 'Ledger'], ...who.map(u => [u, withName(u)])].map(([u, name]) =>{ const n = u && u !== on ? unread(u) : 0; return `<button type="button" data-tab="${escapeHtml(u)}" aria-pressed="${u === (on || '')}">${u ? '' : THINK_ICON}<span>${escapeHtml(name)}</span>${n ? `<i aria-label="${n} not read">${n > 99 ? '99+' : n}</i>` : ''}</button>`; }).join('') : '';
     if(el._html !== html){ const x = el.scrollLeft; el.innerHTML = el._html = html; el.scrollLeft = x; const b = el.querySelector('[aria-pressed="true"]'); if(b && el._on !== on){ el._on = on; el.scrollLeft = b.offsetLeft - 60; } }
     el.hidden = !html; $('#sheet').classList.toggle('has-tabs', !!html);
   }
@@ -12353,6 +12481,7 @@
     askLog.push({ me: true, text: q, ...(rep ? { quote: rep } : {}) }); askBusy = true; askAt = Date.now(); draw();
     const teaching = askLog.length > 1 && askLog[askLog.length - 2].teach;
     if(teaching && role === 'owner' && !/^(cancel|no|never ?mind|stop|leave it)$/i.test(q)){ askBusy = false; askOffer = askMissed = null; const ok = teachSave(teaching, q); askLog.push({ text: ok ? 'Thank you. I know that one now, and so do your staff.' : 'I need a few words for the answer.', lines: ok ? [`${teaching}: ${q}`] : [], next: ok ? ['Teach Ledger more', ...ASK_START.slice(0, 2)] : [], ...(ok ? {} : { teach: teaching }) }); return draw(); }
+    const face = teaching ? null : emojiSay(q); if(face && face !== '?') q = face;
     const opened = askLog.length > 1 && askLog[askLog.length - 2].talk;
     if(opened && /^(not now|no|nope|nah|no thanks|no thank you|not today|later|maybe later|i am busy|im busy)$/.test(askWords(q).join(' '))){ askBusy = false; askOffer = null; askLog.push({ text: chatOne('later', ['No problem. I am here when you need me.', 'All right. Call me any time.', 'Okay. Carry on, I am here.']), lines: [], next: (role === 'owner' ? ASK_START : STAFF_START).slice(0, 3), quiet: true }); return draw(); }
     if(askOffer && askYes(q)) q = askOffer;
@@ -12361,7 +12490,8 @@
     const meant = askMeant(q), typed = q; q = meant.q;
     if(meant.learnt && role === 'owner') teachSave(meant.learnt, `${meant.learnt} means ${q}`);
     if(meant.undo && role === 'owner' && (settings.taught || []).some(t => teachKey(t.q) === teachKey(meant.undo) && guessMeans(t))){ settings.taught = settings.taught.filter(t => teachKey(t.q) !== teachKey(meant.undo)); saveSettings(); }
-    let special = chatAsk(typed) || chatRecall(typed) || (missed && await askAboutMissed(q, missed, still));
+    const means = teaching ? '' : emojiMeans(typed), named = face === '?' && emojiTell(typed);
+    let special = ((face === '?' || means) && { text: means || named || chatOne('face', ["I see it! I don't know that one yet, though. Tell me in words?", 'Nice one! What can I do for you?']), lines: [], next: (role === 'owner' ? ASK_START : STAFF_START).slice(0, 3), chat: true }) || chatAsk(typed) || chatRecall(typed) || (missed && await askAboutMissed(q, missed, still));
     if(meant.none){ special = { text: "Okay. I don't know that one yet.", lines: [], next: [], unknown: true }; askUnknown(meant.none, null, special); }
     const before = askLog.filter(m => m.me).slice(-2, -1)[0], wrong = before && !meant.undo && /^(no )?((thats|that is|this is|its|it is) (wrong|(not|in) ?(correct|right|what i (meant|asked|want)))|you (dont|didnt|no) (understand|get)( me| it| my question)?|(youre|you are) not (making sense|understanding( me)?)|wrong( answer)?|not what i (meant|asked)( for)?)$/.test(askWords(q).join(' ')) && guessAnswer(before.text);
     if(wrong) special = { ...wrong, text: 'Sorry. What did you mean?', say: 'Tap one, or ask it another way.' };
@@ -12537,6 +12667,7 @@
   function drawMind(){
     const box = $('#mind'); if(!box) return;
     box.hidden = !role;
+    const wait = role && currentUser ? unread() : 0; $('#chatCount').hidden = !wait; $('#chatCount').textContent = wait > 9 ? '9+' : wait || ''; $('#mindBtn').setAttribute('aria-label', wait ? `Ask Ledger, ${wait} message${wait === 1 ? '' : 's'} not read` : 'Ask Ledger');
     if(!role){ mindOn = null; $('#mindCard').hidden = true; return; }
     // A report said to be missing has come in since (on weak internet it can arrive after the message): the message goes.
     if(mindOn && mindOn.note && /\|(missed|none):/.test(mindOn.note.key) && !bellItems.some(x => x.key === mindOn.note.key)) mindOn = null;
@@ -13224,7 +13355,7 @@
     $('#ownerPhoneLimit').textContent = isMasterAdmin() ? 'As master admin you can change this any time.'
       : phoneNext ? `Changed recently — you can change it again on ${longDate(phoneNext)}.` : 'Can be changed once every 3 months.';
     const phoneInput = $('#ownerPhoneInput');
-    if(document.activeElement !== phoneInput) phoneInput.value = formatPhone(bizMeta.ownerPhone || '');
+    if(document.activeElement !== phoneInput && $('#ownerPhoneActs').hidden) phoneInput.value = formatPhone(bizMeta.ownerPhone || '');
     showSaveButtons();
     $('#ownerEmailShown').value = (currentUser && currentUser.email) || bizMeta.ownerEmail || '';
     const emailNext = nextEmailDate(), left = 3 - emailTimes().length;
@@ -13304,42 +13435,56 @@
       if(was) logActivity('profile', `Email: ${was} → ${email}`);
     }catch(e){} // tried again the next time Ledger opens
   }
-  $('#bizNameInput').addEventListener('change', ()=>{
+  $('#bizNameBtn').addEventListener('click', ()=>{
     const input = $('#bizNameInput');
     const v = input.value.trim(), st = $('#bizNameStatus');
     st.className = 'status error'; st.textContent = '';
     if(!fb || role !== 'owner') return;
-    if(!v || v === bizName){ input.value = bizName; return; }
+    if(!v){ st.textContent = 'Enter your business name.'; input.focus(); return; }
+    if(v === bizName){ input.value = bizName; showSaveButtons(); return; }
     const was = bizName;
-    if(offlineBlock(st)){ input.value = bizName; return; }
+    if(offlineBlock(st)) return;
     const next = nextEditDate('nameChangedAt', NAME_EDIT_DAYS);
-    if(next){ input.value = bizName; st.textContent = `You can change your business name again on ${longDate(next)}.`; return; }
+    if(next){ input.value = bizName; showSaveButtons(); st.textContent = `You can change your business name again on ${longDate(next)}.`; return; }
     fb.updateDoc(fb.doc(fb.db, 'businesses', bizId), { name: v, nameChangedAt: fb.serverTimestamp() })
       .then(()=>{ if(input.value.trim() === v) input.classList.add('just-saved'); logActivity('profile', `Business name: ${was} → ${v}`); })
-      .catch(err => { input.value = bizName; st.textContent = 'Business name not saved: ' + err.message; });
+      .catch(err => { st.textContent = 'Business name not saved: ' + err.message; });
   });
   // The pencil is a tick once the new one is really saved, and a pencil again when it's tapped.
   ['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].forEach(id => ['focusin', 'click', 'input'].forEach(ev => $(id).addEventListener(ev, ()=>{
     $(id).classList.remove('just-saved'); if(id === '#bizNameInput') $('#bizNameStatus').textContent = '';
   })));
   // The owner's own name (their Team row) is kept on the business too, where the limit applies.
-  function renameOwner(input, v){
-    const current = teamNames[ownerId()] || '';
-    if(!v || v === current){ input.value = current; return; }
-    const next = nextEditDate('ownerNameChangedAt', NAME_EDIT_DAYS);
-    if(next){ input.value = current; setStatus(`You can change your name again on ${longDate(next)}.`, 'error'); return; }
+  function renameOwner(v){
     const batch = fb.writeBatch(fb.db);
     batch.update(fb.doc(fb.db, 'businesses', ownerId()), { ownerName: v, ownerNameChangedAt: fb.serverTimestamp() });
     batch.set(fb.doc(fb.db, 'businesses', ownerId(), 'staff', ownerId()), { name: v }, { merge: true });
-    batch.commit().then(()=> logActivity('profile', `Name: ${current || 'blank'} → ${v}`)).catch(err => { input.value = current; setStatus('Name not saved: ' + err.message, 'error'); });
+    return batch.commit();
   }
-  // Each Save shows only once there's something to save.
+  // Cancel and Save show only once there's something to save. Nothing is saved until Save is tapped.
   function showSaveButtons(){
-    $('#ownerPhoneBtn').hidden = normalizePhone($('#ownerPhoneInput').value) === normalizePhone(bizMeta.ownerPhone || '');
-    $('#ownerUsernameBtn').hidden = $('#ownerUsernameInput').value.trim() === ownerUsername;
+    $('#bizNameActs').hidden = $('#bizNameInput').value.trim() === bizName;
+    $('#ownerPhoneActs').hidden = normalizePhone($('#ownerPhoneInput').value) === normalizePhone(bizMeta.ownerPhone || '');
+    $('#ownerUsernameActs').hidden = $('#ownerUsernameInput').value.trim() === ownerUsername;
   }
-  [['#ownerPhoneInput', '#ownerPhoneStatus'], ['#ownerUsernameInput', '#ownerUsernameStatus']].forEach(([input, status]) =>
-    $(input).addEventListener('input', ()=>{ $(status).textContent = ''; showSaveButtons(); }));
+  const EDITS = [['bizName', () => bizName], ['ownerPhone', () => formatPhone(bizMeta.ownerPhone || '')], ['ownerUsername', () => ownerUsername]];
+  function editKeys(e, save, cancel, on){
+    if(!on || e.isComposing) return;
+    if(e.key === 'Enter'){ e.preventDefault(); save(); }
+    if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); cancel(); }
+  }
+  EDITS.forEach(([id, was]) =>{
+    const input = $(`#${id}Input`), cancel = ()=>{ input.value = was(); $(`#${id}Status`).textContent = ''; showSaveButtons(); };
+    input.addEventListener('input', ()=>{ $(`#${id}Status`).textContent = ''; showSaveButtons(); });
+    input.addEventListener('keydown', e => editKeys(e, ()=> $(`#${id}Btn`).click(), cancel, !$(`#${id}Acts`).hidden));
+    $(`#${id}Cancel`).addEventListener('click', cancel);
+  });
+  function dropEdits(){
+    if(role !== 'owner') return;
+    EDITS.forEach(([id, was]) =>{ if(!$(`#${id}Acts`).hidden){ $(`#${id}Input`).value = was(); $(`#${id}Status`).textContent = ''; } });
+    showSaveButtons();
+    if(teamDrafts.size || teamNotes.size || teamSaved.size){ teamDrafts.clear(); teamNotes.clear(); teamSaved.clear(); if(document.activeElement && document.activeElement.matches('.team-name-input')) document.activeElement.blur(); renderTeamUI(); }
+  }
   $('#ownerPhoneBtn').addEventListener('click', async ()=>{
     if(!fb || role !== 'owner') return;
     const st = $('#ownerPhoneStatus'); const input = $('#ownerPhoneInput');
@@ -13348,7 +13493,7 @@
     if(phone === normalizePhone(bizMeta.ownerPhone || '')){ st.className = 'status'; st.textContent = 'That\'s already your phone number.'; return; }
     if(!validPhone(phone)){ st.textContent = 'Enter a valid phone number, e.g. 0803 123 4567.'; return; }
     const next = nextEditDate('phoneChangedAt', PHONE_EDIT_DAYS);
-    if(next){ st.textContent = `You can change your phone number again on ${longDate(next)}.`; input.value = formatPhone(bizMeta.ownerPhone || ''); return; }
+    if(next){ st.textContent = `You can change your phone number again on ${longDate(next)}.`; input.value = formatPhone(bizMeta.ownerPhone || ''); showSaveButtons(); return; }
     if(offlineBlock(st)) return;
     const block = await activeBlock(blockKeyPhone(phone));
     if(block){ st.textContent = 'That phone number can\'t be used on Ledger.'; return; }

@@ -524,13 +524,13 @@ function sideAware(p){
   await op.click('#legacyRecopyBtn');
   check('recopy picks up an entry logged on the old version', await until(async()=> /Copied 1 missing entry/.test(await op.textContent('#legacyStatus'))), await op.textContent('#legacyStatus'));
   check('...and the box goes away once everything is copied', await until(async()=> !(await op.isVisible('#legacySection')), 10000));
-  await op.fill('#bizNameInput', 'Triumph Ventures Ltd'); await op.dispatchEvent('#bizNameInput', 'change');
+  await op.fill('#bizNameInput', 'Triumph Ventures Ltd'); await op.click('#bizNameBtn');
   const boxIcon = (p, id) => p.$eval(id, e => { const i = getComputedStyle(e).backgroundImage; return i.includes('circle') ? 'tick' : i.includes('path') ? 'pencil' : 'none'; });
   check('...and its box has a green tick once it is saved', await until(async()=> await boxIcon(op, '#bizNameInput') === 'tick'), await boxIcon(op, '#bizNameInput'));
   await op.click('#bizNameInput'); check('...a pencil again when it is tapped, as on the phone number and username', (await Promise.all(['#bizNameInput', '#ownerPhoneInput', '#ownerUsernameInput'].map(i => boxIcon(op, i)))).join() === 'pencil,pencil,pencil');
   check('owner can rename the business', await until(async()=> /^Triumph Ventures Ltd · /.test(await op.textContent('#whoLabel'))), await op.textContent('#whoLabel'));
   check("salesperson sees the new business name", await until(async()=> /^Triumph Ventures/.test(await sp.textContent('#whoLabel'))), await sp.textContent('#whoLabel'));
-  await op.fill('#bizNameInput', 'Triumph Ventures'); await op.dispatchEvent('#bizNameInput', 'change');
+  await op.fill('#bizNameInput', 'Triumph Ventures'); await op.click('#bizNameBtn');
   await until(async()=> /^Triumph Ventures · /.test(await op.textContent('#whoLabel')));
   await leaveSettings(op);
 
@@ -1011,7 +1011,7 @@ function sideAware(p){
 
   // ---------- the owner's own username ----------
   await op.click('#settingsToggle');
-  check('Save username only shows once it is changed', !(await op.isVisible('#ownerUsernameBtn')) && !(await op.isVisible('#ownerPhoneBtn')));
+  check('Save username only shows once it is changed', !(await op.isVisible('#ownerUsernameBtn')) && !(await op.isVisible('#ownerPhoneBtn')) && !(await op.isVisible('#bizNameBtn')));
   await op.fill('#ownerUsernameInput', 'uche'); await op.click('#ownerUsernameBtn');
   check("owner can't take a salesperson's username", await until(async()=> /already taken/.test(await op.textContent('#ownerUsernameStatus'))), await op.textContent('#ownerUsernameStatus'));
   await op.fill('#ownerUsernameInput', 'no good!'); await op.click('#ownerUsernameBtn');
@@ -1175,10 +1175,10 @@ function sideAware(p){
   await ap.click('#settingsToggle'); await until(()=> ap.isVisible('#bizNameInput'));
   check('her email is shown, with a button to change it, once a year', (await ap.isVisible('#emailChangeBtn')) && /once a year/.test(await ap.textContent('#ownerEmailLimit')) && (await ap.$eval('#ownerEmailShown', e=> e.disabled && e.value)) === 'ada@test.com');
   check('her phone number is shown', (await ap.inputValue('#ownerPhoneInput')) === '0803 123 4567', await ap.inputValue('#ownerPhoneInput'));
-  await ap.fill('#bizNameInput', 'Ada Stores Ltd'); await ap.dispatchEvent('#bizNameInput', 'change');
+  await ap.fill('#bizNameInput', 'Ada Stores Ltd'); await ap.click('#bizNameBtn');
   check('Ada renames her business once', await until(async()=> /^Ada Stores Ltd · /.test(await ap.textContent('#whoLabel'))), await ap.textContent('#whoLabel'));
   check('...after which it says when she can next change it', await until(async()=> /you can change it again on/.test(await ap.textContent('#bizNameLimit'))), await ap.textContent('#bizNameLimit'));
-  await ap.fill('#bizNameInput', 'Ada Again'); await ap.dispatchEvent('#bizNameInput', 'change');
+  await ap.fill('#bizNameInput', 'Ada Again'); await ap.click('#bizNameBtn');
   check('...and a second rename straight away is refused', await until(async()=> /change your business name again on/.test(await ap.textContent('#bizNameStatus')) && (await ap.inputValue('#bizNameInput')) === 'Ada Stores Ltd' && await boxIcon(ap, '#bizNameInput') === 'pencil'), await ap.textContent('#bizNameStatus'));
   await ap.fill('#ownerPhoneInput', '0812 000 1111'); await ap.click('#ownerPhoneBtn');
   check('Ada changes her phone number once', await until(async()=> /Phone number saved/.test(await ap.textContent('#ownerPhoneStatus'))), await ap.textContent('#ownerPhoneStatus'));

@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=aa769fc6" />
+<link rel="stylesheet" href="app.css?v=db0b1e6e" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -640,10 +640,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <h3>Business</h3>
         <div class="field"><label for="bizNameInput">Name</label><input type="text" id="bizNameInput" autocomplete="off" placeholder="Business name" /></div>
         <div class="hint edit-limit" id="bizNameLimit">Can be changed once every 30 days.</div>
+        <div class="edit-acts" id="bizNameActs" hidden><button class="pdfbtn" id="bizNameCancel" type="button">Cancel</button><button class="pdfbtn main-btn" id="bizNameBtn" type="button">Save</button></div>
         <div class="status" id="bizNameStatus" role="status"></div>
         <div class="field"><label for="ownerPhoneInput">Phone number</label><input type="tel" id="ownerPhoneInput" autocomplete="tel" inputmode="tel" placeholder="e.g. 0803 123 4567" /></div>
         <div class="hint edit-limit" id="ownerPhoneLimit">Can be changed once every 3 months.</div>
-        <button class="pdfbtn main-btn" id="ownerPhoneBtn" type="button" hidden>Save phone number</button>
+        <div class="edit-acts" id="ownerPhoneActs" hidden><button class="pdfbtn" id="ownerPhoneCancel" type="button">Cancel</button><button class="pdfbtn main-btn" id="ownerPhoneBtn" type="button">Save</button></div>
         <div class="status" id="ownerPhoneStatus" role="status"></div>
         <h3>How you sign in</h3>
         <div class="field"><label for="ownerEmailShown">Email</label><input type="email" id="ownerEmailShown" disabled /></div>
@@ -659,7 +660,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
         <div class="email-waiting" id="emailWaiting" style="display:none;"></div>
         <div class="field"><label for="ownerUsernameInput">Username</label><input type="text" id="ownerUsernameInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. uweribe" /></div>
         <div class="hint">Sign in with this or your email. Type it exactly as you save it here, capital and small letters included. 3–30 letters, numbers, dots, dashes or underscores, not already used on Ledger. Leave it empty and save to remove it.</div>
-        <button class="pdfbtn main-btn" id="ownerUsernameBtn" type="button" hidden>Save username</button>
+        <div class="edit-acts" id="ownerUsernameActs" hidden><button class="pdfbtn" id="ownerUsernameCancel" type="button">Cancel</button><button class="pdfbtn main-btn" id="ownerUsernameBtn" type="button">Save</button></div>
         <div class="status" id="ownerUsernameStatus" role="status"></div>
        </div>
       </section>
@@ -975,11 +976,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <button type="button" class="mind-btn" id="calcToggle" aria-label="Calculator" title="Calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01"/></svg></button>
       <button type="button" class="mind-btn" id="summaryToggle" data-page="performance" aria-label="Performance Overview" title="Performance Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17l5.5-5.5 4 4 7-7.5"/><path d="M15 8h5v5"/></svg></button>
       <button type="button" class="mind-btn" id="lockNowBtn" aria-label="Lock now" title="Lock now" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.500a4 4 0 0 1 8 0v3M12 14.500v2.500"/></svg></button>
-      <button type="button" class="mind-btn" id="mindBtn" aria-label="Ask Ledger" title="Ask Ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8.500 11h.01M12 11h.01M15.500 11h.01"/></svg></button>
+      <button type="button" class="mind-btn" id="mindBtn" aria-label="Ask Ledger" title="Ask Ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8.500 11h.01M12 11h.01M15.500 11h.01"/></svg><span id="chatCount" hidden></span></button>
     </div>
   </div>
 </div>
 
-<script src="app.js?v=fae5a7be"></script>
+<script src="app.js?v=acf7770a"></script>
 </body>
 </html>

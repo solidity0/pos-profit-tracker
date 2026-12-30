@@ -220,7 +220,18 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
 
   // ---------- the owner's own details, changed from the second shop ----------
   await settingsPage(op, 'setCatTeam');
-  const mine = `.team-name-input[data-uid="${BOSS}"]`; await op.fill(mine, 'Big Boss'); await op.press(mine, 'Tab');
+  const mine = `.team-name-input[data-uid="${BOSS}"]`; const boss = `.team-row:has(${mine})`, nameNow = async () => (await doc(`businesses/${BOSS}`)).ownerName.stringValue, first = await nameNow(), shown = () => op.isVisible(`${boss} .team-save`);
+  check('Cancel and Save are hidden until a name is changed', !(await shown()) && !(await op.isVisible('.team-cancel')));
+  await op.fill(mine, 'Not This'); await op.press(mine, 'Tab'); await wait(900);
+  check('a changed name is not saved by leaving its box', await shown() && await nameNow() === first && await op.inputValue(mine) === 'Not This', await nameNow());
+  await op.screenshot({ path: 'out/names-pc.png' }); const wide = op.viewportSize(); await op.setViewportSize({ width: 390, height: 844 }); await op.evaluate(() => document.querySelector('.team-save:not([hidden])').scrollIntoView({ block: 'center' })); await op.evaluate(() => { const h = document.documentElement; h.dataset.was = h.dataset.theme || ''; h.dataset.theme = 'night'; }); await wait(300); await op.screenshot({ path: 'out/names-dark.png' });
+  await op.evaluate(() => { document.documentElement.dataset.theme = 'day'; }); await wait(300); await op.screenshot({ path: 'out/names-day.png' }); await op.evaluate(() => { const h = document.documentElement; h.dataset.theme = h.dataset.was; }); await op.setViewportSize(wide);
+  await op.click(`${boss} .team-cancel`); check('Cancel puts the old name back', !(await shown()) && await op.inputValue(mine) === first && await nameNow() === first, await op.inputValue(mine));
+  await op.fill(mine, 'Not This'); await op.press(mine, 'Escape'); check('...as Esc does, without leaving the page', await op.isVisible(mine) && await op.inputValue(mine) === first && !(await shown()));
+  await op.fill(mine, ''); await op.click(`${boss} .team-save`); check('an empty name is not saved', /Enter a name/.test(await op.textContent(`${boss} .team-edit .status`)) && await nameNow() === first);
+  await op.fill(mine, 'Left Behind'); await op.goBack(); await wait(400); await op.click('#setCatTeam .settings-row'); await wait(300); check('leaving the page drops what was not saved', await op.inputValue(mine) === first && !(await shown()), await op.inputValue(mine));
+  await op.fill(mine, 'Big Boss'); await op.click(`${boss} .team-save`);
+  check('Save saves it, with a tick in the box', await until(async()=> await op.$eval(mine, e => e.classList.contains('just-saved'))) && !(await shown()));
   check("the owner's name changes in both shops", await until(async()=> (await doc(`businesses/${BOSS}`)).ownerName.stringValue === 'Big Boss' && (await doc(`businesses/${SECOND}`)).ownerName.stringValue === 'Big Boss'
     && (await doc(`businesses/${BOSS}/staff/${BOSS}`)).name.stringValue === 'Big Boss' && (await doc(`businesses/${SECOND}/staff/${BOSS}`)).name.stringValue === 'Big Boss'), JSON.stringify([(await doc(`businesses/${BOSS}`)).ownerName, (await doc(`businesses/${SECOND}`)).ownerName]));
 
@@ -604,7 +615,11 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   const red = () => op.evaluate(()=>{ const c = getComputedStyle(document.querySelector('#lockNowBtn')); return c.borderTopColor + ' ' + c.color + (c.backgroundColor === getComputedStyle(document.querySelector('#mindBtn')).backgroundColor ? ' same' : ' filled'); });
   const redDay = await red(); await op.evaluate(()=> document.documentElement.setAttribute('data-theme', 'night')); await wait(400); const redDark = await red(); check('Lock now is red by its lines only, not filled, day and dark', redDay === 'rgb(196, 18, 26) rgb(196, 18, 26) same' && redDark === 'rgb(255, 59, 65) rgb(255, 59, 65) same', `${redDay} / ${redDark}`);
   await op.screenshot({ path: path.join(OUT, 'lock-red-night.png') }); await op.evaluate(()=> document.documentElement.setAttribute('data-theme', 'day')); await wait(400); await op.screenshot({ path: path.join(OUT, 'lock-red-day.png') });
-  await op.click('#lockNowBtn'); check('a tap on it locks at once', await isLocked(op)); await code(op, '482913'); check('...and the code opens the same page', await until(async()=> !(await isLocked(op))) && await op.isVisible('#lockOn'));
+  await op.fill('#lockCode', '482913'); await op.click('#lockSaveBtn'); check('the code already in use is not taken as a new one', await until(async()=> /That is your code now/.test(await setSays())) && (await op.textContent('#lockSaveBtn')) === 'Save' && await op.isHidden('#lockSaved'), await setSays()); await op.screenshot({ path: path.join(OUT, 'lock-same.png') });
+  await op.fill('#lockCode', '735164'); await op.click('#lockSaveBtn'); await until(async()=> /735164/.test(await op.textContent('#lockSaved'))); await op.fill('#lockCode', '482913'); await op.click('#lockSaveBtn');
+  check('...nor one used before', await until(async()=> /You have used that code before/.test(await setSays())), await setSays()); await op.click('#lockNowBtn'); await code(op, '735164'); check('...and the last code saved still opens it', await until(async()=> !(await isLocked(op))));
+  { const l = (await doc(`businesses/${BOSS}/settings/lock`)).people.mapValue.fields[BOSS].mapValue.fields; check('old codes are kept only scrambled', l.old.arrayValue.values.length === 1 && !/482913|735164/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 200)); }
+  await op.click('#lockNowBtn'); check('a tap on it locks at once', await isLocked(op)); await code(op, '735164'); check('...and the code opens the same page', await until(async()=> !(await isLocked(op))) && await op.isVisible('#lockOn'));
   const kept1 = async (id, who = BOSS) => JSON.stringify((await doc(`businesses/${id}/settings/lock`))?.people.mapValue.fields[who]) || '';
   check('...in every one of their shops, with the code itself kept nowhere', await until(async()=> /"on"/.test(await kept1(BOSS)) && (await kept1(BOSS)) === (await kept1(SECOND))) && !/482913/.test(await kept1(BOSS)) && !(await op.evaluate(()=> JSON.stringify(localStorage))).includes('482913'), await kept1(SECOND));
   check('...and noted in Activity, without the code', await until(async()=>{ const l = JSON.stringify(await list(`businesses/${BOSS}/activity`)); return /Lock screen turned on, after 10 minutes/.test(l) && !/482913/.test(l); }));
@@ -635,7 +650,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await hp.evaluate(()=> document.activeElement.blur()); await hp.keyboard.type('48'); check('...no key reaches the page behind', (await hp.inputValue('#lockInput')).length >= 1 && (await hp.inputValue('#amount')) === '7,500', await hp.inputValue('#lockInput'));
   await code(hp, '111222'); check('a wrong code says so', await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp), await hp.textContent('#lockStatus'));
   await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'night')); await wait(400); await hp.screenshot({ path: path.join(OUT, 'lock-dark.png') }); await hp.evaluate(()=> document.documentElement.setAttribute('data-theme', 'day'));
-  await code(hp, '482913'); check("...and so is the owner's", await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp));
+  await code(hp, '735164'); check("...and so is the owner's", await until(async()=> /Wrong code/.test(await hp.textContent('#lockStatus'))) && await isLocked(hp));
   await code(hp, '640728'); await until(async()=> !(await isLocked(hp)));
   check('unlocked, it is back where it was', await until(()=> hp.evaluate(y => Math.abs(scrollY - y) <= 3, wasAt), 3000), `${await hp.evaluate(()=> scrollY)} / ${wasAt}`);
   // Staff have fewer icons: at every width they fill the row, evenly, from one edge of the card to the other.
@@ -653,7 +668,7 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   check('a forgotten code: signing out leaves the lock', !(await isLocked(hp)));
   await signIn(hp, 'helper', 'staff'); await opened(hp); await wait(800); check('...and the password opens Ledger again', !(await isLocked(hp)));
   const pcSize = op.viewportSize(); await op.setViewportSize({ width: 1280, height: 860 }); await age(op, BOSS, 11); check("the owner's locks too", await until(()=> isLocked(op)));
-  const pcAlone = await alone(op); check('...on a computer too', pcAlone.left === 0 && pcAlone.more <= 0 && pcAlone.short <= 0, JSON.stringify(pcAlone)); await op.screenshot({ path: path.join(OUT, 'lock-pc.png') }); await op.setViewportSize(pcSize); await code(op, '482913'); await until(async()=> !(await isLocked(op)));
+  const pcAlone = await alone(op); check('...on a computer too', pcAlone.left === 0 && pcAlone.more <= 0 && pcAlone.short <= 0, JSON.stringify(pcAlone)); await op.screenshot({ path: path.join(OUT, 'lock-pc.png') }); await op.setViewportSize(pcSize); await code(op, '735164'); await until(async()=> !(await isLocked(op)));
   await age(hp, HELP, 11); await until(()=> isLocked(hp));
   if(!(await op.isVisible(theirs))) await settingsPage(op, 'setCatTeam'); if(!(await op.isVisible('#lockOn'))) await op.click(theirs); await op.uncheck('#lockOn'); await op.click('#lockSaveBtn');
   check('turned off by the owner, their phone opens by itself, with no Lock now', await until(async()=> !(await isLocked(hp)), 15000) && !(await hp.isVisible('#lockNowBtn')) && /Off/.test(await op.innerText(theirs)) && (await op.textContent('#lockDesc')) === 'After 10 minutes');
