@@ -4398,7 +4398,8 @@
   }
   // Both ways work: the last thing written was taken, and it has come back.
   function lineBack(){ if(lineAcked !== lineSeq || lineWaits) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
-  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? 8000 : Math.min(60000, 10000 * 2 ** lineTries)); }
+  // Longer each time: on a slow network, opening it again can itself take more than a few seconds.
+  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? Math.min(30000, 8000 * 1.6 ** (lineTries - 1)) : Math.min(60000, 10000 * 2 ** lineTries)); }
   async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; try{ await fb.disableNetwork(fb.db); }catch(e){} try{ await fb.enableNetwork(fb.db); }catch(e){} setTimeout(()=> lineBusy = false, 3000); }
   const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineTries = 0; writePresence(true); lineCheck(true); } };
   window.addEventListener('online', ()=> setTimeout(lineNew, 500)); if(navigator.connection && navigator.connection.addEventListener){ let was = navigator.connection.type; navigator.connection.addEventListener('change', ()=>{ const now = navigator.connection.type; if(now !== was){ was = now; setTimeout(lineNew, 500); } }); }
@@ -4506,7 +4507,17 @@
   setInterval(()=>{ if(!document.hidden){ renderReminders(); if(!sheet && role) drawMind(); } }, 20000);
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) renderReminders(); });
 
-  function noteSeen(ids){ ids.forEach(id => fb.updateDoc(bdoc('notes', id), { [`seen.${currentUser.uid}`]: fb.serverTimestamp() }).catch(()=>{})); }
+  // Each once while it's on its way, and a few at a time: what a phone sends goes in order, so a long row of these would keep
+  // the answer to a call, or a message, waiting behind it.
+  const seenGoing = new Set(); let seenRow = [], seenOut = 0;
+  const seenWaits = id => !!currentUser && !!bizId && seenGoing.has(`${currentUser.uid} ${bdoc('notes', id).path}`); // read here, and not yet saved
+  function noteSeen(ids){ const me = currentUser.uid; ids.forEach(id =>{ const at = bdoc('notes', id), key = `${me} ${at.path}`; if(!seenGoing.has(key)){ seenGoing.add(key); seenRow.push({ at, key, me }); } }); seenNext(); }
+  function seenNext(){
+    if(!currentUser || !fb){ seenRow.forEach(x => seenGoing.delete(x.key)); seenRow = []; return; }
+    while(seenOut < 4 && seenRow.length){
+      const x = seenRow.shift(); if(x.me !== currentUser.uid){ seenGoing.delete(x.key); continue; } seenOut++; fb.updateDoc(x.at, { [`seen.${x.me}`]: fb.serverTimestamp() }).then(()=> seenGoing.delete(x.key), e =>{ if(!e || e.code !== 'permission-denied') seenGoing.delete(x.key); }).then(()=>{ seenOut--; seenNext(); });
+    } // (refused once, it would be refused again)
+  }
   function noteDrop(id){ fb.updateDoc(bdoc('notes', id), { done: true }).catch(()=>{}); }
   function txSummary(t){
     if(!t) return 'an entry';
@@ -4912,7 +4923,7 @@
     const row = d => Object.assign({}, d.data({ serverTimestamps: 'estimate' }), { id: d.id });
     let openIn = false, recentIn = false;
     const since = fb.Timestamp.fromMillis(Date.now() - PENDING_PAID_DAYS * 86400e3);
-    const noteParts = [null, null], notesIn = ()=>{ const by = new Map(); noteParts.forEach(s => s && s.docs.map(row).forEach(n => by.set(n.id, { ...n, atMs: n.at ? n.at.toMillis() : Date.now() }))); notes = [...by.values()]; callRead(); renderCount(); renderReminders(); bellSoon(); };
+    const noteParts = [null, null], notesIn = ()=>{ const by = new Map(); noteParts.forEach(s => s && s.docs.map(row).forEach(n => by.set(n.id, { ...n, atMs: n.at ? n.at.toMillis() : Date.now(), ...(seenWaits(n.id) ? { seen: { ...(n.seen || {}), [currentUser.uid]: Date.now() } } : {}) }))); notes = [...by.values()]; callRead(); renderCount(); renderReminders(); bellSoon(); };
     const pendingIn = ()=>{ pendingReady = openIn && recentIn; renderPending(); renderCount(); renderActivity(); bellSoon(); };
     cashFromPhone = ()=>{ if(cashError) return; openIn = recentIn = countsReady = true; pendingIn(); };
     cashUnsubs = [
@@ -10380,16 +10391,23 @@
     }
 
     // The transactions themselves, by amount, time, person, terminal or type.
-    const over = said.match(/ (above|over|more than|higher than|bigger than|up to|from) /) && amounts.length, under = said.match(/ (below|under|less than|lower than|smaller than) /) && amounts.length, listed = (tx && (over || under || (when && when.clock) || (staff.length && any(/ (which|what) .*(did|has|by) /)))) || any(/ (show|list|see|view|display|give) .*(transactions?|withdrawals?|transfers?|bills|entries) /) || any(/ (what|which|any|every|all) .*(transactions?|withdrawals?|transfers?|bills|entries) /) && (over || under || (when && when.clock)) || any(/ what .*(logged|entered|recorded) /) && !!(when && when.clock);
+    const term = PROVIDERS.filter(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase())), onTerm = term.length > 0 && !any(/ (how|fees?|costs?|limits?|network|problems?|issues?|working|down|bad|balance|sent|came|enter|short) /) && (tx && any(/ (which|what|whats|all|every|any|list|show|tell|see|done|did|made|used|using) /) || any(/ (what|which|whats) .*(did|done|do|used|using) /));
+    const over = said.match(/ (above|over|more than|higher than|bigger than|up to|from) /) && amounts.length, under = said.match(/ (below|under|less than|lower than|smaller than) /) && amounts.length, listed = (tx && (over || under || (when && when.clock) || (staff.length && any(/ (which|what) .*(did|has|by) /)))) || any(/ (show|list|see|view|display|give) .*(transactions?|withdrawals?|transfers?|bills|entries) /) || any(/ (what|which|any|every|all) .*(transactions?|withdrawals?|transfers?|bills|entries) /) && (over || under || (when && when.clock)) || any(/ what .*(logged|entered|recorded) /) && !!(when && when.clock) || onTerm;
     const whoTx = who && any(new RegExp(` ${DID}( |$)| (did|made|handled|processed) `)) && (tx || amounts.length) && !aboutPending && !any(/ (most|best|least|highest|lowest|last|first|biggest|smallest|profit) /);
     if((whoTx || listed) && !cust.length && !any(/ (how many|how much|profit|lost|lose|deleted|failed|reversed|pending|last \d+|biggest|smallest|best|worst|format|example|types?|kinds?|mean) /)){
       if(!own && staff.some(u => u !== me)) return null;
       const span = when || (amounts.length && !over && !under ? null : any(/ (these|those|them|this|that) /) && askLast && askLast.when || askWhen(['today'])); if(span && new Date(+span.from).toISOString() < recentSinceISO()) return null;
-      const term = PROVIDERS.filter(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase())), kind = any(/ withdrawals? /) ? /Withdraw/ : any(/ transfers? /) ? /Transfer/ : any(/ (bills?|airtime) /) ? /Bill/ : null;
-      const all = transactions.filter(t => !t.deleted && (own || t.loggedBy === me) && within(Date.parse(t.date), span)), l = all.filter(t => (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!kind || kind.test(t.type)) && (!amounts.length || (over && under ? t.amount >= Math.min(...amounts) && t.amount <= Math.max(...amounts) : over ? t.amount >= amounts[0] : under ? t.amount <= amounts[0] : amounts.includes(t.amount)))).sort((a, b)=> Date.parse(b.date) - Date.parse(a.date));
-      const bit = [amounts.length ? over ? `of ${fmt(amounts[0])} or more` : under ? `of ${fmt(amounts[0])} or less` : `of ${amounts.map(fmt).join(' or ')}` : '', term.length ? `on ${term.map(providerDisplay).join(' and ')}` : '', staff.length ? `by ${staff.map(by).join(' and ')}` : '', span ? span.label : 'in the records I have open'].filter(Boolean).join(' '), word = any(/ withdrawals? /) ? 'withdrawal' : any(/ transfers? /) ? 'transfer' : any(/ bills? /) ? 'bill' : 'transaction';
+      const kind = any(/ withdrawals? /) ? /Withdraw/ : any(/ transfers? /) ? /Transfer/ : any(/ (bills?|airtime) /) ? /Bill/ : null;
+      const all = transactions.filter(t => !t.deleted && (own || t.loggedBy === me) && within(Date.parse(t.date), span)), shift = onTerm && span && shiftPick(said, span), l = all.filter(t => !shift || shift.has(t)).filter(t => (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!kind || kind.test(t.type)) && (!amounts.length || (over && under ? t.amount >= Math.min(...amounts) && t.amount <= Math.max(...amounts) : over ? t.amount >= amounts[0] : under ? t.amount <= amounts[0] : amounts.includes(t.amount)))).sort((a, b)=> Date.parse(b.date) - Date.parse(a.date));
+      const bit = [amounts.length ? over ? `of ${fmt(amounts[0])} or more` : under ? `of ${fmt(amounts[0])} or less` : `of ${amounts.map(fmt).join(' or ')}` : '', term.length ? `on ${term.map(providerDisplay).join(' and ')}` : '', staff.length ? `by ${staff.map(by).join(' and ')}` : '', shift ? shift.label : '', span ? span.label : 'in the records I have open'].filter(Boolean).join(' '), word = any(/ withdrawals? /) ? 'withdrawal' : any(/ transfers? /) ? 'transfer' : any(/ bills? /) ? 'bill' : 'transaction';
       const line = t => `${By(t.loggedBy)}: ${typeLabel(t)} ${fmt(t.amount || 0)} on ${providerDisplay(t.provider)}, ${at(Date.parse(t.date))}.`;
-      if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.'], []);
+      // Which of two Moniepoints it was isn't written down with a transaction.
+      const numbered = term.find(p => new RegExp(` ${providerDisplay(p).toLowerCase()} \\d{1,2} `).test(said)), which = numbered ? `A transaction is saved under ${providerDisplay(numbered)}, not under which ${providerDisplay(numbered)} it was. So this is for all of them.` : '';
+      if(!l.length) return say(`No ${word} ${bit}.`, [own ? '' : 'I looked at the ones you logged.', which], []);
+      if(onTerm && l.length > 1){
+        const u = tally(l.map(x => x.loggedBy)), kinds = kindTally(l), many1 = term.length > 1, day1 = span && span.day, net = money2(l.reduce((a, x)=> a + (x.netProfit || 0), 0));
+        return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [which, `${net < 0 ? 'Loss' : 'Profit'}: ${fmt(Math.abs(net))}`, kinds.length > 1 ? `${kindText(kinds)}.` : '', u.length > 1 ? `${u.map(([x, n]) => `${By(x)} logged ${n}`).join(', ')}.` : '', ...cut(l.map(t => `${day1 ? logTimeFormat.format(new Date(t.date)) : at(Date.parse(t.date)).replace(/^t/, 'T')}: ${typeLabel(t)} ${fmt(t.amount || 0)}${many1 ? ` on ${providerDisplay(t.provider)}` : ''}, fee ${fmt(t.customerFee || 0)}${u.length > 1 ? `, by ${by(t.loggedBy)}` : ''}`), 30), l.length > 30 ? 'See them all in the Transaction Log.' : ''], own ? [`How much did we make on ${providerDisplay(term[0])}?`, 'Which terminal made the most?'] : []);
+      }
       const t = tally(l.map(x => x.loggedBy)); if(l.length === 1) return say(`${By(l[0].loggedBy)} logged it: ${typeLabel(l[0])} ${fmt(l[0].amount || 0)} on ${providerDisplay(l[0].provider)}, ${at(Date.parse(l[0].date))}.`, [`Service fee: ${fmt(l[0].customerFee || 0)}`], []);
       return say(`${many(l.length, word)} ${bit}, worth ${fmt(money2(l.reduce((a, x)=> a + (x.amount || 0), 0)))}.`, [t.length > 1 ? `${t.map(([u, n]) => `${By(u)} logged ${n}`).join(', ')}.` : staff.length ? '' : `${By(t[0][0])} logged all of them.`, ...cut(l.map(line), 12), l.length > 12 ? 'See them all in the Transaction Log.' : ''], own ? ['Biggest transaction today', 'What was deleted today?'] : []);
     }
@@ -11642,6 +11660,78 @@
     return { when: { ...w, label: `in ${which} ${name} report${on}, ${from ? `${clock(from)} to ${clock(to)}` : `up to ${clock(to)}`}` }, list: l.filter(t =>{ const x = of(t); return x && x.day === w.day && x.part === r.part; }), after: later,
       afterLabel: next ? `After it, up to the ${PART_NAMES[next]} report at ${clock(profitTakenAt(c[next]))}` : w.day === dayKey(new Date()) ? 'After it, up to now' : 'After it, that day', all: l };
   }
+  // Profit over several parts of a day: "morning to evening", "each shift", "from the opening balance". A part is what its
+  // report counted, from the report before it; one not saved yet is what came since the last. null: not asked.
+  const SHIFT_WORD = '(?:morning|afternoon|evening|night|closing)', SHIFT_NO = / (compare|compared|comparing|comparison|difference|than|better|worse|best|worst|which|who|whos|why|hour|average|short|shortage|missing|remind|note|notes|draft|if|will|would|should|expect|yesterdays opening) /;
+  // What was done, by kind: "17 withdrawals", "8 Electricity". One that is a withdrawal and a bill at once is one, under its own name.
+  const KIND_WORD = { Withdrawal: ['withdrawal', 'withdrawals'], Transfer: ['transfer', 'transfers'], WithdrawTransfer: ['Withdraw+Transfer', 'Withdraw+Transfer'], WithdrawBill: ['Withdraw+Bill', 'Withdraw+Bill'] };
+  const kindKey = t => t.type === 'Bill' ? t.biller || 'Bill' : t.type, kindName = (k, n) => KIND_WORD[k] ? KIND_WORD[k][n === 1 ? 0 : 1] : k, andList = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
+  function kindTally(list){
+    const m = new Map(); list.forEach(t =>{ const k = kindKey(t), o = m.get(k) || { k, n: 0, worth: 0, net: 0, bills: {} }; o.n++; o.worth += t.amount || 0; o.net += t.netProfit || 0; if(t.type === 'WithdrawBill') (t.billPayments || []).forEach(b => o.bills[b.biller || 'Bill'] = (o.bills[b.biller || 'Bill'] || 0) + 1); m.set(k, o); });
+    return [...m.values()].sort((a, b)=> b.n - a.n || a.k.localeCompare(b.k));
+  }
+  const kindText = l => andList(l.map(o => `${o.n.toLocaleString('en-US')} ${kindName(o.k, o.n)}`));
+  // "How many withdrawals, electricity and transfers were done on Kolomoni?"
+  function kindSay(q){
+    const said = ` ${askWords(q).join(' ')} `, any = re => re.test(said), words = said.trim().split(' '); if(words.length > 26 || any(/ (network|problems?|issues?) /) || !any(/ (how many|number of|count|breakdown|break down|each|types?|kinds?|total) /) || any(/ (if|will|would|should|why|staffs?|shops?|customers?|mean|means|terminals|average|deleted|pending|owe|owes|remind|draft|failed|than|cash|balance|fees?|charges?) /)) return null;
+    const term = PROVIDERS.filter(p => words.includes(p.toLowerCase()) || words.includes(providerDisplay(p).toLowerCase())), bill = FORM_BILLS.filter(([, re]) => re.test(q)).map(([k]) => k), want = [any(/ withdrawals? /) && 'Withdrawal', any(/ transfers? /) && 'Transfer', ...bill].filter(Boolean), split = any(/ (breakdown|break down|each|types?|kinds?) /) && any(/ transactions? /);
+    if(any(/ bills? /) && !bill.length) want.push('Bill'); if(!(split || want.length > 1 || bill.length || (term.length && want.length) || (term.length && any(/ transactions? /) && any(/ how many /)))) return null;
+    const own = role === 'owner', me = currentUser.uid, named = askNames(words, Object.keys(teamNames), u => teamNames[u]); if(!own && named.some(u => u !== me)) return null;
+    const staff = own ? named : [me], w = askWhen(words) || askWhen(['today']); if(new Date(+w.from).toISOString() < recentSinceISO()) return null;
+    const shift = shiftPick(said, w), all = transactions.filter(t => !t.deleted && Date.parse(t.date) >= +w.from && Date.parse(t.date) < +w.to && (!staff.length || staff.includes(t.loggedBy)) && (!term.length || term.includes(t.provider)) && (!shift || shift.has(t)));
+    const fits = (t, k) => k === 'Bill' ? /Bill/.test(t.type) : KIND_WORD[k] ? t.type.includes(k === 'Withdrawal' ? 'Withdraw' : k) : (t.type === 'Bill' && t.biller === k) || (t.billPayments || []).some(b => b.biller === k), list = want.length ? all.filter(t => want.some(k => fits(t, k))) : all;
+    const at = `${term.length ? ` on ${andList(term.map(providerDisplay))}` : ''}${staff.length ? ` by ${own ? andList(staff.map(nameFor)) : 'you'}` : ''}${shift ? ` ${shift.label}` : ''} ${w.label}`, l = kindTally(list), none = want.filter(k => !list.some(t => fits(t, k)));
+    if(!list.length) return { text: `No ${want.length ? andList(want.map(k => kindName(k, 2))).replace(/ and /, ' or ').replace(/\bBill\b/, 'bills') : 'transactions'}${at}.`, lines: [all.length ? `Done instead: ${kindText(kindTally(all))}` : ''].filter(Boolean), next: [], needs: true };
+    return { text: `${kindText(l)}${at}.`, lines: [...l.map(o => `${kindName(o.k, 2).replace(/^w/, 'W').replace(/^t/, 'T')}: ${fmt(money2(o.worth))}, ${o.net < 0 ? 'loss' : 'profit'} ${fmt(Math.abs(money2(o.net)))}${Object.keys(o.bills).length ? `. Bills: ${andList(Object.keys(o.bills).map(b => `${o.bills[b]} ${b}`))}` : ''}`),
+      `${list.length === all.length ? 'All' : 'Those'}: ${list.length.toLocaleString('en-US')}, worth ${fmt(money2(list.reduce((a, t)=> a + (t.amount || 0), 0)))}`, none.length ? `None: ${andList(none.map(k => k === 'Bill' ? 'bills' : kindName(k, 2)))}` : '', list.length < all.length ? `Every transaction there: ${all.length.toLocaleString('en-US')}` : ''].filter(Boolean), next: own && term.length === 1 ? [`Which transactions was done with ${providerDisplay(term[0])}?`] : [], needs: true };
+  }
+  // Which transactions of a day are in the parts named: { has, label }.
+  function shiftPick(said, w){
+    const l = ['opening', 'afternoon', 'evening', 'closing'].filter((p, i) => said.replace(/ (tonight|closing) /g, ' night ').includes(` ${['morning', 'afternoon', 'evening', 'night'][i]} `)); if(!l.length || !w.day) return null;
+    const range = l.length > 1 && / (to|till|til|until|through|between) /.test(said), rank = p => PARTS.indexOf(p), c = counts[w.day] || {}, saved = partsIn(c).filter(p => !isHandover(p)), last = saved[saved.length - 1], end = l[l.length - 1], name = l.map(p => PART_NAMES[p]);
+    const has = p => range ? rank(p) >= rank(l[0]) && rank(p) <= rank(end) : l.includes(p);
+    return { label: range ? `from ${name[0]} to ${name[name.length - 1]}` : `in the ${name.join(' and ')}`, has: t =>{ const x = reportFor(t); return x ? x.day === w.day && has(x.part) : !last || rank(end) > rank(last); } };
+  }
+  function shiftSay(q){
+    const said = ` ${askWords(q).join(' ')} `.replace(/ tonight /g, ' night ').replace(/ after (?=(or|and|then) |$)/g, ' afternoon ').replace(/ good (morning|afternoon|evening|night) /, ' ');
+    const made = / (profit|profits|made|make|making|makes|earned|earn|gain|gained|gains|net) /.test(said), many = / how many .*transactions? /.test(said); if((!made && !many) || SHIFT_NO.test(said) || /\d{3,}/.test(q)) return null;
+    const part = w => ({ morning: 'opening', opening: 'opening', afternoon: 'afternoon', evening: 'evening', night: 'closing', closing: 'closing' })[w], named = [...new Set((said.match(new RegExp(` ${SHIFT_WORD}(?= )`, 'g')) || []).map(x => part(x.trim())))];
+    const opening = / (opening|starting|start|started|first|morning) (balance|total|amount|figure|capital|money) | (from|since|after) (the |we |i |our )?(opening|opened|open) /.test(said), range = new RegExp(` ${SHIFT_WORD} (?:[a-z]+ ){0,2}?(?:to|till|til|until|through|down|up)(?: to)? (?:the |this )?${SHIFT_WORD} | between (?:the )?${SHIFT_WORD} (?:[a-z]+ )?and `).test(said);
+    const every = named.length > 2 || / (each|every|all|all the|all of the|all four|all 4|per) (shifts?|parts?|reports?|sections?|periods?|times?) /.test(said) || (/ all of (them|it) /.test(said) && (named.length > 0 || !!(askLast && askLast.part)));
+    if(!opening && !every && !named.length) return null;
+    const r = askPlain(q, null), w = r.when || askWhen(['today']); if(!w.day || w.shop || (r.shops && r.shops.length)) return null;
+    // One part, in more words than the plain question: that question is what is answered.
+    if(!opening && !every && named.length === 1){ if(r.about === 'profit' && r.part && askParts(q, null).length < 2) return null; if(!made) return null; r.about = 'profit'; r.part = named[0]; r.customers = []; askLast = r; return { ...askAnswer(r), needs: true }; }
+    const own = role === 'owner', me = currentUser.uid; if(!own && (r.staff || []).some(u => u !== me)) return null;
+    const staff = own ? r.staff || [] : [me], plain = own && !staff.length && !r.terminal && !r.type, fits = t => (!r.terminal || t.provider === r.terminal) && (!r.type || t.type === r.type || (r.type === 'Withdrawal' && t.type === 'WithdrawTransfer')) && (!staff.length || staff.includes(t.loggedBy));
+    const c = counts[w.day] || {}, saved = partsIn(c).filter(p => !isHandover(p)), rank = p => PARTS.indexOf(p), today = w.day === dayKey(new Date()), on = w.label, clock = ms => logTimeFormat.format(new Date(ms)), at = p => clock(profitTakenAt(c[p]));
+    const net = l => money2(l.reduce((a, t)=> a + t.netProfit, 0)), n = l => `${l.length.toLocaleString('en-US')} transaction${l.length === 1 ? '' : 's'}`, sum = l => l.length ? `${signedFmt(net(l))} from ${n(l)}` : 'no transactions';
+    const all = transactions.filter(t => !t.deleted && dayKey(new Date(t.date)) === w.day && fits(t)), of = `${r.terminal ? ` on ${providerDisplay(r.terminal)}` : ''}${staff.length ? ` by ${staff.map(nameFor).join(' and ')}` : ''}`, next = ['Were we short today?', 'Which hour was best?'];
+    const say = (text, lines) =>{ askLast = Object.assign(r, { about: 'profit', part: null }); return { text, lines: lines.filter(Boolean), next: next.slice(own ? 0 : 1), needs: true }; };
+    if(!saved.length) return say(`No report is saved ${on}, so I can't split the day.`, [`Whole day${of}: ${sum(all)}`]);
+    if(opening && !c.opening) return say(`No Morning report is saved ${on}, so I don't know the opening balance.`, [`Whole day${of}: ${sum(all)}`]);
+    const inRep = t =>{ const x = reportFor(t); return !x ? 'rest' : x.day === w.day ? x.part : null; }, last = saved[saved.length - 1], order = named.slice().sort((a, b)=> rank(a) - rank(b));
+    const from = opening || every ? 'opening' : order[0], till = (every ? null : opening ? order.filter(p => p !== 'opening').pop() : order[order.length - 1]) || 'closing', whole = opening || every || range;
+    const wanted = p => whole ? rank(p) >= rank(from) && rank(p) <= rank(till) && !(opening && p === 'opening') : named.includes(p), open = rank(till) > rank(last), used = saved.filter(wanted), rows = used.map(p =>{ const i = saved.indexOf(p); return { p, name: PART_NAMES[p], time: i ? `${at(saved[i - 1])} to ${at(p)}` : `up to ${at(p)}`, list: all.filter(t => inRep(t) === p) }; });
+    if(open) rows.push({ p: 'rest', name: `After the ${PART_NAMES[last]} report`, time: `${at(last)} to ${today ? 'now' : 'the end of the day'}`, list: all.filter(t => inRep(t) === 'rest') });
+    if(!rows.length) return say(`No ${PART_NAMES[till]} report is saved ${on}.`, [`Whole day${of}: ${sum(all)}`]);
+    const list = rows.flatMap(x => x.list), got = net(list), total = p => countCompare(w.day, p).total, names = [from, open && !every && !opening ? till : used.length && !open ? used[used.length - 1] : null].filter(Boolean).map(p => PART_NAMES[p]);
+    const head = `${got < 0 ? `A loss of ${fmt(-got)}` : `${fmt(got)} profit`}${of}`, label = opening ? ` since the ${own ? `opening balance of ${fmt(total('opening'))}` : 'Morning report'}` : every ? ' in all the reports' : range ? ` from ${PART_NAMES[from]} to ${PART_NAMES[till]}` : ` in ${order.map(p => PART_NAMES[p]).join(' and ')}`;
+    const lines = rows.map(x => `${x.name}, ${x.time}: ${sum(x.list)}`);
+    if(open && today && !every && !opening) lines.push(`The ${PART_NAMES[till]} report isn't saved yet, so this is up to now.`);
+    if(plain){
+      // What was counted: the balance it began with, the one it ended with, and what the counts say beyond the profit.
+      const begin = opening || from === 'opening' ? c.opening && 'opening' : saved.filter(p => rank(p) < rank(from)).pop(), end = used[used.length - 1];
+      if(whole && begin && end && begin !== end){
+        const a = total(begin), b = total(end), took = tookBetween(profitTakenAt(c[begin]), profitTakenAt(c[end])), put = putInBetween(profitTakenAt(c[begin]), profitTakenAt(c[end])), off = money2(partsIn(c).filter(p => rank(p) > rank(begin) && rank(p) <= rank(end)).reduce((s, p)=> s + (countCompare(w.day, p).diff || 0), 0));
+        lines.push(`Balance: ${fmt(a)} in ${PART_NAMES[begin]}, ${fmt(b)} in ${PART_NAMES[end]}. That is ${b === a ? 'the same' : `${fmt(Math.abs(money2(b - a)))} ${b > a ? 'more' : 'less'}`}.`);
+        if(took) lines.push(`Taken out in that time: ${fmt(took)}`); if(put) lines.push(`Added in that time: ${fmt(put)}`);
+        if(off) lines.push(`The counts came out ${fmt(Math.abs(off))} ${off > 0 ? 'over' : 'short'}. That isn't in the profit above.`);
+      }
+    }
+    if(all.length > list.length) lines.push(`Whole day${of}: ${sum(all)}`);
+    return say(`${head}${label} ${on}, from ${n(list)}.`, lines);
+  }
   function askWork(r){
     const say = (text, lines, next, unknown) => ({ text, lines: lines || [], next: next || [], unknown }), n = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`;
     const today = askWhen(['today']), span = askSpan(r, today), when = span ? span.when : r.when || today, sumOf = (l, f) => money2(l.reduce((a, t)=> a + f(t), 0)), net = l => sumOf(l, t => t.netProfit);
@@ -12343,12 +12433,20 @@
     const q = e.target.closest('[data-quote]'); if(q) chatShow(q.dataset.quote, true);
   });
   // One message, brought to the middle and marked for a moment.
+  // It stays marked, and in sight, if the chat is drawn again just after (a message read or arriving, the keyboard closing).
+  let chatFound = null;
+  function foundKeep(){
+    const f = chatFound; if(!f || Date.now() > f.till) return void (chatFound = null); const at = document.querySelector(`#askLog [data-mid="${f.id}"]`); if(!at) return;
+    at.classList.add('found'); clearTimeout(f.end); f.end = setTimeout(()=>{ document.querySelectorAll('#askLog .found').forEach(x => x.classList.remove('found')); }, Math.max(0, f.till - Date.now()));
+    if(f.moved) return; const box = $('#sheet').getBoundingClientRect(), r = at.getBoundingClientRect(); if(r.top < box.top + 70 || r.bottom > innerHeight - 70) at.scrollIntoView({ block: 'center' });
+  }
+  ['touchmove', 'wheel'].forEach(k => document.addEventListener(k, ()=>{ if(chatFound) chatFound.moved = true; }, { passive: true })); // (whoever scrolls on isn't pulled back)
   function chatShow(id, slow){
     const m = askLog.find(m => m.id === id); if(!m) return;
     // In someone else's chat: that one opens first.
     if(!inChat(m, chatWith && chatWith.to)){ const u = ['', ...chatWho(), ALL].find(u => inChat(m, u)); if(u !== undefined) tabGo(u); }
     const find = () => document.querySelector(`#askLog [data-mid="${id}"]`); if(!find() && askLog.some(m => m.id === id)){ chatShown = askLog.length; drawAsk(); }
-    const at = find(); if(at){ at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); setTimeout(()=> at.classList.remove('found'), 1400); }
+    const at = find(); if(at){ chatFound = { id, till: Date.now() + 1600 }; at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); chatFound.end = setTimeout(()=> at.classList.remove('found'), 1600); }
   }
   // Held: the menu. Pulled to the right: a reply. (Not from the very edge, where an iPhone goes back.)
   { let timer = null, at = null, opened = false, pull = null; const stop = () =>{ clearTimeout(timer); timer = null; }, on = e => sheet === 'ask' && !picked && !holdOn && e.target.closest && !e.target.closest('textarea, input') && e.target.closest('#askLog [data-mid]');
@@ -12366,13 +12464,16 @@
     // Tab stays in the menu; the arrows go up and down it.
     document.addEventListener('keydown', e =>{ if(!holdOn || !['Tab', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; const l = [...holdOn.el.querySelectorAll('button')], i = l.indexOf(document.activeElement); e.preventDefault(); l[(i + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1) + l.length) % l.length].focus(); });
   }
+  // A message listed in an answer opens the message itself, in whichever chat it is.
+  const msgFor = x => askLog.find(m => m.id && !m.mails && !m.kept && (m.msg ? m.msg === x.id || (x.ids || []).includes(m.msg) : m.mail && m.mail.state === 'sent' && (m.mail.k === x.k || (m.mail.ids || []).some(i => (x.ids || []).includes(i)))));
   function askHtml(){
     chatIds();
     // Each message says its time, and the day stands over each day's messages.
     const at = m => m.at ? `<small class="ask-at">${starOf(m)}${logTimeFormat.format(new Date(m.sent || m.at))}${m.mail && m.mail.state === 'sent' && !isRemind(m.mail) ? mailTicks(m.mail) : ''}</small>` : '', more = m => m.id && holdActs(m).length ? `<button type="button" class="ask-more" data-more="${m.id}" aria-haspopup="dialog" aria-label="Message options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
     const dated = m => (sentHere(m) || m.me || m.msg ? bubble(m) : bubble(m).replace(/<\/div><\/div>$/, `${m.with ? shareHtml(m) : ''}${at(m)}</div>${more(m)}</div>`)).replace(/^<div /, `<div data-mid="${m.id}" ${m.with ? `data-with="${!m.shared ? 1 : m.with === ALL ? 'all' : 'two'}" ` : ''}`);
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
-    const mails = l => l.map(x => x.from ? `<div class="mail-one"><b>${escapeHtml(x.from)}</b><blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${passActs(x.id)}</div>` : `<div class="mail-one"><b>${escapeHtml(mailTitle(x))}</b>${mailHtml(x, true)}</div>`).join('');
+    const opens = (x, html) =>{ const m = msgFor(x); return m ? html.replace(/<blockquote class="mail-text">([\s\S]*?)<\/blockquote>/, (all, words) => `<button type="button" class="mail-text mail-go" data-quote="${escapeHtml(m.id)}" aria-label="Open this message"><span>${words}</span>${GO_ICON}</button>`) : html; };
+    const mails = l => l.map(x => x.from ? `<div class="mail-one"><b>${escapeHtml(x.from)}</b>${opens(x, `<blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>`)}${passActs(x.id)}</div>` : `<div class="mail-one"><b>${escapeHtml(mailTitle(x))}</b>${opens(x, mailHtml(x, true))}</div>`).join('');
     const from = (m, f = msgFrom(m)) => `<div class="ask-it ask-from"><div class="from-in"${qSize(f.quote)}>${chatWith && chatWith.to !== ALL && f.name !== MIND && f.name !== 'Ledger' ? '' : `<b class="ask-who">${escapeHtml(f.name)}</b>`}${quoteHtml(f.quote)}${talkHtml(m, f.words)}${at(m)}${more(m)}</div>${passActs(m.msg)}</div>`;
     const sentHere = m => m.mine || (chatWith && m.mail && m.mail.state !== 'draft'), bubble = m => sentHere(m) ? mailMine(m.mail, m, more(m)) : m.msg ? from(m) : m.mail ? `<div class="ask-it">${THINK_ICON}<div><span class="ask-tag">${m.mail.state === 'draft' ? '<b>Draft</b>' : ''}${isRemind(m.mail) ? 'Reminder' : 'Message'}</span><p>${escapeHtml(mailTitle(m.mail))}</p>${mailHtml(m.mail)}</div></div>` : m.me ? `<div class="ask-me"${qSize(m.quote)}>${quoteHtml(m.quote)}<span>${escapeHtml(m.text)}</span>${at(m)}${more(m)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l =>{ const ref = m.refs && m.refs.find(x => x.line === l), n = ref && notes.find(x => x.id === ref.id), was = n && noteFrom(n); return was ? `<li><button type="button" class="note-go" data-quote="${escapeHtml(was.id)}"><span>${lineHtml(l)}</span>${GO_ICON}</button></li>` : `<li>${lineHtml(l)}</li>`; }).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.mid ? `data-quote="${escapeHtml(x.mid)}"` : x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.mails ? mails(m.mails) : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const askLog = chatHere(), busy = askBusy && askWith === (chatWith ? chatWith.to : ''), last = askLog[askLog.length - 1], next = askBusy || chatWith ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
@@ -12473,7 +12574,7 @@
     const s = e.target.closest('[data-tab-shop]'); if(s){ holdFrame(null, []); holdOn.at.top = s.getBoundingClientRect().bottom + 8; return holdMenu(`<p class="hold-ask">Chat with staff in</p>${shopList().filter(s => !shopOff(s)).map(s => holdRow('shop:' + s.id, `${shopNameOf(s.id)}${s.id === bizId ? ' ✓' : ''}`)).join('')}${holdRow('close', 'Cancel')}`); }
     if(b && chatWith){ if(!bothOn.delete(chatWith.to)) bothOn.add(chatWith.to); drawAsk(); }
   });
-  function drawAsk(){ drawChat(); drawTabs(); pickDraw(); }
+  function drawAsk(){ drawChat(); drawTabs(); pickDraw(); if(chatFound) foundKeep(); }
   // The chat of this shop and person, read from this phone.
   function askReady(){
     if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
@@ -12851,19 +12952,21 @@
   }
   const callName = c => c.all ? `All staff${shopList().length > 1 ? ` in ${shopNameOf(c.biz)}` : ''}` : c.by === currentUser.uid ? nameFor(c.who.find(u => u !== c.by)) : c.name;
   const personOn = (c, u) => c.by === u && c.by !== currentUser.uid ? c.name : nameFor(u);
+  // Until the two are joined, the line is tried again and again: one that dies after the first look would miss the answer.
+  function callLine(c){ writePresence(true); lineCheck(true); const beat = setInterval(()=>{ if(callNow !== c || c.joined.size) return clearInterval(beat); if(!lineAt) writePresence(true); }, 8000); }
   async function callStart(u){
     if(callNow || !callCan()) return callNow ? undefined : holdSay("This browser can't make calls."); if(navigator.onLine === false) return holdSay('There is no internet. Calls need it.');
     const me = currentUser.uid, who = u === ALL ? [me, ...chatTeam()] : [me, u], id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), all = u === ALL;
     const c = callNow = { id, biz: bizId, by: me, name: nameFor(me).slice(0, 60), who: [...new Set(who)], all, st: { [me]: 'in:' + CALL_DEV }, state: 'out', peers: new Map(), joined: new Set() }; voicePause(); voiceCancel(); callAir(c); callDraw(); callServers();
     try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c) callOver(''); return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
     try{ sessionStorage.setItem(CALL_KEY, id); }catch(e){} c.made = true;
-    writePresence(true); lineCheck(true); sendOnce(callDoc(c), { by: me, name: c.name, who: c.who, all, st: c.st, at: fb.serverTimestamp(), end: null }).then(()=>{ c.sent = true; if(callNow === c) callDraw(); }).catch(()=>{ if(callNow === c){ c.made = false; callOver('The call did not go through. Try again.'); } });
+    callLine(c); sendOnce(callDoc(c), { by: me, name: c.name, who: c.who, all, st: c.st, at: fb.serverTimestamp(), end: null }).then(()=>{ c.sent = true; if(callNow === c) callDraw(); }).catch(()=>{ if(callNow === c){ c.made = false; callOver('The call did not go through. Try again.'); } });
     c.wait = setTimeout(()=>{ if(callNow === c && !c.joined.size) callEnd(c.sent ? 'No answer' : 'Your internet is too weak for a call now.'); }, CALL_WAIT); callTone(false); callReady(c); callDraw();
   }
   async function callAnswer(){
     const c = callNow; if(!c || c.state !== 'ring') return; c.state = 'open'; clearTimeout(c.wait); callTone(null); callAir(c); callServers(); callDraw();
     try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c){ callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); } return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
-    c.state = 'on'; c.st = { ...c.st, [currentUser.uid]: 'in:' + CALL_DEV }; writePresence(true); lineCheck(true); callPut(c, { [`st.${currentUser.uid}`]: 'in:' + CALL_DEV }); callReady(c); callSync(c); callDraw();
+    c.state = 'on'; c.st = { ...c.st, [currentUser.uid]: 'in:' + CALL_DEV }; callLine(c); callPut(c, { [`st.${currentUser.uid}`]: 'in:' + CALL_DEV }); callReady(c); callSync(c); callDraw();
   }
   function callDecline(){ const c = callNow; if(!c) return; callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); }
   // What is said is made clear and loud on its way out. Where that can't run, it goes as it is.
@@ -13535,7 +13638,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     // "Has Mama Ada paid?", about someone who is nowhere in Pending: said plainly.
     const payer = !/\d/.test(q) && ` ${askWords(q).join(' ')} `.match(/^ (?:did|has|have) ((?:mama|papa|mr|mrs|madam|oga|alhaji|alhaja|baba|iya|chief|sister|brother|aunty|uncle|miss|dr|pastor) [a-z]+(?: [a-z]+)?) (?:come to |yet |already )*(?:bring|brought|pay|paid|return|returned|settle|settled|cleared?) /);
     if(payer && !allPending().some(p => payer[1].split(' ').slice(1).some(w => askWords(p.name).includes(w)))) return { mine: { text: `I find nobody called ${payer[1].replace(/\b[a-z]/g, c => c.toUpperCase())} in Pending.`, lines: ['It may be written under another name, or it was never put in Pending.'], next: ['Who owes me?', 'Who paid back this month?'], needs: true } };
-    const mine = deskSay(q) || ((longAsk(q) || []).length > 1 ? null : longSay(q)); if(mine) return { mine };
+    const mine = deskSay(q) || kindSay(q) || shiftSay(q) || ((longAsk(q) || []).length > 1 ? null : longSay(q)); if(mine) return { mine };
     const asks = longAsk(q) || (askWords(q).length >= LONG_FROM && /\bthis (week|month)\b/i.test(q) && /\blast (week|month)\b/i.test(q) && /\b(slow|slower|down|better|worse|good|bad|low|drop\w*|poor|dull)\b/i.test(q) ? [`compare this ${/this week/i.test(q) ? 'week' : 'month'} with last ${/last week/i.test(q) ? 'week' : 'month'}`] : null);
     if(asks && asks.length === 1 && /\b(any|a|the) (new )?(notes?|messages?|handover)\b.*\b(for me|left|last (person|staff)|previous)\b/i.test(asks[0])){ const a = padAsk('any note for me'); if(a) return { mine: a }; }
     if(asks && asks.some(x => longSay(x) || askRead(x, askLast).about)) return { parts: asks.flatMap(x => longSay(x) ? [x] : askParts(x, askLast)).slice(0, 3) };
