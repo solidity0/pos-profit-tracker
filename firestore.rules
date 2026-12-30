@@ -338,6 +338,19 @@ service cloud.firestore {
         allow delete: if isMemberOf(b) && (request.auth.uid == uid || isOwnerOf(b));
       }
 
+      // A person's own chat with Ledger, a document for each day, so it follows them to every device
+      // they sign in on. Nobody else can read it, the owner included. The owner can only delete it,
+      // when removing a login.
+      match /chats/{uid}/days/{day} {
+        allow read: if signedIn() && request.auth.uid == uid && isMemberOf(b);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(b)
+          && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['items', 'at'])
+          && request.resource.data.items is map && request.resource.data.items.size() <= 2000
+          && request.resource.data.at == request.time;
+        allow delete: if isMemberOf(b) && (request.auth.uid == uid || isOwnerOf(b));
+      }
+
       // Fee rates and tips: the team reads, only the owner changes.
       match /settings/{doc} {
         allow read: if isMemberOf(b);
@@ -351,7 +364,9 @@ service cloud.firestore {
       match /presence/{uid} {
         allow read: if isMemberOf(b);
         allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(b)
-          && request.resource.data.keys().hasOnly(['lastSeen', 'online'])
+          // typing: who they are writing to just now, a person or everyone ('*').
+          && request.resource.data.keys().hasOnly(['lastSeen', 'online', 'typing'])
+          && (!('typing' in request.resource.data) || (request.resource.data.typing is string && request.resource.data.typing.size() <= 128))
           && request.resource.data.lastSeen == request.time
           && request.resource.data.online is bool;
         allow delete: if false;

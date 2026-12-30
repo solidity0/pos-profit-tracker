@@ -1804,32 +1804,50 @@
     $('#topNav').hidden = !role;
     document.documentElement.dataset.row = role === 'owner' ? 'owner' : 'staff'; // (which order the icons stand in: app.css)
     // Every page keeps its icon in its place; the one that is open is filled in.
-    [...$('#topNav').children, $('#summaryToggle')].forEach(b =>{ if(b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    [...$('#topNav').children, $('#summaryToggle'), $('#mindBtn'), $('#bellBtn')].forEach(b =>{ if(b.id === 'mindBtn' ? sheetNow() === 'ask' : b.id === 'bellBtn' ? sheetNow() === 'bell' : !(onPage() && sheetNow()) && b.dataset.page === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $('#topNav').querySelectorAll('button').forEach(b =>{ b.hidden = (role !== 'owner' && ['activity', 'settings'].includes(b.dataset.page)); });
   }
   // Calculator, Performance Overview and Ask Ledger: at the bottom on a phone, in the top row on anything wider, where they fill it.
   const bottomRow = $('.mind-row'), bottomHome = bottomRow.parentNode;
   const wideQuery = window.matchMedia('(min-width: 600px)');
-  // One back arrow: on a phone the open page's own is the last in the bottom row, whatever the page; on anything wider it is
-  // in the top row, before Lock now and Sign out. The Calculator's is by its title or under its keys, and Ask Ledger's stays at the top, away from what is being typed.
+  // One back arrow: on a phone it stands at the end of the open page's icon row, and stays there while the icons slide; on
+  // anything wider it is in the row, before Lock now and Sign out. The Calculator's is by its title or under its keys.
   const closers = ['settingsBackBtn', 'activityBackBtn', 'tipsBackBtn', 'perfBackBtn', 'sideCloseBtn', 'sheetClose'].map(id =>{
     const btn = $('#' + id), home = document.createComment('back arrow'); btn.before(home); return { btn, home };
   });
   function placeClosers(){
     for(const { btn, home } of closers){
-      const low = !wideQuery.matches && !(btn.id === 'sheetClose' && document.documentElement.dataset.sheet === 'ask');
-      if(low) bottomRow.append(btn);
-      else if(btn.id === 'sheetClose'){ if(home.nextSibling !== btn) home.after(btn); }
+      if(btn.id === 'sheetClose' || !wideQuery.matches){ if(home.nextSibling !== btn) home.after(btn); }
       else if(btn.parentNode !== topTools) $('#lockNowBtn').before(btn);
     }
   }
+  // On a phone, home has them at the bottom. On a page they join the others at the top, in one row that slides, and nothing
+  // is left down there.
+  const sheetNow = () => document.documentElement.dataset.sheet || '';
+  const onPage = () => !wideQuery.matches && !!(sheetNow() || openPageName());
+  function phoneRow(){
+    const four = [$('#calcToggle'), $('#summaryToggle'), $('#lockNowBtn'), $('#mindBtn')], up = onPage(); if(wideQuery.matches || four.every(b => b.parentNode === (up ? topTools : bottomRow))) return;
+    if(up){ $('#topNav').after(four[0], four[1], four[3]); $('#signOutBtn').before(four[2]); } else bottomRow.prepend(...four);
+  }
+  // It's left where it was slid to, on whichever page.
+  let slidTo = 0;
+  // The open page's own icon is always in sight when the page opens.
+  let slidFor = '';
+  function slideShow(){
+    const b = onPage() && topTools.querySelector('[aria-current]'), at = b ? b.id : ''; if(!onPage()){ slidFor = ''; return; }
+    if(b && at !== slidFor){ const t = topTools.getBoundingClientRect(), x = b.getBoundingClientRect(); if(x.left < t.left + 30 || x.right > t.right - 30) topTools.scrollLeft += (x.left + x.right - t.left - t.right) / 2 / ((t.width / topTools.offsetWidth) || 1); }
+    slidFor = at; slideEnds();
+  }
+  function slideEnds(){ topTools.classList.toggle('slid', topTools.scrollLeft > 4); topTools.classList.toggle('end', topTools.scrollLeft + topTools.clientWidth >= topTools.scrollWidth - 4); }
+  topTools.addEventListener('scroll', ()=>{ if(!onPage()) return; slidTo = topTools.scrollLeft; slideEnds(); }, { passive: true });
   function placeBottomRow(){
     const wide = wideQuery.matches;
-    if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); $('#mindBtn').before($('#lockNowBtn')); }
+    if(wide) bottomRow.prepend($('#calcToggle'), $('#summaryToggle'), $('#mindBtn'));
+    if(wide){ $('#topNav').after(bottomRow); $('#signOutBtn').before($('#lockNowBtn')); } else { bottomHome.append(bottomRow); phoneRow(); }
     placeClosers();
     $(wide ? '#calcCard .calc-topbar' : '#calcFoot').prepend($('#calcBackBtn'));
   }
-  placeBottomRow(); wideQuery.addEventListener('change', placeBottomRow);
+  placeBottomRow(); wideQuery.addEventListener('change', ()=>{ placeTopTools(); placeBottomRow(); });
   // Ledger's message: under the shop card, or inside it on a computer.
   function placeMindCard(){ if(desktopQuery.matches) $('.top-context').append($('#mindCard')); else $('#remindBar').after($('#mindCard')); }
   placeMindCard(); desktopQuery.addEventListener('change', placeMindCard);
@@ -1837,10 +1855,12 @@
     // Opened from its icon on the main screen, a page closes back to the main screen.
     if(navDirect && sideOpen() && !menuCardFull()) closeSide(true);
     drawTopNav();
-    const host = $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
-    if(topTools.parentNode === host) return;
-    if(host === topToolsHome) host.appendChild(topTools);
+    const host = onPage() && sheetNow() ? $('#askIcons') : $({ settings: '#settingsCard .settings-topbar', activity: '#activityCard .tips-topbar', tips: '#safetyCard .tips-topbar', filter: '#sideDrawer .side-head', performance: '#perfCard .tips-topbar' }[openPageName()] || '.top-bar');
+    phoneRow();
+    if(topTools.parentNode === host) return slideShow();
+    if(host === topToolsHome || host.id === 'askIcons') host.appendChild(topTools);
     else host.insertBefore(topTools, host.querySelector('.calc-topbar-title, .side-title'));
+    if(onPage()){ topTools.scrollLeft = slidTo; slideShow(); }
   }
   const topToolsWatch = new MutationObserver(placeTopTools);
   ['#sideDrawer', '#settingsCard', '#safetyCard', '#activityCard', '#perfCard'].forEach(id => topToolsWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
@@ -1903,8 +1923,8 @@
     if(!stepped) goHome(then);
   }
   // On the main screen it goes back to the top.
-  $('#homeBtn').addEventListener('click', ()=>{ if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
-  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) goToPage(b.dataset.page); });
+  $('#homeBtn').addEventListener('click', ()=>{ if(sheet) outOfSheets(()=> goHome()); else if(openPageName()) goHome(); else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  $('#topNav').addEventListener('click', e =>{ const b = e.target.closest('button[data-page]'); if(b) outOfSheets(()=> goToPage(b.dataset.page)); });
   function openSide(byPointing){
     if(!sideMenuOn() || sideOpen()) return;
     filterFrom = null;
@@ -4326,6 +4346,26 @@
     presenceMine = { b: bizId, uid: currentUser.uid };
     fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online }).catch(()=>{});
   }
+  let presenceDrawn = 0;
+  // ---- "Joy is typing" ----
+  // Kept in the row that says who is online: who they're writing to. Said again every few seconds while they type, and
+  // gone when it's sent, put away, or not heard of for a while.
+  const TYPING_EVERY = 4500, TYPING_FRESH = 9000; let typingTo = '', typingAt = 0, typingTimer = null;
+  function typingSay(){
+    const box = $('#askBox'), to = sheet === 'ask' && chatWith && box && box.value.trim() ? chatWith.to : ''; if(!to) return typingStop();
+    if(!fb || !bizId || !currentUser || !role || (to === typingTo && Date.now() - typingAt < TYPING_EVERY)) return;
+    typingTo = to; typingAt = Date.now(); fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online: true, typing: to }).catch(()=>{});
+  }
+  function typingStop(){ if(!typingTo) return; const fresh = Date.now() - typingAt < TYPING_FRESH * 2; typingTo = ''; if(fresh) writePresence(document.visibilityState !== 'hidden'); }
+  // Those writing in the chat with u: to me, or to everyone.
+  const typingIn = u => Object.keys(presence).filter(p => p !== currentUser.uid && presence[p].typing && Date.now() - presence[p].typingAt < TYPING_FRESH && (u === ALL ? presence[p].typing === ALL : p === u && presence[p].typing === currentUser.uid));
+  const DOTS = '<span class="dots" aria-hidden="true"><em></em><em></em><em></em></span>';
+  function hereHtml(u){ const l = typingIn(u); return !l.length ? escapeHtml(lastHere(u)) : `<span class="now">${u !== ALL ? 'typing' : l.length > 2 ? `${l.length} people are typing` : `${escapeHtml(l.map(p => nameFor(p).split(' ')[0]).join(' and '))} ${l.length > 1 ? 'are' : 'is'} typing`}${DOTS}</span>`; }
+  function typingDraw(){
+    if(sheet !== 'ask' || !$('#askForm') || !role) return; const el = $('#askHere'), html = chatWith ? hereHtml(chatWith.to) : '';
+    if(el && el._html !== html) el.innerHTML = el._html = html; drawTabs();
+    clearTimeout(typingTimer); if(Object.values(presence).some(p => p.typing && Date.now() - p.typingAt < TYPING_FRESH)) typingTimer = setTimeout(typingDraw, 1500);
+  }
   function startPresence(){
     stopPresence();
     if(presenceUnsub){ presenceUnsub(); presenceUnsub = null; }
@@ -4334,11 +4374,17 @@
     {
       // The whole team sees who has the app open (the name chips breathe).
       presenceUnsub = fb.onSnapshot(bcol('presence'), (snap)=>{
-        presence = {};
+        const was = presence; presence = {};
         snap.forEach(d=>{
           const data = d.data({ serverTimestamps: 'estimate' }) || {};
           presence[d.id] = { online: data.online === true, lastSeenMs: data.lastSeen && data.lastSeen.toMillis ? data.lastSeen.toMillis() : 0 };
+          // When it was heard of here, as two clocks can differ. What is there when Ledger opens is from before.
+          const now = presence[d.id], old = was[d.id]; if(data.typing && d.id !== currentUser.uid){ now.typing = data.typing; now.typingAt = !old ? 0 : old.typing === data.typing && old.lastSeenMs === now.lastSeenMs ? old.typingAt : Date.now(); }
         });
+        typingDraw();
+        // Somebody typing is told every few seconds: the rest of the page has nothing new to show for that.
+        const ids = Object.keys(presence); if(ids.length === Object.keys(was).length && ids.every(u => was[u] && was[u].online === presence[u].online) && Date.now() - presenceDrawn < 60000){ if(sheet === 'ask') renderReminders(); return; }
+        presenceDrawn = Date.now();
         renderLoggedByFilter();
         renderActivity();
         if(sheet === 'ask') renderReminders(); // a message may have been received
@@ -4387,9 +4433,10 @@
   function renderReminders(){
     const root = $('#remindBar'), on = role && currentUser, l = on ? remindersDue() : [], m = on ? passedOn() : [];
     const come = m.filter(n => !passGot.has(n.id)); if(come.length){ come.forEach(n => passGot.add(n.id)); writePresence(document.visibilityState !== 'hidden'); }
-    const card = (n, title, more, done, chat) => `<div class="hand-brief">${THINK_ICON}<div><b>${escapeHtml(title)}</b>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p><div class="ask-acts">${chat ? `<button type="button" class="main" data-chat="${escapeHtml(n.id)}">Chat</button>` : ''}<button type="button"${chat ? '' : ' class="main"'} data-${chat ? 'reply' : 'got'}="${escapeHtml(n.id)}">${chat ? 'One reply' : done}</button><button type="button" data-${chat ? 'got' : 'reply'}="${escapeHtml(n.id)}">${chat ? done : 'Reply'}</button></div></div></div>`;
-    const html = m.slice(-4).map(n => card(n, passTitle(n), passOf(n), 'Got it', true)).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
-    if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; }
+    const card = (n, title, more, done, chat) => `<div class="hand-brief"><div><span class="mind-from"><span class="mind-face">${THINK_ICON}</span><b>${escapeHtml(title)}</b></span>${more ? `<small>${escapeHtml(more)}</small>` : ''}<p>${escapeHtml(n.text)}</p>${n.atMs ? `<small class="card-ago" data-ago="${n.atMs}"></small>` : ''}<div class="ask-acts">${chat ? `<button type="button" class="main" data-chat="${escapeHtml(n.id)}">Chat</button>` : ''}<button type="button"${chat ? '' : ' class="main"'} data-${chat ? 'reply' : 'got'}="${escapeHtml(n.id)}">${chat ? 'One reply' : done}</button><button type="button" data-${chat ? 'got' : 'reply'}="${escapeHtml(n.id)}">${chat ? done : 'Reply'}</button></div></div></div>`;
+    const mine = m.filter(n => tagged(n.text)).slice(-4), show = m.filter(n => mine.includes(n) || !mine.length || m.indexOf(n) >= m.length - (4 - mine.length)).slice(-4);
+    const html = show.map(n => card(n, passTitle(n), passOf(n), 'Got it', true)).join('') + l.map(n => card(n, `Reminder from ${nameFor(n.by)}`, '', 'Done')).join('');
+    if(root._html !== html){ root._html = html; root.innerHTML = html; root.hidden = !html; agoTick(); }
     if(!on || sheet !== 'ask' || !$('#askForm') || askBusy) return;
     if(passChat()) drawAskEnd(); else if($('#askLog')._html !== askHtml() && !document.querySelector('#askLog .armed, .mail-box')) drawAsk(); // someone has read one
   }
@@ -4465,12 +4512,15 @@
   function agoText(ms){
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
     if(m < 1) return 'just now';
-    if(m < 60) return m + ' min ago';
+    if(m < 60) return m === 1 ? 'a minute ago' : m + ' minutes ago';
     const h = Math.floor(m / 60);
-    if(h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    if(h < 24) return h === 1 ? 'an hour ago' : h + ' hours ago';
     const d = Math.floor(h / 24);
-    return d + (d === 1 ? ' day ago' : ' days ago');
+    return d === 1 ? 'a day ago' : d + ' days ago';
   }
+  // How long ago a message came, kept right while it's looked at.
+  function agoTick(){ document.querySelectorAll('[data-ago]').forEach(el =>{ const s = agoText(Number(el.dataset.ago)); if(el.textContent !== s) el.textContent = s; }); if(role && document.documentElement.dataset.sheet === 'ask') typingDraw(); }
+  setInterval(()=>{ if(!document.hidden) agoTick(); }, 15000); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) agoTick(); });
   const whenText = ms => { const d = new Date(ms); return logDateFormat.format(d) + ', ' + logTimeFormat.format(d); };
   const ACTIVITY_LABELS = {
     login: ['🔑', 'signed in'], logout: ['🚪', 'signed out'],
@@ -4820,7 +4870,8 @@
       // Reminders are kept until they're stopped, however long ago they were set.
       fb.onSnapshot(fb.query(bcol('notes'), fb.where('about', '>=', 'remind:'), fb.where('about', '<', 'remind;')), snap =>{ noteParts[1] = snap; notesIn(); }, ()=>{}),
       // This person's own calculations, from their other devices.
-      fb.onSnapshot(bdoc('pads', currentUser.uid), { includeMetadataChanges: true }, padIn.bind(null, padKey()), ()=>{ padSeen = null; })
+      fb.onSnapshot(bdoc('pads', currentUser.uid), { includeMetadataChanges: true }, padIn.bind(null, padKey()), ()=>{ padSeen = null; }),
+      chatOff // Ask Ledger starts it, when it's opened
     ];
     $('#pendingGiven').value = lastToday;
     $('#countDay').value = lastToday;
@@ -6487,7 +6538,7 @@
               if(uname) batch.delete(fb.doc(fb.db, 'usernames', uname));
             }
             return batch.commit();
-          }).then(()=>{ logActivity('staff_deleted', who); fb.deleteDoc(bdoc('pads', uid)).catch(()=>{}); if(locks[uid]) fb.setDoc(bdoc('settings', 'lock'), { people: { [uid]: fb.deleteField() } }, { merge: true }).catch(()=>{}); }).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
+          }).then(()=>{ logActivity('staff_deleted', who); fb.deleteDoc(bdoc('pads', uid)).catch(()=>{}); chatForget(uid); if(locks[uid]) fb.setDoc(bdoc('settings', 'lock'), { people: { [uid]: fb.deleteField() } }, { merge: true }).catch(()=>{}); }).catch(err => setStatus('Could not delete: ' + err.message, 'error'));
         });
       });
     });
@@ -7698,22 +7749,25 @@
   }
   function showSheet(name){
     if(sheet !== name){ sheetNote = name === 'shops' ? sheetNote : ''; sheetErr = ''; if(name === 'bell') bellFresh = null; if(name === 'add') newShop = null; if(name === 'teach'){ teachNote = ''; teachGoing = null; } }
-    sheet = name; document.documentElement.dataset.sheet = name; placeClosers();
-    $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; drawMind();
+    sheet = name; document.documentElement.dataset.sheet = name; askRow();
+    $('#sheet').hidden = false; $('#sheet').dataset.page = name; $('#sheet').scrollTop = 0; slidFor = ''; if(onPage()){ topTools.scrollLeft = slidTo; slideShow(); } drawMind();
     $('#sheetTitle').textContent = SHEETS[name];
-    $('#sheetBody')._html = null; $('#askClear').hidden = $('#askTabs').hidden = true;
+    $('#sheetBody')._html = null; $('#askTabs').hidden = true;
     document.documentElement.classList.add('sheet-open');
     if(name === 'shops' || name === 'all') watchOthers();
     if(name !== 'all') stopShopTx();
     renderSheet(); fitAsk(); if(name === 'ask') chatEnd();
     $('#sheetClose').focus({ preventScroll: true });
   }
+  // On a phone Ask Ledger has the icons in place of its title.
+  function askRow(){ placeTopTools(); placeBottomRow(); $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches); }
+  wideQuery.addEventListener('change', ()=> $('#sheetTitle').classList.toggle('sr-only', sheet === 'ask' && !wideQuery.matches));
   function stopShopTx(){ Object.values(others).forEach(o =>{ if(o.txStop) o.txStop(); }); }
   function hideSheet(){
     if(!sheet) return;
     holdClose(); picked = null;
     if(sheet === 'ask' && role && currentUser) passQuit();
-    sheet = null; sheetNote = sheetErr = ''; newShop = null; delete document.documentElement.dataset.sheet;
+    sheet = null; sheetNote = sheetErr = ''; newShop = null; delete document.documentElement.dataset.sheet; askRow();
     $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; fitAsk();
     document.documentElement.classList.remove('sheet-open');
     stopShopTx(); drawMind();
@@ -8496,7 +8550,7 @@
     [/^(tell me about (yourself|you)|introduce yourself)$/, () => ["I'm Ledger's helper. I read your shop's records and explain them in plain words."], () => ['I can look up profit, balances, reports, who owes, and any amount you name.', 'I also know POS work, scams to avoid, stories, and a joke or two.', "I'm an app, not a person. When I don't know, I say so."], 0],
     [/^(you no try|you (did not|didnt) (help|try|do well)|i (hate|dont like) you|you are (annoying|slow|boring)|youre (annoying|slow|boring)|that is wrong|thats wrong|you are wrong|youre wrong|wrong answer|not correct|not what i asked)$/, () => ["I'm sorry. Let me try again.", 'Sorry about that. I can do better.'], () => ['Ask it another way, one thing at a time. If a figure looks wrong, check it on its own page.'], 0],
     [/^(how (is|are) (your )?(the )?(family|kids|children|wife|husband|people)|sing( for me| a song)?|dance( for me)?)$/, () => ["No family and no singing voice here, I'm only an app! But thank you for asking.", "I'd scare your customers away. A joke, maybe?"], () => [], 0],
-    [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['I keep our chat on this device for 3 months, for you alone.'], 0],
+    [/^(do you know me|do you remember me|you know me)$/, () => [chatName() ? `Yes! You are signed in as ${chatName().slice(2)}.` : 'You are signed in here, so yes!'], () => ['I keep our chat for 3 months, for you alone, on every device you sign in on.'], 0],
     [/^(who is your (boss|owner|favou?rite)|do you (like|love) me|do you (like|love) (us|working here)|whats your favou?rite (colou?r|food|thing|terminal))$/, () => ["I like everyone who logs their transactions on time. That includes you, I hope!"], () => [], 0],
   ];
   // ---------- Emojis ----------
@@ -8759,7 +8813,7 @@
     if(tale) return Object.assign(r, tale, { how: null, customers: [], staff: [] });
     // "How much cash do we have at hand?", "break down the cash boxes": the cash alone, asked before anything that only sounds like it.
     const asksCash = any(/ (cash|money) (that is |thats |is |was )?(at|on|in) hand | (tell me|show me|check|whats?|what is) (the |my |our )?cash (i|we) (have|had) | (each|every) cash ?box(es)? | (how much|whats?|what is|break ?down|show|list) .*cash ?box(es)? | cash ?box(es)? \d+ | (how much|whats?|what is) (is )?in (the |my |our |each |all |all the )?terminals? | how much (is in |in |do (i|we) have in )?(the |my |our )?(cash and (the |my |our )?(terminals?|pos)|(terminals?|pos) and (the |my |our )?cash) | how much (physical |raw )?cash (do |did |is |are |have )?(i|we|you|there|left|in|at|with|now|remaining) | how much is (the |my |our )?cash | (break ?down|breakdown|split|list|show) .*cash | cash (break ?down|breakdown) /) && !any(/ (should|expected|supposed|short|missing|over|gave|give(?! me)|given|withdr[a-z]+|took|taken|take|add|added|customers?|made|make|earn|profit|charges?|fees?|capital|how many|why|not|safe|keep|count|enter|type|save|remove|today so far) /) && !any(/ how (do|can|to|should) /);
-    if(asksCash) return Object.assign(askBalance(r, said, words, true), { sure: true });
+    if(asksCash && !/ (enough|sufficient) /.test(said)) return Object.assign(askBalance(r, said, words, true), { sure: true });
     const clear = !again && askClearer(words);
     if(typeof clear === 'string') return Object.assign(askRead(clear, was, true), { sure: true });
     if(clear) return Object.assign(r, { about: 'more', more: clear.more, asked: q, how: null, customers: askNames(words, allPending(true), p => p.name), staff: askNames(words, Object.keys(teamNames), u => teamNames[u]) });
@@ -9856,19 +9910,21 @@
   // ---------- Messages between the owner and staff ----------
   // "Tell Joy to call me", "ask Joy if the generator is on", and from staff "tell the owner that...". Kept as a note whose
   // `about` is msg:, with the note it answers. Only who it's for sees it here, until they reply or tap Got it.
-  const isPass = n => /^msg:/.test(n.about || ''), passMine = n => n.to === currentUser.uid || (!n.to && role !== 'owner' && n.by !== currentUser.uid);
+  const isPass = n => /^msg:/.test(n.about || ''), passMine = n => n.to === currentUser.uid || (!n.to && (role !== 'owner' || isPass(n)) && n.by !== currentUser.uid);
   const passedOn = () => notes.filter(n => !n.done && isPass(n) && n.by !== currentUser.uid && passMine(n) && !(n.seen || {})[currentUser.uid]).sort((a, b)=> a.atMs - b.atMs);
-  const passTitle = n => n.about.length > 4 ? `${nameFor(n.by)} replied` : `Message from ${nameFor(n.by)}`;
-  const passOf = n =>{ const was = n.about.length > 4 && notes.find(x => x.id === n.about.slice(4)); return was ? `To “${was.text.length > 70 ? was.text.slice(0, 68).trim() + '…' : was.text}”` : ''; };
+  // Ledger's answer to @Ledger, passed on to the chat it was asked in: a note by whoever asked, that says so.
+  const byLedger = n => /~ledger$/.test(n.about || ''), aboutId = n => n.about.slice(4).replace(/~.*$/, ''), whoSaid = n => byLedger(n) ? 'Ledger' : nameFor(n.by);
+  const passTitle = n => byLedger(n) ? `Ledger answered ${nameFor(n.by)}` : tagged(n.text) ? `${nameFor(n.by)} tagged you` : n.about.length > 4 ? `${nameFor(n.by)} replied` : `Message from ${nameFor(n.by)}`;
+  const passOf = n =>{ const was = n.about.length > 4 && notes.find(x => x.id === aboutId(n)); return was ? `To “${was.text.length > 70 ? was.text.slice(0, 68).trim() + '…' : was.text}”` : ''; };
   // The message that one answers, shown over it.
-  function quoteOf(n){ const was = n.about.length > 4 && notes.find(x => x.id === n.about.slice(4)); return was ? { who: was.by === currentUser.uid ? 'You' : nameFor(was.by), text: clip(was.text), note: was.id } : null; }
+  function quoteOf(n){ const was = n.about.length > 4 && notes.find(x => x.id === aboutId(n)); return was ? { who: was.by === currentUser.uid ? 'You' : nameFor(was.by), text: clip(was.text), note: was.id } : null; }
   const clip = t => t.length > 160 ? t.slice(0, 158).trim() + '…' : t;
   // Those not yet said in the chat are said there too, so an answer arrives while the chat is open. One that was deleted goes.
   function passChat(){
     askLog.forEach(m => (m.mails || [m.mail]).forEach(x =>{ if(x && x.ids && x.ids.length && x.state === 'sent'){ const l = mailNotes(x); if(l.length && l.every(n => n.done)){ x.state = 'gone'; x.note = ''; } } })); // deleted on another device
-    const n0 = askLog.length; askLog = askLog.filter(m => !m.msg || !notes.some(n => n.id === m.msg && n.done));
+    const n0 = askLog.length; chatDrop(askLog.filter(m => m.msg && notes.some(n => n.id === m.msg && n.done))); askLog = askLog.filter(m => !m.msg || !notes.some(n => n.id === m.msg && n.done));
     const l = passedOn().filter(n => !askLog.some(m => m.msg === n.id));
-    l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, chatWith && chatWith.to === n.by ? '' : passOf(n)].filter(Boolean), next: [], msg: n.id, sent: n.atMs, by: n.by, chat: chatOf(n), who: nameFor(n.by), words: n.text, quote: quoteOf(n) }));
+    l.forEach(n => askLog.push({ text: `${passTitle(n)}:`, tag: 'Message', lines: [`“${n.text}”`, chatWith && chatWith.to === n.by ? '' : passOf(n)].filter(Boolean), next: [], msg: n.id, sent: n.atMs, by: n.by, chat: chatOf(n), who: whoSaid(n), words: n.text, quote: quoteOf(n) }));
     if(chatWith){ const mine = passedOn().filter(n => chatOf(n) === chatWith.to); if(mine.length && !document.hidden){ chatWith.last = mine[mine.length - 1].id; remindDone(mine.map(n => n.id)); } }
     if(l.length) askAt = Date.now();
     return l.length > 0 || askLog.length !== n0;
@@ -9889,9 +9945,11 @@
   // Ask Ledger holds a chat with Ledger, and one with each person. With "Ledger too", Ledger answers in a person's chat as
   // well, for whoever asked alone. askWith: whose chat it's answering in just now.
   const bothOn = new Set(), boxes = {}; let askWith = '';
-  // ALL: a chat with all the staff of this shop. What one of them answers to a message sent to all is in that chat too.
+  // ALL: a chat for everyone in this shop, where staff see each other's messages and the owner's. What one of them answers
+  // the owner alone, to a message sent to all, is in that chat too.
   const ALL = '*', chatTo = u => u === ALL ? null : [u], withName = u => u === ALL ? 'All staff' : nameFor(u);
-  const chatOf = n =>{ const was = role === 'owner' && n.about.length > 4 && notes.find(x => x.id === n.about.slice(4)); return was && !was.to && was.by === currentUser.uid && remindTeam().length > 1 ? ALL : n.by; };
+  const chatTeam = () => role === 'owner' ? remindTeam() : [ownerId(), ...remindTeam()];
+  const chatOf = n =>{ if(!n.to) return chatTeam().length > 1 ? ALL : n.by; const was = role === 'owner' && n.about.length > 4 && notes.find(x => x.id === aboutId(n)); return was && !was.to && was.by === currentUser.uid && remindTeam().length > 1 ? ALL : n.by; };
   const chatWho = () => role === 'owner' ? remindTeam() : [ownerId()];
   function chatStart(uid){
     passQuit(); chatWith = { to: uid, last: '' }; askLast = askOffer = null;
@@ -9938,15 +9996,15 @@
     return { got: l.some(n => (presence[u] || {}).lastSeenMs > n.atMs) };
   }
   function mailWhere(x){
-    const who = x.to || remindTeam(), all = who.map(u => [nameFor(u), mailAt(x, u)]), read = all.filter(([, a]) => a.read), got = all.filter(([, a]) => a.got), not = all.filter(([, a]) => !a.read && !a.got), names = l => l.map(([n]) => n).join(', ');
+    const who = x.to || chatTeam(), all = who.map(u => [nameFor(u), mailAt(x, u)]), read = all.filter(([, a]) => a.read), got = all.filter(([, a]) => a.got), not = all.filter(([, a]) => !a.read && !a.got), names = l => l.map(([n]) => n).join(', ');
     return [...read.map(([n, a]) => `Read by ${n}, ${handAt(a.read)}.`), got.length ? `Received by ${names(got)}. Not read yet.` : '', not.length ? who.length === 1 ? 'Not received yet.' : `Not received yet by ${names(not)}.` : ''].filter(Boolean).join(' ');
   }
   // One tick: sent. Two: received. Two in blue: read. With several people, by all of them.
   function mailTicks(x){
-    const l = (x.to || remindTeam()).map(u => mailAt(x, u)), read = l.length && l.every(a => a.read), got = l.length && l.every(a => a.read || a.got);
+    const l = (x.to || chatTeam()).map(u => mailAt(x, u)), read = l.length && l.every(a => a.read), got = l.length && l.every(a => a.read || a.got);
     return `<span class="ticks${read ? ' read' : ''}" role="img" aria-label="${read ? 'Read' : got ? 'Received' : 'Sent'}"><svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${got ? '<path d="M2 8l4 4 8-10"/><path d="M10 11l1 1 8-10"/>' : '<path d="M5 8l4 4 8-10"/>'}</svg></span>`;
   }
-  function mailSeen(x){ const l = mailNotes(x), who = x.to || remindTeam(), read = who.filter(u => l.some(n => (!n.to || n.to === u) && (n.seen || {})[u])); return !read.length ? '' : who.length === 1 ? `${nameFor(read[0])} has read it.` : `Read by ${read.map(nameFor).join(', ')}.`; }
+  function mailSeen(x){ const l = mailNotes(x), who = x.to || chatTeam(), read = who.filter(u => l.some(n => (!n.to || n.to === u) && (n.seen || {})[u])); return !read.length ? '' : who.length === 1 ? `${nameFor(read[0])} has read it.` : `Read by ${read.map(nameFor).join(', ')}.`; }
   function mailSend(x){
     if(NOTE_SECRET.test(x.text)){ x.warn = "I won't pass on a PIN or a password. Take it out first."; return false; }
     x.warn = ''; x.ids = (x.to || [null]).map(u => saveNote(x.text, u, x.about)); x.state = 'sent'; x.at = Date.now(); x.first = x.first || x.at; mailLast = x;
@@ -9985,7 +10043,7 @@
   function mailMine(x, m, more){
     if(x.state === 'gone') return `<div class="ask-mine"><div class="ask-me gone"><span>You deleted this message</span><small class="ask-at">${logTimeFormat.format(new Date(x.first || x.at))}</small>${more}</div></div>`;
     if(x.edit !== undefined) return `<div class="ask-mine editing">${mailHtml(x)}</div>`;
-    const note = x.warn; return `<div class="ask-mine"><div class="ask-me">${chatWith || (x.to && x.to.length === 1) ? '' : `<b class="ask-who">To ${escapeHtml(remindNames(x.to))}</b>`}${quoteHtml(m.quote)}<span>${escapeHtml(x.text)}</span><small class="ask-at">${starOf(m)}${x.changed ? 'Edited ' : ''}${logTimeFormat.format(new Date(x.first || x.at))}${mailTicks(x)}</small>${more}</div>${note ? `<small${x.warn ? ' role="alert"' : ''}>${escapeHtml(note)}</small>` : ''}</div>`;
+    const note = x.warn; return `<div class="ask-mine"><div class="ask-me">${chatWith || (x.to && x.to.length === 1) ? '' : `<b class="ask-who">To ${escapeHtml(remindNames(x.to))}</b>`}${quoteHtml(m.quote)}<span>${tagHtml(x.text)}</span><small class="ask-at">${starOf(m)}${x.changed ? 'Edited ' : ''}${logTimeFormat.format(new Date(x.first || x.at))}${mailTicks(x)}</small>${more}</div>${note ? `<small${x.warn ? ' role="alert"' : ''}>${escapeHtml(note)}</small>` : ''}</div>`;
   }
   const mailFind = k => askLog.flatMap(m => m.mails || (m.mail ? [m.mail] : [])).find(x => x.k === k);
   function mailTap(b){
@@ -10014,7 +10072,7 @@
   }
   // What is typed in a chat, or as a reply that was asked for, goes to that person as it is. null: it's for Ledger.
   function passDirect(q){
-    const p = pad(), clean = q.trim().replace(/\s+/g, ' '), said = ` ${askWords(clean).join(' ')} `, say = text => ({ text, tag: 'Message', lines: [], next: [] }), own = () => noteTidy(clean.replace(/(^|[a-z]{2}[.!?] )([a-z])/g, (m, a, c) => a + c.toUpperCase())), stop = /^ (never mind|nevermind|cancel|leave it|forget it) $/.test(said);
+    const p = pad(), clean = q.trim().replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n'), said = ` ${askWords(clean).join(' ')} `, say = text => ({ text, tag: 'Message', lines: [], next: [] }), own = () => tagAsk(clean) ? clean.replace(/^[a-z]/, c => c.toUpperCase()) : noteTidy(clean.replace(/(^|[a-z]{2}[.!?] )([a-z])/g, (m, a, c) => a + c.toUpperCase())), stop = /^ (never mind|nevermind|cancel|leave it|forget it) $/.test(said);
     const rep = askReply, quoted = a => rep && a.mine ? { ...a, quote: rep } : a; if(chatWith || p.passTo || p.replyTo) askReply = null;
     if(chatWith && !askWith){
       if(/^ (end|stop|close|leave|exit|finish) (the |this )?chat( mode)? $/.test(said)){ const who = withName(chatWith.to); passQuit(); return say(`Your chat with ${who} has ended.`); }
@@ -10654,6 +10712,9 @@
     [/ (sales?|profits?|business|income|customers|money) (is |are |has |have |been |dey |now |just )*(dropping|falling|reducing|going down|dropped|fallen|reduced|declining) /, { more: 'whylow' }],
     [/ (nobody|no one|no customers?|customers? (are |is )?(not|no)) (is |are |has |dey |been )*(coming|come|came|around|entering|buying) /, 'how do i get more customers'],
     [/ (what time|when) (should|must|can) (i|we) (open|resume|start|close) /, 'which hour was best this month'],
+    // "So we have enough cash?" is a yes or no, from what was counted. "How much is enough?" is how much to keep.
+    [/ how much (cash|money) (is|will be|would be) enough( .*)? /, { more: 'float' }],
+    [/^(?!.* (how much|how many|how can|how do|what do|why|not enough cash|salary|salaries|rent|customers? (did|does|has|have)|profit|capital|charge|charges|fee|fees) ).*( (enough|sufficient) (cash|money|physical cash|cash at hand|float) | (cash|float)( at hand| in hand| we have| i have| there| here| in the shop| now| today| left)* (is |be |will |would |going to |gonna |dey |go |still |really )*(enough|sufficient|reach|last)( .*)? | (will|would|can|is|are|does|do) .*(cash|float) .*(enough|sufficient|last|reach|carry us) )/, { more: 'enough' }],
     [/ how much (cash|money) (should|do|must) (i|we) (need to |have to )?(keep|hold|bring|need|carry)( .*)? /, { more: 'float' }],
     [/ (need|want|get|bring) (more|extra|some) cash /, 'cash finished what do i do'],
     [/ (left|remains?|remaining|balance|have) .*(after|when) .*(pay|paying|paid|remove|removing) .*(salary|salaries|staff|workers|rent) /, { more: 'salary' }, true],
@@ -10715,12 +10776,17 @@
     const per = said.match(PERIOD); return / (what do i do|yesterday|today|month) $| hand over /.test(hit + ' ') || !per || /^(who|terminal|someone|are you|what are)/.test(hit) ? hit : `${hit} ${per[1]}`;
   }
   // The answers to those that nothing else here gives. Staff get the ones that aren't the owner's figures.
-  const MORE_STAFF = ['bestcust', 'trainee', 'nightcash', 'watching', 'care', 'late', 'target', 'look', 'signout', 'laptop', 'chatseen', 'termoffset', 'receipt', 'remindme', 'asked', 'tax', 'longday', 'firsttx', 'drunk', 'police', 'law', 'cantdo', 'call', 'notclear', 'termoff', 'pastreports', 'pasttx', 'worthit', 'gone', 'overwhat', 'deposit', 'cardno', 'shift', 'first', 'mean', 'lostphone', 'pinknown', 'data', 'gaveextra', 'paidnow', 'notin', 'lastpaid', 'since', 'chase', 'cheaper', 'cansee'];
+  const MORE_STAFF = ['bestcust', 'trainee', 'nightcash', 'watching', 'care', 'late', 'target', 'look', 'signout', 'laptop', 'chatseen', 'termoffset', 'receipt', 'remindme', 'asked', 'tax', 'longday', 'firsttx', 'drunk', 'police', 'law', 'cantdo', 'call', 'notclear', 'termoff', 'pastreports', 'pasttx', 'worthit', 'gone', 'overwhat', 'deposit', 'cardno', 'shift', 'first', 'mean', 'lostphone', 'pinknown', 'data', 'gaveextra', 'paidnow', 'notin', 'lastpaid', 'since', 'chase', 'cheaper', 'cansee', 'enough'];
+  // What one transaction does to the cash box, and the lowest a day's transactions take it below where it started.
+  const cashMove = t => t.type === 'Withdrawal' ? -(t.amount || 0) : t.type === 'Transfer' || t.type === 'Bill' ? t.amount || 0 : (t.cashAmount || 0) - (t.cashGivenAmount || 0);
+  function cashDrop(l){ let at = 0, low = 0; l.slice().sort((a, b)=> Date.parse(a.date) - Date.parse(b.date)).forEach(t =>{ at += cashMove(t); low = Math.min(low, at); }); return money2(-low); }
+  // The minute of the day at which a day's transactions would have used up this much cash, or null.
+  function cashOut(l, cash){ let at = cash; for(const t of l.slice().sort((a, b)=> Date.parse(a.date) - Date.parse(b.date))){ at += cashMove(t); if(at < 0){ const d = new Date(t.date); return d.getHours() * 60 + d.getMinutes(); } } return null; }
   function askMore(r){
     const say = (text, lines, next) => ({ text, lines: (lines || []).filter(Boolean), next: next || [] }), own = role !== 'owner'; if(own && !MORE_STAFF.includes(r.more)) return say("Only the owner can see that. Ask them when they're back.", [], ['How am I doing?', 'Work out my report']);
     const today = askWhen(['today']), live = transactions.filter(t => !t.deleted), inside = w => live.filter(t => Date.parse(t.date) >= +w.from && Date.parse(t.date) < +w.to), net = l => money2(l.reduce((a, t)=> a + t.netProfit, 0)), many = (k, w) => `${k.toLocaleString('en-US')} ${w}${k === 1 ? '' : 's'}`, clock = ms => logTimeFormat.format(new Date(ms)), key = t => dayKey(new Date(t.date)), days = l => Object.values(l.reduce((o, t)=>{ (o[key(t)] = o[key(t)] || []).push(t); return o; }, {}));
     const people = (r.customers || []).length ? r.customers : [], open = allPending().filter(p => !p.settled), ago = d =>{ const k = Math.round((midnightOf(dayKey(new Date())) - midnightOf(d)) / 86400e3); return k <= 0 ? 'today' : k === 1 ? '1 day' : `${k} days`; };
-    const month = askWhen(['this', 'month']), old = days(live.filter(t => key(t) < dayKey(new Date()))).slice(-30), usual = old.length ? money2(old.reduce((a, l)=> a + net(l), 0) / old.length) : 0;
+    const month = askWhen(['this', 'month']), old = days(live.filter(t => key(t) < dayKey(new Date()))).sort((a, b)=> Date.parse(a[0].date) - Date.parse(b[0].date)).slice(-30), usual = old.length ? money2(old.reduce((a, l)=> a + net(l), 0) / old.length) : 0;
     if(r.more === 'mean'){
       const w = r.words.join(' '), is = re => re.test(w);
       if(is(/pending/)) return say('Pending is money a customer still owes the shop.', ['You gave cash or a service, and they will pay later.', 'It counts as part of your money, so the report still balances while they owe.', open.length ? `Now: ${fmt(money2(open.reduce((a, p)=> a + owedLeft(p), 0)))} from ${many(open.length, 'customer')}.` : 'Nobody owes now.'], [own ? 'Who owes?' : 'Who owes me?']);
@@ -10774,7 +10840,7 @@
     if(r.more === 'termoffset') return own ? say('Only the owner can do that, in Settings.') : say('In Settings, under Terminals.', ['Turn off the one you don\'t use. It leaves the list, and its old transactions stay.', 'Turn it on again any time.'], ['Which terminal made the most this month?']);
     if(r.more === 'receipt') return say('The transaction can still be good without paper.', ['Check the terminal\'s history. If it is there, it went through.', 'Look at the paper: is there any, and is it the right way round? Most terminals can print the last one again.', 'Still nothing: write the amount, time and reference by hand, or let them snap the screen.', 'Never repeat the transaction only to get a receipt.'], ['Terminal is not working']);
     if(r.more === 'remindme') return say('I can\'t set an alarm. I can keep it as a note.', ['Say: leave a note to buy paper tomorrow. Whoever opens Ledger next will see it.', 'For a time of day, use the clock on your phone.'], ['Leave a note', 'What is still open?']);
-    if(r.more === 'asked') return say('I keep our chat on this device for 3 months.', ['Your sums, notes and unfinished report are kept too. Ask me for them.', 'Tap Clear chat at the top to clear it, or × on one message.'], ['What did we calculate?', 'Show me notes', 'Work out my report']);
+    if(r.more === 'asked') return say('I keep our chat for 3 months, on every device you sign in on.', ['Your sums, notes and unfinished report are kept too. Ask me for them.', 'Say “clear the chat” to clear it, or hold one message to delete it.'], ['What did we calculate?', 'Show me notes', 'Work out my report']);
     if(r.more === 'fire') return say('That is yours to decide. Look at the facts first.', ['Ask me how they are doing: what they logged, their shortages and mistakes over 30 days.', 'Hear their side, in private, before you decide.', 'If they go: do a full count together, take back the keys, and pay what is owed.', 'Then Settings, Team, Remove access, and change the terminal PINs.'], ['How are my staff doing?', 'How do I remove a staff?']);
     if(r.more === 'tax') return say('Tax is on your real profit, so good records are your best help.', ['Keep proof of rent, light, salaries and charges. They come off before tax.', 'The VAT and stamp duty on each transaction are already in Ledger.', 'Small businesses often pay little or nothing, but the rules change. Ask your state\'s tax office, or an accountant.'], own ? [] : ['How much did we pay in fees this month?', 'How do I download the report?']);
     if(r.more === 'longday') return say(`Well done for finishing it${chatName()}.`, ['Close it properly, then let it go: count, save the report, lock up.', 'Eat, drink water and sleep. Tomorrow is a new count.'], ['Work out my report', 'Tell me a story']);
@@ -10791,9 +10857,28 @@
     if(r.more === 'data') return say('Yes. Your records are kept online, in your shop\'s own account.', ['Only you and the staff you add can open them.', 'If this phone is lost, sign in on another and everything is there.', own ? '' : 'For your own copy: Settings, then Download a backup. It can also be emailed to you each week.', 'Never share your password, not even with someone who says they are from Ledger.'], ['Does Ledger work without internet?', 'I lost my phone']);
     if(r.more === 'gaveextra'){ const a = oneAmount(r.asked || ''); return say(`Act now, while they can still be found.${a ? ` ₦${a.toLocaleString('en-US')} is worth a call.` : ''}`, ['Look for their name or number on the receipt, and call them. Be polite: most people return it.', 'Count your cash first, so you know exactly how much it is.', 'Until they bring it back, add it to Pending under their name. Then your report is not short for no reason.', own ? 'Tell the owner today, before the report.' : 'If it cannot be recovered, it is a loss for that day.', 'Next time, count the cash aloud, twice, before it leaves your hand.'], ['How do I avoid shortages?', 'What is pending?']); }
     if(r.more === 'paidnow') return say(people.map(p => p.settled ? `Good. ${p.name} owes nothing in Ledger too.` : `Ledger still shows ${fmt(owedLeft(p))} for ${p.name}.`).join(' '), people.some(p => !p.settled) ? ['I never change a record by myself. Open Pending, find them, and tap Paid in full, then tap again.', 'Check that the money is really in the cash box or the terminal first.'] : [], [own ? 'Who else owes?' : 'Who else owes me?']);
+    // Set against each day before this one: would this much have been enough?
+    if(r.more === 'enough'){
+      const last = shopNow(), low = ['Take transfers and bills first: customers who pay in cash bring some in.', 'Pay small withdrawals before large ones.'];
+      if(!last) return say("There's no Daily Report yet, so I don't know how much cash there is.", ['Count it and save a report, then ask me again.'], ['Work out my report']);
+      const x = counts[last.day][last.part], from = profitTakenAt(x), since = live.filter(t => Date.parse(t.date) > from), cash = money2((x.cash || 0) + since.reduce((a, t)=> a + cashMove(t), 0)), money = v => own ? 'the cash' : fmt(v), W = ` ${r.words.join(' ')} `;
+      const where = own ? `Going by the ${PART_NAMES[last.part]} report, ${stampText(last.at)}${since.length ? ', and what was logged since' : ''}.` : since.length ? `${fmt(x.cash || 0)} was counted in the ${PART_NAMES[last.part]} report, ${stampText(last.at)}. With what was logged since, about ${fmt(cash)} should be there.` : `Counted in the ${PART_NAMES[last.part]} report, ${stampText(last.at)}.`;
+      const again = last.day !== dayKey(new Date()) ? 'That count is not from today, so count again to be sure.' : '', a = oneAmount(r.asked || '');
+      // More paid out than was counted: the count is behind, so no answer can be drawn from it.
+      if(cash <= 0) return say(own ? "I can't tell. More was paid out than the cash that was counted." : `I can't tell. ${fmt(x.cash || 0)} was counted, and more than that has been paid out since.`, [`The last count was in the ${PART_NAMES[last.part]} report, ${stampText(last.at)}.`, 'Count the cash again and save a report, then ask me.'], ['Work out my report']);
+      if(a) return cash >= a ? say(own ? `Yes, there should be enough cash for ${fmt(a)}.` : `Yes. After ${fmt(a)}, about ${fmt(money2(cash - a))} would be left.`, [where, again], ['Do we have enough cash?']) : say(own ? `No, there may not be enough cash for ${fmt(a)}.` : `No. It is about ${fmt(money2(a - cash))} short of ${fmt(a)}.`, [where, again, ...low], ['How much cash should I keep?'].filter(() => !own));
+      const now = new Date(), mins = d => d.getHours() * 60 + d.getMinutes(), rest = old.map(d => cashDrop(d.filter(t => mins(new Date(t.date)) >= mins(now)))), ahead = / (tomorrow|weekend|week|sunday|monday|tuesday|wednesday|thursday|friday|saturday|christmas|holiday) /.test(W), whole = ahead || !rest.some(v => v > 0), needs = whole ? old.map(cashDrop) : rest;
+      const some = needs.filter(v => v > 0), next = own ? ['When cash is low, what do I do?', 'Work out my report'] : ['How much cash should I keep?', 'Break down the cash'];
+      if(needs.length < 3 || !some.length) return say(own ? 'There are too few days in the records for me to say yet.' : `There is about ${fmt(cash)} in cash. There are too few days in your records for me to say if it's enough.`, [where, again], next);
+      const most = Math.max(...some), ok = needs.filter(v => v <= cash).length, part = ok / needs.length, usually = Math.ceil(some.reduce((p, v)=> p + v, 0) / some.length / 1000) * 1000, up = v => Math.ceil(v / 1000) * 1000, when = whole ? ahead ? '' : ' for a full day' : ' for the rest of today';
+      const text = part === 1 ? `Yes, ${money(cash)} should be enough${when}.` : part >= .75 ? `Yes, ${money(cash)} is enough${when} most of the time.` : part >= .4 ? `Maybe. ${own ? 'The cash' : fmt(cash)} is enough${when} on some days, not all.` : `No, ${money(cash)} may not last ${whole ? 'a full day' : 'the rest of today'} without a refill.`;
+      // On the days it would have run out: around when. What to bring in is what an ordinary day takes above it.
+      const outs = old.map(d => cashOut(whole ? d : d.filter(t => mins(new Date(t.date)) >= mins(now)), cash)).filter(v => v !== null).sort((a, b)=> a - b), out = outs.length ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.round(outs[Math.floor(outs.length / 2)] / 60)) : null, more = up(money2(usually - cash));
+      return say(text, [where, again, ok ? `It would have been enough on ${ok} of the last ${needs.length} days.${out ? ` On the ${outs.length === 1 ? 'other one' : 'others'}, it would have run out around ${clock(out)}.` : ''}` : `It would not have been enough on any of the last ${needs.length} days.${out ? ` It would usually have run out around ${clock(out)}.` : ''}`, own ? '' : `Cash usually drops by about ${fmt(usually)} before transfers bring it back. The most was ${fmt(up(most))}.`, part === 1 ? '' : own ? 'Tell the owner before it runs low, so that more can be brought in.' : more > 0 ? `Plan to bring in about ${fmt(more)} from the terminals before then.` : 'On a busy day, bring some in from the terminals before then.', ...(part === 1 ? [] : low.slice(0, 1))], next);
+    }
     if(r.more === 'float'){
-      const l = old.map(d => money2(d.filter(t => /Withdraw/.test(t.type)).reduce((a, t)=> a + t.amount, 0))).filter(x => x > 0).sort((a, b)=> a - b); if(l.length < 3) return say('There are too few days with withdrawals to say yet.', ['Start with what one busy day needs, and keep the rest in the terminal.']);
-      const mean = l.reduce((a, x)=> a + x, 0) / l.length, round = x => Math.ceil(x / 1000) * 1000; return say(`About ${fmt(round(mean))} for a normal day, and ${fmt(round(l[l.length - 1]))} for the busiest.`, [`That is what withdrawals took out, from ${many(l.length, 'day')} in your records.`, 'Transfers bring cash in, so you may need less. Keep the rest in the terminals: cash can be stolen.'], ['Which hour was best?', 'How do I avoid shortages?']);
+      const l = old.map(d => cashDrop(d)).filter(x => x > 0).sort((a, b)=> a - b); if(l.length < 3) return say('There are too few days with withdrawals to say yet.', ['Start with what one busy day needs, and keep the rest in the terminal.']);
+      const mean = l.reduce((a, x)=> a + x, 0) / l.length, round = x => Math.ceil(x / 1000) * 1000; return say(`About ${fmt(round(mean))} for a normal day, and ${fmt(round(l[l.length - 1]))} for the busiest.`, [`That is how low the cash goes before transfers bring it back, from ${many(l.length, 'day')} in your records.`, 'You can start with less, if you bring some in from the terminals during the day. Cash can be stolen.'], ['Do we have enough cash?', 'Which hour was best?']);
     }
     if(r.more === 'salary'){ const w = r.when || month, made = net(inside(w)), a = oneAmount(r.asked || ''); return a ? say(`${signedFmt(money2(made - a))} is left of the profit ${w.label}.`, [`${signedFmt(made)} profit, less ${fmt(a)}.`]) : say(`${signedFmt(made)} profit ${w.label}, before salary.`, ['Ledger keeps no salaries, so I can\'t take them off by myself.', 'Tell me the amount, such as: how much is left after paying salary of 30,000?'], ['How much will I make this month at this rate?']); }
     if(r.more === 'notin') return say("Don't give the cash yet. It counts only when it is in your own terminal.", ['Open the history on the terminal itself. A screenshot or an SMS proves nothing.', 'Ask for the name, the amount and the time on their side, and look for that exact amount.', 'If it is not there, ask them to call their bank. Most return on their own within 24 hours.', 'Stay calm and kind: "Once it enters, I will give you your cash."', own ? 'If they press you, call the owner.' : ''], ['How do I know a fake alert?', 'A customer is angry']);
@@ -10944,7 +11029,8 @@
     ['more:firsttx', 'what was the first transaction today|first customer today|first sale|first thing logged|who was the first customer|when did we get the first customer'],
     ['more:feepart', 'what percentage of my profit goes to charges|how much of my charges go to the bank|what share goes to fees|percentage of fees|how much of every naira do i keep|fees compared to profit'],
     ['tell me about the last report', 'who last touched the cash|who counted last|who had the cash last|last person with the money'],
-    ['how much cash should i keep', 'do i have enough cash for tomorrow|how much cash for tomorrow|cash to start tomorrow|cash needed for tomorrow|how much float do i need|will the cash be enough'],
+    ['how much cash should i keep', 'how much cash for tomorrow|cash to start tomorrow|cash needed for tomorrow|how much float do i need'],
+    ['more:enough', 'do i have enough cash for tomorrow|will the cash be enough|do we have enough cash|is the cash at hand enough|can this cash carry us today|is our cash okay for today|will our cash finish today'],
     ['which terminal is cheaper', 'is {term} cheaper than {term}|{term} or {term} which is cheaper|which one charges less|lowest charges|is {term} expensive'],
     ['should i increase my charges', 'is it a good idea to raise my fees|should i raise my price|are my fees too low|can i charge more|will customers leave if i increase price'],
     ['can i give credit to a customer', 'make i give am credit|should i give credit|give on credit|can {who} collect more credit|should i lend {who}|allow {who} owe more|customer is begging for credit'],
@@ -11110,7 +11196,7 @@
     ['=what are my staff doing now', 'did everyone show up|who is at the shop now|who is working now|is everybody in|has everyone come|is everyone at work|are all my staff around|who is in today|is anybody missing from work'],
     ['=how much did we pay in fees{day:this month}', 'how much goes to the terminal companies every month|how much do i lose to charges|which of my terminals is the greedy one|which terminal takes the most from me|what do the companies deduct|how much did the terminal eat from us|how much did {term} eat from us|how much have the banks taken from me|how much did {term} take from me|what did the machine cost me|what are the machines costing me|how much are the terminals taking'],
     ['=which terminal made the most this month', 'which terminal is better for me|is {term} giving me more profit than {term}|which machine should i use more|which terminal favours me'],
-    ['=how much cash should i keep', 'how much do i need to keep in cash|how much cash should be ready|will the cash i have be enough|is there enough cash for the weekend|how much float should i prepare'],
+    ['=how much cash should i keep', 'how much do i need to keep in cash|how much cash should be ready|how much float should i prepare'],
     ['=was any report edited', 'who tampered with the figures|did someone alter the count|did anybody touch the reports after they were saved|was any report changed later|did someone change the count|who changed a report|has any report been altered'],
     ['=what was deleted{day}', 'was anything erased|what was cancelled|which transactions were cancelled|who removed that transaction|who deleted something|who cleared a transaction|which transaction was removed'],
     ['reports', 'did i miss any report|have we closed the report|did we save every report|is any report remaining|una close report|has the night report been done|has the morning report been saved|did they do the evening report|is the report done|which reports are not done|has everybody done their report|which report is remaining|what report have we not saved|which reports are still missing'],
@@ -11618,6 +11704,14 @@
       }
       case 'lost': {
         const bad = list.filter(t => t.netProfit < 0).sort((a, b)=> a.netProfit - b.netProfit);
+        // "How much have we lost?" is what the reports were short by too, not only what was charged too little.
+        const reps = role !== 'owner' || span || r.terminal || r.words.some(w => /^(transactions?|withdrawals?|transfers?|bills?|charges?|charged|terminals?)$/.test(w)) ? [] : askReports(when).filter(o => o.diff !== null && (!r.staff.length || r.staff.includes(loggerOf(o.x)))), less = reps.filter(o => o.diff <= -1).sort((a, b)=> a.diff - b.diff), extra = reps.filter(o => o.diff >= 1);
+        if(less.length){
+          const gone = money2(less.reduce((a, o)=> a - o.diff, 0)), fee = money2(-net(bad)), more = money2(extra.reduce((a, o)=> a + o.diff, 0));
+          return say(`${fmt(money2(gone + fee))}${of} ${when.label}${bad.length ? `: ${fmt(gone)} short in reports, and ${fmt(fee)} on charges` : ', short in reports'}.`, less.slice(0, 4).map(reportLine).concat(less.length > 4 ? `…and ${less.length - 4} more short.` : [],
+            bad.length ? `${n(bad.length, 'transaction')} lost ${fmt(fee)}, because the charge was less than the terminal's fee.` : [],
+            extra.length ? `${n(extra.length, 'report')} came out over, by ${fmt(more)}, so some of the shortage may only be a wrong count.` : []), [...(bad.length ? [`Which transactions lost money ${when.label}?`] : []), 'Who was short most?']);
+        }
         return bad.length ? say(`${n(bad.length, 'transaction')}${of} lost ${fmt(-net(bad))} ${when.label}.`, upTo(bad.map(t => `${when.day ? '' : dayText(dayKey(new Date(t.date))) + ', '}${clock(Date.parse(t.date))}: ${providerDisplay(t.provider)} ${fmt(t.amount)}, charged ${fmt(t.customerFee || 0)}, lost ${fmt(-t.netProfit)}`)), ['Were we short?'])
           : say(list.length ? `No. None of the ${n(list.length, kind)}${of} ${when.label} lost money.` : none, [], ['Were we short?']);
       }
@@ -11758,6 +11852,13 @@
         }
         const off = l.filter(o => o.diff !== null && Math.abs(o.diff) >= 1), focus = r.about === 'why' && r.words.some(x => ['short', 'shortage', 'missing'].includes(x)) && short.length ? short : off;
         const lines = (w && w.day ? l.slice().reverse() : focus).slice(0, 8).flatMap(o => [reportLine(o)].concat(o.v && o.v.cls !== 'ok' && w && w.day ? whyOff(o.day, o.part).filter(f => role === 'owner' || o.diff < 0 || f.rest === undefined).slice(0, 1).map(f => f.text) : []));
+        // Nothing to compare yet today: the last report that could be checked is told instead.
+        const blank = !l.some(o => o.diff !== null) && !r.part && (!r.when || w.day === dayKey(new Date())), past = blank && askReports(null).find(o => o.diff !== null && o.day < w.day && (!r.staff.length || r.staff.includes(loggerOf(o.x))));
+        if(past){
+          const d = past.diff, which = `${PART_NAMES[past.part]}, ${dayText(past.day)}`;
+          return say(d <= -1 ? `Yes, at the last check: ${which} was short by ${fmt(-d)}.` : d >= 1 ? `Not at the last check: ${which} ${role === 'owner' ? `was over by ${fmt(d)}` : 'came out in profit'}.` : `No. ${which} balanced.`,
+            [`Today has only the ${l.map(o => PART_NAMES[o.part]).join(' and ')} report so far. The next report will show if today is short.`].concat(d <= -1 ? whyOff(past.day, past.part).slice(0, 1).map(f => f.text) : []), role === 'owner' ? ["Compare yesterday to today's opening.", 'Who was short most?'] : ['Were we short yesterday?']);
+        }
         const lead = short.length ? `Yes, short in ${n(short.length, 'report')} ${label}, by ${fmt(money2(short.reduce((a, o)=> a - o.diff, 0)))}.` : over.length ? `Not short ${label}. ${role === 'owner' ? `${n(over.length, 'report')} came out over, by ${fmt(money2(over.reduce((a, o)=> a + o.diff, 0)))}.` : 'It came out in profit.'}` : l.some(o => o.diff !== null) ? `No. Every report balanced ${label}.` : `Saved ${label}. There's nothing to compare it with yet.`;
         return say(lead, lines, ['Who was short most?', 'What happened today?']);
       }
@@ -11888,14 +11989,14 @@
   const ASK_START = ['How much did we make today?', 'Let me calculate here first', 'Work out my report', 'Were we short?', 'Who owes me?', 'Is my money safe?', 'What is my staff doing now?', 'Which hour was best?', 'Compare with last month', 'What happened yesterday?'];
   const ASK_ICON = ICON('<path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M10 9.300a2 2 0 1 1 2.600 1.900c-.4.150-.6.4-.6.800"/><path d="M12 14h.01"/>');
   // ---------- The conversation is kept ----------
-  // For 3 months, on this device, for this person in this shop. After that they're offered to clear it. What it was about is
+  // For 3 months, for this person in this shop, on every device they sign in on. After that they're offered to clear it. What it was about is
   // let go 7 minutes after the last question (an offer, a chat with someone, "what about yesterday"), so an old "yes" does nothing.
   const CHAT_DAYS = 90, CHAT_MOST = 1500, CHAT_PAGE = 40, chatKey = () => LS_PREFIX + 'mindChat_' + bizId + '_' + currentUser.uid;
   const ASK_KEEP_MS = 7 * 60000, plainHtml = t => escapeHtml(t);
   // Whether a message belongs to the chat with one person, or with Ledger (no one given).
   function inChat(m, u){
     if(m.ghost) return false; const x = m.mail, by = m.msg && (m.chat || m.by || (notes.find(n => n.id === m.msg) || {}).by);
-    return !u ? !m.with && !(m.msg && by) && !m.mine : m.with ? m.with === u : m.msg ? by === u : !!x && x.state !== 'draft' && /^msg:/.test(x.about || '') && (!x.to ? u === ALL || remindTeam().length < 2 : x.to.includes(u));
+    return !u ? !m.with && !(m.msg && by) && !m.mine : m.with ? m.with === u : m.msg ? by === u : !!x && x.state !== 'draft' && /^msg:/.test(x.about || '') && (!x.to ? u === ALL || chatTeam().length < 2 : x.to.includes(u));
   }
   const chatHere = () => askLog.filter(m => inChat(m, chatWith && chatWith.to));
   let chatShown = CHAT_PAGE;
@@ -11903,26 +12004,108 @@
   function chatLoad(){
     chatShown = CHAT_PAGE; let l = []; try{ l = JSON.parse(localStorage.getItem(chatKey())); }catch(e){}
     l = (Array.isArray(l) ? l : []).filter(m => m && typeof m === 'object' && m.id && m.at && (m.me || m.mail || Array.isArray(m.lines)));
-    l.forEach(m =>{ delete m.teach; delete m.pick; delete m.offer; (m.mails || [m.mail]).forEach(x =>{ if(x) delete x.edit; }); }); return l;
+    l.forEach(m =>{ if(m.msg) m.id = 'n' + m.msg; delete m.teach; delete m.pick; delete m.offer; (m.mails || [m.mail]).forEach(x =>{ if(x) delete x.edit; }); }); return l;
   }
-  const chatIds = () => askLog.forEach(m =>{ if(!m.id || !m.at){ m.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); m.at = Date.now(); } });
+  const chatIds = () => askLog.forEach(m =>{ if(!m.id || !m.at){ m.id = m.msg ? 'n' + m.msg : Date.now().toString(36) + Math.random().toString(36).slice(2, 7); m.at = Date.now(); } });
   function chatSave(){
     if(!role || !currentUser || askShop !== bizId + currentUser.uid) return;
-    chatIds();
+    chatIds(); chatSendSoon();
     for(let l = chatKept().slice(-CHAT_MOST); ; l = l.slice(Math.ceil(l.length / 4))){
       const text = JSON.stringify(l); if(text === chatSave.last && chatSave.for === chatKey()) return;
       try{ l.length ? localStorage.setItem(chatKey(), text) : localStorage.removeItem(chatKey()); chatSave.last = text; chatSave.for = chatKey(); return; }catch(e){ if(l.length < 2) return; } // the device is full: the oldest go
     }
   }
+  // ---- The same chat on this person's other devices ----
+  // Kept in chats/{person}/days/{day}, which nobody else can read, the owner included: each message by its own id, so two
+  // devices writing at once, or while offline, don't undo each other. ids: what the server has, as it was last seen. gone:
+  // removed here, until the server agrees. Only what the server itself has confirmed is ever taken away here.
+  const CHAT_LATE = 10 * 60000, CHAT_DAY_MOST = 900000;
+  let chatBook = null, chatBookFor = '', chatStop = null, chatSure = false, chatTimer = null, chatCome = {}, chatSent = {}, chatDone = {};
+  function chatBookOf(){
+    if(chatBookFor !== chatKey()){ chatBookFor = chatKey(); chatBook = null; try{ chatBook = JSON.parse(localStorage.getItem(chatBookFor + '_up')); }catch(e){} chatBook = Object.assign({ ids: {}, gone: {}, since: 0 }, chatBook); }
+    return chatBook;
+  }
+  const chatBookKeep = ()=>{ try{ localStorage.setItem(chatBookFor + '_up', JSON.stringify(chatBook)); }catch(e){} };
+  const chatHash = s =>{ let h = 5381; for(let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length.toString(36); };
+  // Not sent: a message still being written, and what each device asks for itself.
+  const chatOwn = m => m.hand || m.oldChat || m.wipe || (m.mails || [m.mail]).some(x => x && x.state === 'draft');
+  const chatDayOf = m => new Date(m.sent || m.at).toISOString().slice(0, 10);
+  function chatPack(m){
+    const { teach, pick, offer, ...x } = m; if(x.msg && x.sent) x.at = x.sent;
+    const plain = y =>{ if(!y) return y; const { edit, ...z } = y; return z; };
+    if(x.mail) x.mail = plain(x.mail); if(x.mails) x.mails = x.mails.map(plain); return JSON.stringify(x);
+  }
+  function chatOff(){ if(chatStop) chatStop(); chatStop = null; chatSure = false; clearTimeout(chatTimer); chatTimer = null; chatCome = {}; chatSent = {}; chatDone = {}; }
+  function chatOn(){
+    if(chatStop || !fb || !bizId || !currentUser) return;
+    const key = chatKey(), book = chatBookOf(); chatStop = ()=>{};
+    const from = fb.Timestamp.fromMillis(Math.max(0, book.since - CHAT_LATE));
+    chatStop = fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses', bizId, 'chats', currentUser.uid, 'days'), fb.where('at', '>=', from)), { includeMetadataChanges: true }, snap =>{
+      if(!currentUser || key !== chatKey() || snap.metadata.fromCache) return;
+      snap.docs.forEach(d =>{ if(d.metadata.hasPendingWrites) return; const x = d.data(), ms = x.at ? x.at.toMillis() : 0; if(ms && chatDone[d.id] !== ms) chatCome[d.id] = { items: x.items || {}, ms }; });
+      chatSure = true; chatMerge();
+    }, ()=>{ chatSure = false; });
+  }
+  // What came is put in once nothing is being answered or edited.
+  function chatMerge(){
+    if(!chatSure || !currentUser || askShop !== bizId + currentUser.uid) return;
+    if(askBusy || document.querySelector('#askLog .armed, .mail-box')){ clearTimeout(chatTimer); chatTimer = setTimeout(()=>{ chatTimer = null; chatMerge(); }, 1500); return; }
+    chatIds(); const b = chatBookOf(), come = chatCome; chatCome = {}; let more = false, other = false;
+    Object.keys(come).forEach(day =>{
+      const { items, ms } = come[day], here = new Map(askLog.filter(m => !m.kept).map(m => [m.id, m])), went = new Set();
+      Object.keys(items).forEach(id =>{
+        const far = items[id], h = typeof far === 'string' ? chatHash(far) : ''; if(!h || b.gone[id]) return;
+        const near = here.get(id); let m = null; try{ m = JSON.parse(far); }catch(e){}
+        if(!m || m.id !== id || !m.at || !(m.me || m.mail || Array.isArray(m.lines))) return;
+        if(!near){ askLog.push(m); more = true; }
+        else if(b.ids[id] === chatHash(chatPack(near)) && b.ids[id] !== h){ const { teach, pick, offer, at } = near; askLog[askLog.indexOf(near)] = JSON.parse(JSON.stringify({ ...m, at, teach, pick, offer })); if(mailLast && mailLast === near.mail) mailLast = askLog.find(x => x.id === id).mail; other = true; }
+        b.ids[id] = h; delete chatSent[id];
+      });
+      here.forEach((m, id) =>{ if(b.ids[id] && !(id in items) && chatDayOf(m) === day) went.add(id); });
+      if(went.size){ askLog = askLog.filter(m => !went.has(m.id)); went.forEach(id => delete b.ids[id]); other = true; }
+      Object.keys(b.gone).forEach(id =>{ if(b.gone[id] === day && !(id in items)) delete b.gone[id]; });
+      chatDone[day] = ms; b.since = Math.max(b.since, ms);
+    });
+    if(more) askLog.sort((x, y)=> x.at - y.at); // a handover card too: it stays where it came
+    chatBookKeep();
+    if(more || other){ const el = $('#sheet'), end = el.scrollHeight - el.scrollTop - el.clientHeight < 120; if(sheet === 'ask' && $('#askForm')) end ? drawAskEnd() : drawAsk(); else chatSave(); }
+    chatSendSoon();
+  }
+  function chatSendSoon(){ if(chatSure && !chatTimer) chatTimer = setTimeout(()=>{ chatTimer = null; Object.keys(chatCome).length ? chatMerge() : chatSend(); }, 400); }
+  function chatSend(){
+    if(!chatSure || !currentUser || askShop !== bizId + currentUser.uid) return;
+    const b = chatBookOf(), by = {}, size = {};
+    chatKept().forEach(m =>{
+      if(!m.id || chatOwn(m)) return; const text = chatPack(m), h = chatHash(text), day = chatDayOf(m); size[day] = (size[day] || 0) + text.length * 1.2;
+      if(b.ids[m.id] !== h && chatSent[m.id] !== h && size[day] < CHAT_DAY_MOST){ (by[day] = by[day] || {})[m.id] = text; chatSent[m.id] = h; }
+    });
+    Object.keys(b.gone).forEach(id =>{ if(chatSent[id] !== 'gone'){ (by[b.gone[id]] = by[b.gone[id]] || {})[id] = fb.deleteField(); chatSent[id] = 'gone'; } });
+    Object.keys(by).forEach(day => fb.setDoc(fb.doc(fb.db, 'businesses', bizId, 'chats', currentUser.uid, 'days', day), { items: by[day], at: fb.serverTimestamp() }, { merge: true }).catch(()=>{}));
+  }
+  // A login that is deleted: its chats with Ledger go too. The owner can't read them, so each day it can have is named.
+  function chatForget(uid){
+    const batch = fb.writeBatch(fb.db); for(let i = -1; i < 200; i++) batch.delete(fb.doc(fb.db, 'businesses', bizId, 'chats', uid, 'days', new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10)));
+    batch.commit().catch(()=>{});
+  }
+  // Removed here: it goes from their other devices too.
+  function chatDrop(l){
+    if(!currentUser || !l.length) return; const b = chatBookOf();
+    l.forEach(m =>{ if(m.id && !m.kept && (b.ids[m.id] || chatSent[m.id])){ b.gone[m.id] = chatDayOf(m); delete b.ids[m.id]; delete chatSent[m.id]; } });
+    chatBookKeep();
+  }
   const chatOld = () => askLog.filter(m => !m.kept && m.at < Date.now() - CHAT_DAYS * 86400e3);
   // Only what was said here goes. Messages stay with the person they were sent to, and sums, reports and records stay too.
-  function chatClear(old){ const go = new Set(old ? chatOld() : askLog.filter(m => !m.kept && inChat(m, chatWith && chatWith.to))); askLog = askLog.filter(m => !go.has(m) && !m.kept).concat(padRecap()); askLast = null; askOffer = null; askMissed = null; mailLast = null; chatShown = CHAT_PAGE; chatSave(); }
+  function chatClear(old){ const go = new Set(old ? chatOld() : askLog.filter(m => !m.kept && inChat(m, ''))); chatDrop([...go]); askLog = askLog.filter(m => !go.has(m) && !m.kept).concat(padRecap()); askLast = null; askOffer = null; askMissed = null; mailLast = null; chatShown = CHAT_PAGE; chatSave(); }
   function chatOffer(){ if(chatOld().length && talkSaid().keep !== dayKey(new Date()).slice(0, 7)){ askLog = askLog.filter(m => !m.oldChat); askLog.push({ text: 'Part of our chat is over 3 months old. Do you want to clear that part?', lines: [], next: ['Clear the old chat', 'Keep it'], oldChat: true }); return true; } return false; }
   function chatAsk(q){
     const said = askWords(q).join(' '), last = askLog.filter(m => !m.me).pop(), safe = 'Your calculations, messages, reports and records are safe.';
     if(last && last.oldChat && /^(keep( it)?|no|not now|leave it)$/.test(said)){ talkKeep({ keep: dayKey(new Date()).slice(0, 7) }); return { text: 'Okay, I will keep it.', lines: [], next: [] }; }
     if(/^(please |can you )*(clear|delete|remove|wipe) (the |this |my |our )?old (chats?|part|conversations?)$/.test(said) || (last && last.oldChat && askYes(q))){ const n = chatOld().length; chatClear(true); return { text: n ? 'The old part is cleared.' : 'Nothing here is over 3 months old.', lines: [safe], next: [] }; }
-    if(/^(please |can you )*(clear|delete|remove|wipe|erase) (all )?(the |this |my |our |whole |entire )*(chats?|chat history|conversations?|everything we (said|talked about))( history)?( now| please)?$/.test(said)){ chatClear(); return { text: 'The chat is cleared.', lines: [safe], next: [] }; }
+    if(/^(please |can you )*(clear|delete|remove|wipe|erase) (all )?(the |this |my |our |whole |entire )*(chats?|chat history|conversations?|everything we (said|talked about))( history)?( now| please)?$/.test(said)) return { text: 'Clear our whole chat?', lines: ["It goes from every device you sign in on, and can't be brought back.", 'Your chats with people stay. ' + safe], next: ['Yes, clear it', 'Keep it'], wipe: true };
+    if(last && last.wipe && (last.at || Date.now()) > Date.now() - ASK_KEEP_MS){
+      if(/^(yes )?clear it$/.test(said) || askYes(q)){ chatClear(); return { text: 'The chat is cleared.', lines: [safe], next: [] }; }
+      if(/^(keep( it)?|no|not now|leave it|cancel)$/.test(said)) return { text: 'Okay, I will keep it.', lines: [], next: [] };
+    }
     return null;
   }
   // "What did I ask you yesterday?", "what did we talk about last week about fuel?": each can be tapped to ask it again.
@@ -11932,13 +12115,12 @@
     if(!/ (you|we|our|chats?|conversations?|questions?) /.test(said) || / (customers?|staff|reports?|owner|boss|messages?) (said|say|told|asked)/.test(said)) return null;
     const when = askWhen(askWords(q)), about = (said.match(/ about (?!$)(.+?) $/) || [])[1], words = about ? about.split(' ').filter(w => w.length > 2 && !/^(the|today|yesterday|last|this|week|month|days?|ago|with|you|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(w)) : [];
     const l = askLog.filter((m, i) => m.me && i < askLog.length - 1 && !(when && (m.at < +when.from || m.at >= +when.to)) && words.every(w => ` ${askWords([m.text, ...((askLog[i + 1] || {}).me ? [] : [(askLog[i + 1] || {}).text, ...((askLog[i + 1] || {}).lines || [])])].join(' ')).join(' ')} `.includes(w))), what = `${words.length ? ` about ${words.join(' ')}` : ''}${when ? ` ${when.label}` : ''}`;
-    return l.length ? { text: `You asked me ${l.length === 1 ? 'one thing' : `${l.length} things`}${what}${l.length > 10 ? '. The latest 10' : ''}:`, lines: [], news: l.slice(-10).map(m => ({ ask: m.text, text: m.text, at: stampText(m.at) })), next: [] } : { text: `I have nothing${what} in our chat.`, lines: ['I keep our chat on this device for 3 months.'], next: [] };
+    return l.length ? { text: `You asked me ${l.length === 1 ? 'one thing' : `${l.length} things`}${what}${l.length > 10 ? '. The latest 10' : ''}:`, lines: [], news: l.slice(-10).map(m => ({ ask: m.text, text: m.text, at: stampText(m.at) })), next: [] } : { text: `I have nothing${what} in our chat.`, lines: ['I keep our chat for 3 months.'], next: [] };
   }
   const chatDay = ms =>{ const k = dayKey(new Date(ms)), now = new Date(); return k === dayKey(now) ? 'Today' : k === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)) ? 'Yesterday' : dayText(k); };
   document.addEventListener('click', e =>{
-    const b = e.target.closest('#askClear, #askEarlier'); if(!b || sheet !== 'ask' || askBusy) return;
-    if(b.id === 'askEarlier'){ const el = $('#sheet'), was = el.scrollHeight - el.scrollTop; chatShown += CHAT_PAGE; drawAsk(); el.scrollTop = el.scrollHeight - was; return; }
-    if(b.id === 'askClear') return armTapTwice(b, 'Clear chat', 'Tap again', ()=>{ chatClear(); drawAsk(); });
+    const b = e.target.closest('#askEarlier'); if(!b || sheet !== 'ask' || askBusy) return;
+    const el = $('#sheet'), was = el.scrollHeight - el.scrollTop; chatShown += CHAT_PAGE; drawAsk(); el.scrollTop = el.scrollHeight - was;
   });
   let askLog = [], askLast = null, askShop = null, askOffer = null, askBusy = false, askAt = 0, askTimer = null, askMissed = null;
   function clearOldAsk(){
@@ -11958,7 +12140,7 @@
   // A message from someone on the team. (Those kept from before say it all in their words.)
   function msgFrom(m){
     const n = notes.find(x => x.id === m.msg), line = String((m.lines || []).find(l => /^To “/.test(l)) || '');
-    return { by: m.by || (n && n.by), name: n ? nameFor(n.by) : m.who || m.text.replace(/^Message from | replied:$|:$/g, ''), words: m.words || (n ? n.text : String(m.lines[0] || '').replace(/^“|”$/g, '')), quote: m.quote || (n && quoteOf(n)) || (line ? { who: 'You', text: line.replace(/^To “|”$/g, '') } : null) };
+    return { by: m.by || (n && n.by), name: n ? whoSaid(n) : m.who || m.text.replace(/^Message from | replied:$|:$/g, ''), words: m.words || (n ? n.text : String(m.lines[0] || '').replace(/^“|”$/g, '')), quote: m.quote || (n && quoteOf(n)) || (line ? { who: 'You', text: line.replace(/^To “|”$/g, '') } : null) };
   }
   const msgWords = m => (m.mail ? [m.mail.text] : m.msg ? [msgFrom(m).words] : [m.text, ...(m.rows || []).map(([k, v]) => `${k}: ${v}`), ...(m.tale || []).flatMap(x => Array.isArray(x) ? x.map(([k, v]) => `${k}: ${v}`) : [x]), m.tale && m.ask, ...(m.lines || []), ...(m.news || []).map(x => x.text), ...(m.mails || []).map(x => x.text)]).filter(Boolean).join('\n');
   const forwardTo = () => role === 'owner' ? remindTeam() : [ownerId()];
@@ -12012,7 +12194,7 @@
     holdFrame(null, l.map(m => m.id)); holdMenu(k === 'forward' ? holdPeople() : `<p class="hold-ask">Delete ${l.length === 1 ? 'this message' : `these ${l.length} messages`}?${l.some(m => m.mail && m.mail.state === 'sent') ? '<small>Messages you sent stay on their side.</small>' : ''}</p>${holdRow('drop:me', 'Delete for me', '', true)}${holdRow('close', 'Cancel')}`);
   }
   const holdPeople = () => `<p class="hold-ask">Forward to</p>${role === 'owner' && forwardTo().length > 1 ? holdRow('to:', 'All staff') : ''}${forwardTo().map(u => holdRow('to:' + u, nameFor(u))).join('')}${holdRow('close', 'Cancel')}`;
-  function dropHere(l){ const seen = l.filter(m => m.msg && passedOn().some(n => n.id === m.msg)).map(m => m.msg); if(seen.length) remindDone(seen); askLog = askLog.filter(o => !l.includes(o)); if(!askLog.length) askLog = padRecap(); drawAsk(); }
+  function dropHere(l){ const seen = l.filter(m => m.msg && passedOn().some(n => n.id === m.msg)).map(m => m.msg); if(seen.length) remindDone(seen); chatDrop(l); askLog = askLog.filter(o => !l.includes(o)); if(!askLog.length) askLog = padRecap(); drawAsk(); }
   function forwardAll(l, u){
     const out = l.map(m =>{ const words = msgWords(m), x = mailNew({ to: u ? [u] : null, text: words.length > 590 ? words.slice(0, 588).trim() + '…' : words, raw: '' }); return mailSend(x) && mailSaid(x, { mine: true }); }).filter(Boolean);
     askLog.push(...out); drawAskEnd(); holdSay(out.length === l.length ? 'Forwarded' : "A PIN or a password can't be passed on");
@@ -12078,39 +12260,96 @@
     chatIds();
     // Each message says its time, and the day stands over each day's messages.
     const at = m => m.at ? `<small class="ask-at">${starOf(m)}${logTimeFormat.format(new Date(m.sent || m.at))}${m.mail && m.mail.state === 'sent' && !isRemind(m.mail) ? mailTicks(m.mail) : ''}</small>` : '', more = m => m.id && holdActs(m).length ? `<button type="button" class="ask-more" data-more="${m.id}" aria-haspopup="dialog" aria-label="Message options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : '';
-    const dated = m => (sentHere(m) || m.me || m.msg ? bubble(m) : bubble(m).replace(/<\/div><\/div>$/, `${at(m)}</div>${more(m)}</div>`)).replace(/^<div /, `<div data-mid="${m.id}" ${m.with ? 'data-with="1" ' : ''}`);
+    const dated = m => (sentHere(m) || m.me || m.msg ? bubble(m) : bubble(m).replace(/<\/div><\/div>$/, `${m.with ? shareHtml(m) : ''}${at(m)}</div>${more(m)}</div>`)).replace(/^<div /, `<div data-mid="${m.id}" ${m.with ? `data-with="${!m.shared ? 1 : m.with === ALL ? 'all' : 'two'}" ` : ''}`);
     const escapeHtml = t => plainHtml(String(t).replace(/([+−])₦/g, '$1\u2060₦')); // a sign never ends a line without its amount
     const mails = l => l.map(x => x.from ? `<div class="mail-one"><b>${escapeHtml(x.from)}</b><blockquote class="mail-text">${escapeHtml(x.text)}</blockquote>${passActs(x.id)}</div>` : `<div class="mail-one"><b>${escapeHtml(mailTitle(x))}</b>${mailHtml(x, true)}</div>`).join('');
-    const from = (m, f = msgFrom(m)) => `<div class="ask-it ask-from"><div class="from-in">${chatWith && chatWith.to !== ALL ? '' : `<b class="ask-who">${escapeHtml(f.name)}</b>`}${quoteHtml(f.quote)}<span>${escapeHtml(f.words)}</span>${at(m)}${more(m)}</div>${passActs(m.msg)}</div>`;
+    const from = (m, f = msgFrom(m)) => `<div class="ask-it ask-from"><div class="from-in">${chatWith && chatWith.to !== ALL && f.name !== 'Ledger' ? '' : `<b class="ask-who">${escapeHtml(f.name)}</b>`}${quoteHtml(f.quote)}<span>${tagHtml(f.words)}</span>${at(m)}${more(m)}</div>${passActs(m.msg)}</div>`;
     const sentHere = m => m.mine || (chatWith && m.mail && m.mail.state !== 'draft'), bubble = m => sentHere(m) ? mailMine(m.mail, m, more(m)) : m.msg ? from(m) : m.mail ? `<div class="ask-it">${THINK_ICON}<div><span class="ask-tag">${m.mail.state === 'draft' ? '<b>Draft</b>' : ''}${isRemind(m.mail) ? 'Reminder' : 'Message'}</span><p>${escapeHtml(mailTitle(m.mail))}</p>${mailHtml(m.mail)}</div></div>` : m.me ? `<div class="ask-me">${quoteHtml(m.quote)}<span>${escapeHtml(m.text)}</span>${at(m)}${more(m)}</div>` : `<div class="ask-it">${THINK_ICON}<div>${m.draft || m.tag ? `<span class="ask-tag">${m.draft ? '<b>Draft</b>' : ''}${escapeHtml(m.draft || m.tag)}</span>` : ''}<p>${escapeHtml(m.text)}</p>${m.rows && m.rows.length ? `<div class="ask-tale"><dl>${m.rows.map(([k, v, sum, id]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>${id ? `<button type="button" class="pad-drop" data-pad="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(k)}">×</button>` : ''}</div>`).join('')}</dl></div>` : ''}${m.tale ? `<div class="ask-tale">${m.tale.map(x => Array.isArray(x) ? `<dl>${x.map(([k, v, sum]) => `<div${sum ? ' class="sum"' : ''}><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : `<span>${escapeHtml(x)}</span>`).join('')}<b>${escapeHtml(m.ask)}</b></div>` : ''}${m.lines.length ? `<ul>${m.lines.map(l => `<li>${lineHtml(l)}</li>`).join('')}</ul>` : ''}${m.news ? `<ul class="ask-news">${m.news.map(x => `<li><button type="button" ${x.mid ? `data-quote="${escapeHtml(x.mid)}"` : x.ask ? `data-ask="${escapeHtml(x.ask)}"` : `data-note="${escapeHtml(x.key)}"`}><span>${escapeHtml(x.text)}${x.at ? `<small>${escapeHtml(x.at)}</small>` : ''}</span>${GO_ICON}</button></li>`).join('')}</ul>` : ''}${m.mails ? mails(m.mails) : ''}${m.say ? `<small class="ask-say">${escapeHtml(m.say)}</small>` : ''}</div></div>`;
     const askLog = chatHere(), busy = askBusy && askWith === (chatWith ? chatWith.to : ''), last = askLog[askLog.length - 1], next = askBusy || chatWith ? [] : last ? last.next || [] : role === 'owner' ? ASK_START : STAFF_START;
     const alone = askLog.length === 1 && askLog[0].talk, first = Math.max(0, askLog.length - chatShown);
     const one = (m, i) =>{ const day = (i === first || chatDay(m.at || Date.now()) !== chatDay(askLog[i - 1].at || Date.now())) ? `<div class="ask-day">${(d => /^(Today|Yesterday)$/.test(d) ? `${d}, ${dayText(dayKey(new Date(m.at || Date.now())))}` : d)(chatDay(m.at || Date.now()))}</div>` : ''; return day + dated(m); };
-    return (askLog.length && !alone ? (first ? `<button type="button" class="ask-earlier" id="askEarlier">Show earlier</button>` : '') + askLog.slice(first).map((m, i) => one(m, i + first)).join('') : chatWith ? `<div class="ask-hello"><b>No messages with ${escapeHtml(withName(chatWith.to))} yet</b><small>What you type here goes to ${chatWith.to === ALL ? `everyone in ${escapeHtml(shopNameOf(bizId))}` : 'them'}.</small></div>` : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>${alone ? dated(askLog[0]) : ''}`)
+    return (askLog.length && !alone ? (first ? `<button type="button" class="ask-earlier" id="askEarlier">Show earlier</button>` : '') + askLog.slice(first).map((m, i) => one(m, i + first)).join('') : chatWith ? `<div class="ask-hello"><b>No messages with ${escapeHtml(withName(chatWith.to))} yet</b><small>What you type here goes to ${chatWith.to === ALL ? `everyone in ${escapeHtml(shopNameOf(bizId))}. Type @ to tag someone, or to ask Ledger` : 'them'}.</small></div>` : `<div class="ask-hello">${THINK_ICON}<b>${role === 'owner' ? 'Ask about your shop' : 'Ask when you are not sure'}</b><small>${role === 'owner' ? 'I answer from your records, do sums, and can help with most things. Type an entry, such as: Ada owes 5,000, and I will fill in the form for you to check. I can remind your staff and pass messages to them too. I never save or change a record myself.' : "I do sums, help you work out your report, fill in an entry for you to check (type: Ada owes 5,000), teach you the work, and tell you what to do when something goes wrong."}</small></div>${alone ? dated(askLog[0]) : ''}`)
       + (busy ? '<div class="ask-it wait">Looking…</div>' : askLog.length > 1 && !holdKnown() ? `<small class="ask-tip">${matchMedia('(hover: hover)').matches ? 'Right-click a message for more options.' : 'Tap and hold a message for more options.'}</small>` : '') + (next.length ? `<div class="ask-next${last && last.pick ? ' pick' : ''}">${next.map((q, i) => `<button type="button" data-ask="${escapeHtml(q)}">${last && last.pick ? `<i>${'ABC'[i]}</i>` : ''}${escapeHtml(q)}</button>`).join('')}</div>` : '');
   }
-  const lastHere = u => u === ALL ? (l => `${l.length} staff${l.some(isLive) ? `, ${l.filter(isLive).length} online` : ''}`)(remindTeam()) : isLive(u) ? 'online' : (presence[u] || {}).lastSeenMs ? `last seen ${stampText(presence[u].lastSeenMs)}` : '';
+  const lastHere = u => u === ALL ? (l => `${l.length} ${role === 'owner' ? 'staff' : 'people'}${l.some(isLive) ? `, ${l.filter(isLive).length} online` : ''}`)(chatTeam()) : isLive(u) ? 'online' : (presence[u] || {}).lastSeenMs ? `last seen ${agoText(presence[u].lastSeenMs)}` : '';
+  // The day stays at the top while the chat is moved, and goes when it rests, so it covers nobody's words. Only one is
+  // ever seen: a day before it that is still held there is under it.
+  let dayRest = null;
+  function dayLabels(moving){
+    const l = [...document.querySelectorAll('#askLog .ask-day')], at = l.map(d => d.getBoundingClientRect());
+    l.forEach((d, i) =>{ const after = d.nextElementSibling, held = after && after.getBoundingClientRect().top - at[i].bottom < 8, under = i + 1 < l.length && at[i + 1].top < at[i].bottom + 4; d.classList.toggle('under', under); d.classList.toggle('rest', !!held && !moving); });
+  }
+  $('#sheet').addEventListener('scroll', ()=>{ if(sheet !== 'ask' || !$('#askLog')) return; dayLabels(true); clearTimeout(dayRest); dayRest = setTimeout(()=> dayLabels(), 1200); }, { passive: true });
+  // ---- @ in a chat ----
+  // "@Joy" tags one person, who is told so; everybody still sees it. "@Ledger" asks Ledger as well. A name is read from the
+  // words, so it's the whole name, or a first name that only one of them has.
+  const TAG_LEDGER = 'ledger', tagPeople = () => [[TAG_LEDGER, 'Ledger'], ...[...new Set([currentUser.uid, ownerId(), ...remindTeam()])].filter(Boolean).map(u => [u, nameFor(u)])];
+  function tagsIn(text){
+    text = String(text); if(!text.includes('@') || !currentUser) return [];
+    const all = tagPeople(), first = n => n.split(' ')[0].toLowerCase(), names = all.flatMap(([u, n]) => [[u, n, n.toLowerCase()], ...(n.includes(' ') && first(n).length > 1 && all.filter(([, x]) => first(x) === first(n)).length === 1 ? [[u, n, first(n)]] : [])]).sort((a, b)=> b[2].length - a[2].length), low = text.toLowerCase(), out = [];
+    for(let i = low.indexOf('@'); i >= 0; i = low.indexOf('@', i + 1)){ if(i && /[\p{L}\p{N}._]/u.test(low[i - 1])) continue; const hit = names.find(x => low.startsWith(x[2], i + 1) && !/[\p{L}\p{N}]/u.test(low[i + 1 + x[2].length] || '')); if(hit) out.push({ i, len: hit[2].length + 1, u: hit[0], name: hit[1] }); }
+    return out;
+  }
+  const tagged = text => tagsIn(text).some(t => t.u === currentUser.uid);
+  function tagEach(text, plain, tag){ let out = '', at = 0; tagsIn(text).forEach(t =>{ out += plain(text.slice(at, t.i)) + tag(t); at = t.i + t.len; }); return out + plain(text.slice(at)); }
+  const tagHtml = text => tagEach(String(text), escapeHtml, t => `<b class="tag${t.u === currentUser.uid ? ' me' : ''}">@${escapeHtml(t.name)}</b>`);
+  const tagFull = text => tagEach(text, x => x, t => '@' + t.name);
+  // The question in "@Ledger how much is…", or null when Ledger isn't tagged.
+  function tagAsk(text){ const l = tagsIn(text).filter(t => t.u === TAG_LEDGER); if(!l.length) return null; let q = text; l.reverse().forEach(t =>{ q = q.slice(0, t.i) + q.slice(t.i + t.len); }); return q.replace(/\s+/g, ' ').replace(/^[\s,:.!-]+|\s+$/g, '') || 'hello'; }
+  // An answer given in a chat is seen by whoever asked. What anyone may know (a sum, a charge, advice) is passed on to the
+  // others at once; what comes from the shop's records only when they tap Share.
+  function shareHtml(m){
+    if(m.mail || m.msg || !m.text) return ''; const all = m.with === ALL;
+    return m.shared ? '' : `<div class="ask-acts"><button type="button" data-share="${m.id}">Share with ${all ? 'everyone' : escapeHtml(nameFor(m.with))}</button></div>`;
+  }
+  function shareOut(m){
+    if(!m || m.shared || !m.with) return; let text = m.text; const rest = [...(m.rows || []).map(([k, v]) => `${k}: ${v}`), ...(m.lines || [])];
+    for(const l of rest){ if(text.length + l.length > 590) break; text += '\n' + l; }
+    m.shared = 1; saveNote(text, m.with === ALL ? null : m.with, `msg:${m.asked || ''}~ledger`);
+  }
+  // The names to pick from, while one is being typed after @.
+  let tagAt = 0;
+  function tagDraw(){
+    const el = $('#askTag'), box = $('#askBox'); if(!el || !box) return; const m = chatWith && document.activeElement === box && box.value.slice(0, box.selectionStart).match(/(?:^|\s)@([\p{L}\p{N}.' -]{0,24})$/u), typed = m ? m[1].toLowerCase() : '';
+    const l = m ? tagPeople().filter(([u, n]) => u !== currentUser.uid && (u === TAG_LEDGER || chatWith.to === ALL) && (n.toLowerCase().startsWith(typed) || n.toLowerCase().split(' ').some(w => w.startsWith(typed))) && n.toLowerCase() !== typed.trim()) : [];
+    tagAt = Math.max(0, Math.min(tagAt, l.length - 1)); const html = l.map(([u, n], i) => `<button type="button" role="option" aria-selected="${i === tagAt}" data-tag="${escapeHtml(n)}">${u === TAG_LEDGER ? THINK_ICON : ''}<span>${escapeHtml(n)}</span>${u === TAG_LEDGER ? '<small>Ask a question</small>' : isLive(u) ? '<small>online</small>' : ''}</button>`).join('');
+    if(el._html !== html) el.innerHTML = el._html = html; el.hidden = !html;
+  }
+  function tagPick(name){ const box = $('#askBox'), at = box.selectionStart, left = box.value.slice(0, at).replace(/@[^@]*$/, `@${name} `); box.value = left + box.value.slice(at).replace(/^ /, ''); tagAt = 0; box.focus(); box.setSelectionRange(left.length, left.length); tagDraw(); }
+  function tagKey(e){
+    const el = $('#askTag'), l = el && !el.hidden ? [...el.children] : []; if(!l.length || e.isComposing) return;
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); tagAt = (tagAt + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length; tagDraw(); el.children[tagAt].scrollIntoView({ block: 'nearest' }); }
+    else if(e.key === 'Enter' || e.key === 'Tab'){ e.preventDefault(); tagPick(l[tagAt].dataset.tag); }
+    else if(e.key === 'Escape'){ e.stopPropagation(); el.hidden = true; }
+  }
+  document.addEventListener('pointerdown', e =>{ if(e.target.closest('#askTag')) e.preventDefault(); }); // the keyboard stays up
+  document.addEventListener('mousedown', e =>{ if(e.target.closest('#askTag')) e.preventDefault(); });
+  document.addEventListener('click', e =>{
+    const t = e.target.closest('[data-tag]'), s = e.target.closest('[data-share]'); if(t) return tagPick(t.dataset.tag);
+    if(s && role){ shareOut(askLog.find(m => m.id === s.dataset.share)); drawAsk(); }
+  });
   // Who to chat with, at the top: Ledger, then each person, with how many of theirs are not read yet.
   // How many messages wait to be read: from one person, or from everybody, which the chat button shows.
   const unread = u => passedOn().filter(x => !u || chatOf(x) === u).length;
   function drawTabs(){
-    const el = $('#askTabs'), who = chatWho().filter(u => u && u !== currentUser.uid), on = chatWith && chatWith.to; if(role === 'owner' && who.length > 1) who.unshift(ALL); if(on && !who.includes(on)) who.push(on);
+    const el = $('#askTabs'), who = chatWho().filter(u => u && u !== currentUser.uid), on = chatWith && chatWith.to; if(chatTeam().length > 1) who.unshift(ALL); if(on && !who.includes(on)) who.push(on);
     who.sort((a, b)=> (b !== on && unread(b) > 0) - (a !== on && unread(a) > 0)); // whoever waits to be read comes first, where they are seen
     const many = role === 'owner' && shopList().filter(s => !shopOff(s)).length > 1;
-    const html = who.length || many ? (many ? `<button type="button" data-tab-shop="1" aria-haspopup="dialog" aria-label="Shop: ${escapeHtml(shopNameOf(bizId))}. Change shop">${SHOP_ICON}<span>${escapeHtml(shopNameOf(bizId))}</span><b aria-hidden="true">▾</b></button>` : '') + [['', 'Ledger'], ...who.map(u => [u, withName(u)])].map(([u, name]) =>{ const n = u && u !== on ? unread(u) : 0; return `<button type="button" data-tab="${escapeHtml(u)}" aria-pressed="${u === (on || '')}">${u ? '' : THINK_ICON}<span>${escapeHtml(name)}</span>${n ? `<i aria-label="${n} not read">${n > 99 ? '99+' : n}</i>` : ''}</button>`; }).join('') : '';
+    const html = who.length || many ? (many ? `<button type="button" data-tab-shop="1" aria-haspopup="dialog" aria-label="Shop: ${escapeHtml(shopNameOf(bizId))}. Change shop">${SHOP_ICON}<span>${escapeHtml(shopNameOf(bizId))}</span><b aria-hidden="true">▾</b></button>` : '') + [['', 'Ledger'], ...who.map(u => [u, withName(u)])].map(([u, name]) =>{ const n = u && u !== on ? unread(u) : 0, me = n && u === ALL && passedOn().some(x => chatOf(x) === u && tagged(x.text)); return `<button type="button" data-tab="${escapeHtml(u)}" aria-pressed="${u === (on || '')}">${u ? '' : THINK_ICON}<span>${escapeHtml(name)}</span>${u && u !== on && typingIn(u).length ? DOTS : ''}${n ? `<i aria-label="${n} not read${me ? ', and you are tagged' : ''}">${me ? '@ ' : ''}${n > 99 ? '99+' : n}</i>` : ''}</button>`; }).join('') : '';
     if(el._html !== html){ const x = el.scrollLeft; el.innerHTML = el._html = html; el.scrollLeft = x; const b = el.querySelector('[aria-pressed="true"]'); if(b && el._on !== on){ el._on = on; el.scrollLeft = b.offsetLeft - 60; } }
     el.hidden = !html; $('#sheet').classList.toggle('has-tabs', !!html);
   }
   function tabGo(u){
-    const box = $('#askBox'); boxes[chatWith ? chatWith.to : ''] = box.value; picked = null; chatShown = CHAT_PAGE; if(u) chatStart(u); else passQuit();
+    const box = $('#askBox'); typingStop(); boxes[chatWith ? chatWith.to : ''] = box.value; picked = null; chatShown = CHAT_PAGE; if(u) chatStart(u); else passQuit();
     box.value = boxes[u] || ''; drawAsk(); $('#sheet').scrollTop = $('#sheet').scrollHeight;
   }
   // Ledger answers in someone's chat. Said to that person too: only what it can really answer is shown.
-  async function askIn(q, uid, rep){
+  // asked: the message it was asked in, with @Ledger. Then it always says something.
+  async function askIn(q, uid, rep, asked){
     if(askBusy) return; const was = new Set(askLog); askWith = uid;
-    const mark = () => askLog.forEach(m =>{ if(!was.has(m) && !m.msg){ m.with = uid; if(m.me && !rep) m.ghost = 1; } });
+    const mark = () => askLog.forEach(m =>{ if(!was.has(m) && !m.msg && !m.mail){ m.with = uid; if(asked) m.asked = asked; if(m.me && !rep) m.ghost = 1; } });
     try{ const going = ask(q, rep); mark(); drawAskEnd(); await going; }finally{ askWith = ''; }
-    mark(); if(!rep) askLog = askLog.filter(m => was.has(m) || m.msg || !(m.me || m.unknown || m.put)); if(sheet === 'ask') drawAskEnd();
+    mark(); if(!rep) chatDrop(askLog.filter(m => !was.has(m) && !m.msg && (m.me || (!asked && (m.unknown || m.put))))); if(!rep) askLog = askLog.filter(m => was.has(m) || m.msg || !(m.me || (!asked && (m.unknown || m.put)))); if(asked) askLog.forEach(m =>{ if(!was.has(m) && m.with === uid && m.open) shareOut(m); }); if(sheet === 'ask') drawAskEnd();
   }
   document.addEventListener('click', e =>{
     const t = e.target.closest('[data-tab]'), b = e.target.closest('[data-both]'); if(!role || sheet !== 'ask') return;
@@ -12122,30 +12361,71 @@
   function drawChat(){
     if(askShop !== bizId + currentUser.uid){ askShop = bizId + currentUser.uid; // another shop, or another person on this phone
       askLog = chatLoad().concat(padRecap()); askAt = 0; askLast = null; askOffer = null; askMissed = null; askBusy = false; chatWith = null; mailLast = null; }
-    clearOldAsk();
+    chatOn(); clearOldAsk();
     const body = $('#sheetBody');
     if(!$('#askForm')){
       body._html = 'ask'; chatWith = null;
-      body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><input type="text" id="askBox" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question" /><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
+      body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-tags" id="askTag" role="listbox" aria-label="Tag someone" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><textarea id="askBox" rows="1" maxlength="500" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question"></textarea><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></form>';
       const fresh = !askBusy && !askAt, brief = !askBusy && handBrief(); if(brief){ askLog = askLog.filter(m => !m.hand); askLog.push(brief); }
       if(!askBusy){ const wait = passedOn().map(n => n.id); if(fresh) askLog = askLog.filter(m => !wait.includes(m.msg)); passChat(); if(fresh) chatOffer(); }
       const end = askLog[askLog.length - 1]; if(fresh && !(end && (end.kept || end.hand || end.oldChat || (end.msg && passActs(end.msg)))) && countsReady && pendingReady && txReady) talkSay(talkPick(), role === 'owner' ? [ASK_START[0], 'Who owes me?', ASK_START[1]] : STAFF_START.slice(0, 2));
-      $('#askBox').addEventListener('input', askTyped);
-      $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askBox').value.trim(); if(q && !askBusy){ $('#askBox').value = ''; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
+      $('#askBox').addEventListener('input', typoTyped); $('#askBox').addEventListener('input', askTyped); $('#askBox').addEventListener('input', ()=>{ growBox(); typingSay(); }); $('#askBox').addEventListener('blur', typingStop); ['input', 'click', 'keyup', 'blur', 'focus'].forEach(k => $('#askBox').addEventListener(k, tagDraw)); $('#askBox').addEventListener('keydown', tagKey);
+      $('#askBox').addEventListener('keydown', e =>{ if(e.defaultPrevented || e.isComposing) return; if(e.key === 'Backspace') return typoBack(e); if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('#askForm').requestSubmit(); } });
+      $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); let q = typoLast($('#askBox').value.trim()); if(!chatWith) q = q.replace(/\s+/g, ' '); if(q && !askBusy){ $('#askBox').value = ''; growBox(); typingStop(); tagDraw(); const forLedger = tagAsk(q); q = chatWith ? tagFull(q) : forLedger || q; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
         if(chatWith && rep && rep.mid){ askReply = null; return askIn(q, chatWith.to, rep); }
-        const to = passMode() && passDirect(q); if(!to){ askReply = null; return ask(q, rep && rep.mid ? rep : null); } const both = chatWith && bothOn.has(chatWith.to) && to.mine ? chatWith.to : ''; askLog.push(...(to.mine ? [to] : [{ me: true, text: q }, to])); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500); drawAskEnd(); if(both) askIn(q, both); } });
+        const to = passMode() && passDirect(q); if(!to){ askReply = null; return ask(q, rep && rep.mid ? rep : null); } const both = chatWith && bothOn.has(chatWith.to) && to.mine ? chatWith.to : ''; askLog.push(...(to.mine ? [to] : [{ me: true, text: q }, to])); askAt = Date.now(); clearTimeout(askTimer); askTimer = setTimeout(clearOldAsk, ASK_KEEP_MS + 500); drawAskEnd(); if(to.mine && chatWith && forLedger) askIn(forLedger, chatWith.to, null, to.mail.ids[0]); else if(both) askIn(q, both); } });
     }
     const log = $('#askLog'), was = document.activeElement, box = was && was.dataset && was.dataset.mailbox, at = box && [was.selectionStart, was.selectionEnd], html = askHtml(), mode = passMode();
-    log.innerHTML = log._html = html; log.querySelectorAll('.mail-box').forEach(fitBox); mailTick(); chatSave(); $('#askClear').hidden = !chatKept().some(m => inChat(m, chatWith && chatWith.to));
+    log.innerHTML = log._html = html; dayLabels(); log.querySelectorAll('.mail-box').forEach(fitBox); mailTick(); chatSave();
     if(box){ const again = document.querySelector(`[data-mailbox="${box}"]`); if(again){ again.focus({ preventScroll: true }); again.setSelectionRange(...at); } }
     $('#askReply').hidden = !askReply; $('#askReply').innerHTML = askReply ? `<span class="ask-quote"><b>${escapeHtml(askReply.who)}</b>${escapeHtml(askReply.text)}</span><button type="button" data-reply-end="1" aria-label="Cancel the reply">×</button>` : '';
-    $('#askMode').hidden = !mode || (askReply && !chatWith); $('#askMode').innerHTML = mode && chatWith ? `<span><b>${escapeHtml(mode.who)}</b> ${escapeHtml(lastHere(chatWith.to))}</span><button type="button" data-both="1" aria-pressed="${mode.both}" title="Ledger answers here as well. Only you see its answers.">Ledger too</button>` : mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
-    $('#askBox').placeholder = mode ? `${askReply ? 'Reply to' : 'Message'} ${mode.who}${mode.both && !askReply ? ' and Ledger' : ''}` : askReply ? 'Reply to Ledger' : 'Ask a question'; $('#askBox').maxLength = mode ? 500 : 200; $('#askBox').setAttribute('aria-label', mode ? `Message to ${mode.who}` : 'Your question');
+    $('#askMode').hidden = !mode || (askReply && !chatWith); $('#askMode').innerHTML = mode && chatWith ? `<span><b>${escapeHtml(mode.who)}</b> <span id="askHere">${hereHtml(chatWith.to)}</span></span><button type="button" data-both="1" aria-pressed="${mode.both}" title="Ledger answers here as well. Only you see its answers.">Ledger too</button>` : mode ? `<span>${mode.label} <b>${escapeHtml(mode.who)}</b></span><button type="button" data-chat-end="1">${mode.end}</button>` : '';
+    $('#askBox').placeholder = mode ? `${askReply ? 'Reply to' : 'Message'} ${mode.who}${askReply ? '' : mode.both ? ' and Ledger' : chatWith && chatWith.to === ALL ? ', @ to tag' : ''}` : askReply ? 'Reply to Ledger' : 'Ask a question'; $('#askBox').setAttribute('aria-label', mode ? `Message to ${mode.who}` : 'Your question'); growBox();
   }
   document.addEventListener('click', e =>{ const b = e.target.closest('[data-pad]'); if(b) armTapTwice(b, '×', 'Remove', ()=> padDrop([b.dataset.pad])); });
   // "189499" becomes 189,499 as it's typed, alone, in a sum or in a sentence. Left alone: a year (unless it's said as
   // money), a PIN or code, phone and account numbers (starting with 0, or 10 figures and more), dates and "20k".
   const ASK_MONEY = /(₦|#|\b(sent|send|sends|paid|pay|pays|gave|give|given|add|remove|minus|plus|charge|charged|deposit(ed)?|withdrew|withdraw|transfer(red)?|collected|took|naira|owes?))\s*$/i, ASK_CODE = /(\*|\b(pin|code|otp|digits?|ending|ends|number|no\.?|dial|call|terminal id|ref))( (is|in|with|was))?[\s:]*$/i;
+  // The box grows with what is typed, up to six lines, then scrolls inside. The chat above keeps its last message in sight.
+  function growBox(){
+    const box = $('#askBox'), el = $('#sheet'); if(!box) return; const low = el.scrollHeight - el.scrollTop - el.clientHeight < 60, was = box.offsetHeight;
+    box.style.height = 'auto'; const need = box.scrollHeight + 3; box.style.height = Math.max(48, Math.min(need, 158)) + 'px'; box.classList.toggle('full', need > 158);
+    if(low && box.offsetHeight !== was) el.scrollTop = el.scrollHeight;
+  }
+  // ---- Typos are put right as each word ends ----
+  // Known slips, and a word of the trade with two letters swapped or one left out or doubled. A name is left alone, and so is
+  // anything put back with Backspace.
+  const TYPOS = new Map(`teh the,adn and,nad and,taht that,thta that,waht what,wich which,whcih which,wiht with,wtih with,thier their,theri their,freind friend,freinds friends,peopel people,poeple people,becuase because,becasue because,beacuse because,becos because,becaus because,recieve receive,recive receive,recieved received,recived received,seperate separate,definately definitely,tommorow tomorrow,tomorow tomorrow,tommorrow tomorrow,tomorow tomorrow,tommorw tomorrow,yesteday yesterday,yestaday yesterday,yesterdy yesterday,
+custmer customer,cutomer customer,custumer customer,costumer customer,costomer customer,cusotmer customer,custmers customers,costumers customers,costomers customers,custumers customers,tranfer transfer,transfar transfer,trasfer transfer,trasnfer transfer,transfered transferred,tranfered transferred,withdrawl withdrawal,withdrawls withdrawals,widrawal withdrawal,withdrwal withdrawal,witdrawal withdrawal,widraw withdraw,witdraw withdraw,withdrow withdraw,witdrew withdrew,widrew withdrew,blance balance,balence balance,balanse balance,balace balance,reciept receipt,recipt receipt,receit receipt,ammount amount,amout amount,amunt amount,mony money,moeny money,monye money,bussiness business,busines business,buisness business,bisness business,cahs cash,chagre charge,chrage charge,reprot report,repot report,staf staff,
+morining morning,monring morning,mornig morning,morninng morning,aftenoon afternoon,afternon afternoon,afernoon afternoon,evning evening,evenning evening,nigth night,tonigth tonight,pament payment,paymet payment,payement payment,alredy already,allready already,alraedy already,togather together,togehter together,untill until,writting writing,comming coming,occured occurred,openning opening,calcualte calculate,calculat calculate,terminel terminal,termianl terminal,moneypoint Moniepoint,monipoint Moniepoint,moneipoint Moniepoint,moniepiont Moniepoint,evry every,eveyone everyone,evryone everyone,evrything everything,befor before,befroe before,agian again,somone someone,sombody somebody,shuld should,shoud should,woud would,wuold would,coud could,cuold could,knwo know,konw know,jsut just,liek like,tkae take,mkae make,hvae have,haev have,sned send,snet sent,abuot about,abot about,aslo also,oepn open,cloes close,
+thankyou thank you,thnaks thanks,thansk thanks,thnks thanks,goodmorning good morning,goodafternoon good afternoon,goodevening good evening,alot a lot,infact in fact,atleast at least,pleas please,plese please,plase please,pleae please,confrim confirm,comfirm confirm,diffrent different,imformation information,infomation information,intrest interest,minuts minutes,mintues minutes,probelm problem,problm problem,quikly quickly,realy really,wating waiting,waitting waiting,wekend weekend,remeber remember,rember remember,remmber remember,necesary necessary,adress address,acount account,acounts accounts,accout account,numbr number,nubmer number,firs first,secend second,quesiton question,qustion question,anwser answer,answr answer,hapened happened,happend happened,finsh finish,finshed finished,compleet complete,beleive believe,belive believe,
+dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent aren't,wasnt wasn't,werent weren't,havent haven't,hasnt hasn't,hadnt hadn't,couldnt couldn't,shouldnt shouldn't,wouldnt wouldn't,im I'm,ive I've,thats that's,whats what's,wheres where's,theres there's,youre you're,theyre they're,shes she's,i I`.replace(/\n/g, '').split(',').map(x => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
+  const TYPO_REAL = new Set('quite quiet trial trail angel angle diary dairy casual causal united untied course coarse planed planned tranche coming caming staring starring hoping hopping'.split(' ')), typoKept = new Set(); let typoDone = null, typoWords = null;
+  function typoFix(word, first){
+    const low = word.toLowerCase(); if(typoKept.has(low) || word === 'I' || (word.length > 1 && word === word.toUpperCase())) return word;
+    const cap = word[0] !== low[0], like = w => cap && /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
+    const names = [...Object.values(teamNames), ...allPending(true).map(p => p.name), ...shopList().map(s => s.name || '')].some(n => String(n).toLowerCase().split(/[^a-z]+/).includes(low)); if(names) return word;
+    if(TYPOS.has(low)) return like(TYPOS.get(low));
+    typoWords = typoWords || [...new Set([...KNOWN_WORDS, ...[...TYPOS.values()].filter(w => /^[a-z]{5,}$/.test(w))])];
+    if(low.length < 5 || !/^[a-z]+$/.test(low) || (cap && !first) || TYPO_REAL.has(low) || typoWords.includes(low)) return word;
+    const swap = w =>{ if(w.length !== low.length) return false; let i = 0; while(w[i] === low[i]) i++; return w[i] === low[i + 1] && w[i + 1] === low[i] && w.slice(i + 2) === low.slice(i + 2); };
+    const less = (long, short) =>{ if(long.length !== short.length + 1) return -1; let i = 0; while(i < short.length && long[i] === short[i]) i++; return long.slice(i + 1) === short.slice(i) ? i : -1; };
+    const hit = typoWords.filter(w => w[0] === low[0] && w.length > 4 && (swap(w) || w[w.length - 1] === low[low.length - 1]) && (swap(w) || (w.length > 6 && less(w, low) > 0) || (low.length > 5 && (i => i > 0 && low[i] === low[i - 1])(less(low, w))))); return hit.length === 1 ? like(hit[0]) : word;
+  }
+  // The word that ends at `at`, and whether it begins a sentence. null: there's none, or it's part of a tag, a link or a figure.
+  function typoAt(text, at){ const m = text.slice(0, at).match(/(^|[\s(“"])([A-Za-z]+)$/); if(!m) return null; const from = at - m[2].length; return { from, word: m[2], first: /(^|[.!?\n]\s*)$/.test(text.slice(0, from)) }; }
+  function typoTyped(e){
+    const box = e.target, at = box.selectionStart; typoDone = null; if(e.isComposing || (e.inputType && e.inputType !== 'insertText') || !/[\s.,!?]/.test(box.value[at - 1] || '')) return;
+    const w = typoAt(box.value, at - 1), now = w && typoFix(w.word, w.first); if(!w || now === w.word) return;
+    box.value = box.value.slice(0, w.from) + now + box.value.slice(at - 1); const end = w.from + now.length + 1; box.setSelectionRange(end, end); typoDone = { from: w.from, was: w.word, now, end, text: box.value };
+  }
+  // Backspace straight after puts back what was typed, and leaves that word alone from then on.
+  function typoBack(e){
+    const d = typoDone, box = e.target; typoDone = null; if(!d || box.value !== d.text || box.selectionStart !== d.end || box.selectionEnd !== d.end) return;
+    e.preventDefault(); typoKept.add(d.was.toLowerCase()); box.value = box.value.slice(0, d.from) + d.was + box.value.slice(d.end - 1); const at = d.from + d.was.length + 1; box.setSelectionRange(at, at); growBox();
+  }
+  // The last word has nothing after it when it's sent.
+  function typoLast(text){ const w = typoAt(text, text.length), now = w && typoFix(w.word, w.first); return w ? text.slice(0, w.from) + now : text; }
   function askCommas(text){
     const raw = text.replace(/(\d),(?=\d)/g, '$1'), sum = /^[\d\s.,+\-–−*×x÷/()%=₦]+$/i.test(raw);
     if(/\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/.test(raw)) return raw;
@@ -12673,7 +12953,7 @@
     if(mindOn && mindOn.note && /\|(missed|none):/.test(mindOn.note.key) && !bellItems.some(x => x.key === mindOn.note.key)) mindOn = null;
     const hand = x => /\|(hand|note):/.test(x.key); // from the last person on: before all else, even what is already showing
     if(!sheet && (!mindOn || !(mindOn.note && hand(mindOn.note))) && countsReady && pendingReady && !cashError){
-      const said = mindSaid(), rank = x => hand(x) ? -1 : x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key)).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
+      const said = mindSaid(), rank = x => hand(x) ? -1 : x.colour === 'red' ? 0 : /^(asked|missed|none|question)/.test(x.key.split('|')[1]) ? 1 : x.icon === 'warn' ? 2 : 3, since = Math.max(0, ...said.filter(k => typeof k === 'number')), l = unseenNotices().filter(x => x.at > since && !said.includes(x.key) && !/\|msg:/.test(x.key) /* it has a card of its own */).sort((a, b)=> rank(a) - rank(b) || b.at - a.at);
       const hello = `hello:${dayKey(new Date())}`;
       if(mindOn && !(l.length && hand(l[0]))){ // The message stays as it is, but what arrives while it shows is counted.
         if(mindOn.note && l.some(x => x.key === mindOn.note.key)) Object.assign(mindOn, { keys: l.map(x => x.key).concat(hello), more: l.length - 1 });
@@ -12689,7 +12969,7 @@
     if(show && card.hidden && !desktopQuery.matches && handsOn()){ clearTimeout(mindWait); mindWait = setTimeout(drawMind, 1500); return; }
     const row = $('.dashboard-row'), was = row.getBoundingClientRect().top;
     if(show && $('#mindText').textContent !== mindOn.text) $('#mindText').textContent = mindOn.text;
-    if(show){ $('#mindMore').textContent = mindOn.more ? `and ${mindOn.more} more` : ''; $('#mindMore').hidden = !mindOn.more; }
+    if(show){ const at = mindOn.note && mindOn.note.at, more = mindOn.more ? `and ${mindOn.more} more` : '', html = (at ? `<span data-ago="${at}">${agoText(at)}</span>` : '') + (at && more ? ' · ' : '') + more; if($('#mindMore')._html !== html) $('#mindMore').innerHTML = $('#mindMore')._html = html; $('#mindMore').hidden = !html; }
     card.hidden = !show;
     // Further down the page, what is being looked at stays where it is (Safari does not see to that itself).
     if(!sheet && was < 0 && !CSS.supports('overflow-anchor', 'auto')) window.scrollBy(0, row.getBoundingClientRect().top - was);
@@ -12700,6 +12980,7 @@
   // A hello, or something to talk about, goes by itself after a while.
   function mindLater(ms, gone){ clearTimeout(mindTimer); mindTimer = setTimeout(()=> handsOn() && mindOn ? mindLater(2000, gone) : gone(), ms); }
   function openMind(){
+    if(sheet === 'ask') return;
     const m = mindOn; mindDone(); drawMind();
     openSheet('ask');
     if(!m || (m.note && /\|(hand|note):/.test(m.note.key) && askLog.some(x => x.hand))) return;
@@ -12792,7 +13073,7 @@
       r.quiet = !txReady || !countsReady || !pendingReady;
       if(!['tale', 'life', 'chat', 'remark', 'topic', 'math', 'know', 'look', 'taught'].includes(r.about) && (!txReady || !countsReady || !pendingReady)) a = { text: 'Still loading your records. Ask again in a moment.', lines: [], next: [q] };
       else if(older && olderState !== 'loaded') a = { text: "Older transactions haven't loaded, so I'd get that wrong. Check your connection and ask again.", lines: [], next: [q] };
-      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(r.about && !['help', 'change', 'future', 'chat', 'remark', 'topic', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
+      else { r.shops = await askShops(r, still); if(!still() || !role) return null; a = r.about === 'look' ? await askLook(r.look) : askAnswer(r); if(['math', 'topic', 'look', 'charge', 'tips', 'tip', 'life'].includes(r.about) && !a.unknown) a.open = 1; if(r.about && !['help', 'change', 'future', 'chat', 'remark', 'topic', 'math', 'know', 'look', 'taught'].includes(r.about)) askLast = r; }
       // Not the shop's business, or not understood: a general question can be looked up.
       if(a.unknown && again) return still() ? a : null;
       // Spelling put right, filler left out, everyday words for the ones used here: often that is all it needed.
@@ -13565,6 +13846,7 @@
       cashStatus('#topNote', msg, 'error'); // under the button, on whichever screen it was tapped
       return;
     }
+    if(onPage()) setTimeout(()=>{ topTools.scrollLeft = topTools.scrollWidth; }); // the word is longer than the icon
     armTapTwice($('#signOutBtn'), 'Sign out', 'Confirm', async ()=>{
       // Noted first (waiting a moment at most), since it can't be written once signed out.
       await Promise.race([logActivity('logout'), new Promise(r => setTimeout(r, 1500))]);
