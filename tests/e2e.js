@@ -80,7 +80,7 @@ function sideAware(p){
       const st = await p.evaluate(()=> {
         const d = document.getElementById('sideDrawer');
         return { open: !!(d && d.classList.contains('open')), menu: document.body.classList.contains('has-side-menu'),
-          full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full') };
+          full: !!document.querySelector('#settingsCard.settings-full, #safetyCard.tips-full, #activityCard.tips-full, #calcCard.calc-full') };
       }).catch(()=> null);
       if(st) st.inSide = inSide;
       if(st && st.inSide && !st.open && st.menu){ await realClick('#filterToggle'); await p.waitForTimeout(300); }

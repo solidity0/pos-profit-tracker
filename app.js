@@ -12066,7 +12066,7 @@
       Object.keys(b.gone).forEach(id =>{ if(b.gone[id] === day && !(id in items)) delete b.gone[id]; });
       chatDone[day] = ms; b.since = Math.max(b.since, ms);
     });
-    if(more) askLog = askLog.filter(m => !m.kept).sort((x, y)=> x.at - y.at).concat(askLog.filter(m => m.kept));
+    if(more) askLog.sort((x, y)=> x.at - y.at); // a handover card too: it stays where it came
     chatBookKeep();
     if(more || other){ const el = $('#sheet'), end = el.scrollHeight - el.scrollTop - el.clientHeight < 120; if(sheet === 'ask' && $('#askForm')) end ? drawAskEnd() : drawAsk(); else chatSave(); }
     chatSendSoon();
