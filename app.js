@@ -4102,7 +4102,7 @@
   function noteNet(snap){
     const was = netLive;
     if(!snap.metadata.fromCache){ netLive = true; clearTimeout(netTimer); }
-    else if(netLive === true) netLive = false;
+    else if(netLive === true && !lineBusy) netLive = false;
     if(netLive !== was) updateSyncBadge();
   }
   window.addEventListener('online', ()=>{ if(txUnsub) tryNet(); else updateSyncBadge(); });
@@ -4383,9 +4383,25 @@
   let presence = {}; // uid -> { online, lastSeenMs }
   function writePresence(online){
     if(!fb || !bizId || !currentUser || !role) return;
-    presenceMine = { b: bizId, uid: currentUser.uid };
-    fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online }).catch(()=>{});
+    presenceMine = { b: bizId, uid: currentUser.uid }; const seq = ++lineSeq; lineWaits = true;
+    fb.setDoc(bdoc('presence', currentUser.uid), { lastSeen: fb.serverTimestamp(), online }).then(()=>{ if(seq === lineSeq){ lineAcked = seq; lineBack(); } }).catch(()=>{}); if(online) lineCheck();
   }
+  // A phone that changed network can hold on to a line that is dead: what it sends waits, and calls and messages to it
+  // don't arrive, for minutes. So whenever this person is written as here, that has to come back from the server. When it
+  // doesn't, the line is dropped and opened again, sooner while calling, and less often each time it doesn't help.
+  // What was on its way when a line died may have arrived, and is refused when it goes again: it's there, so it was sent.
+  const sendOnce = (at, x) => fb.setDoc(at, x).catch(async e =>{ let d = null; try{ d = await fb.getDoc(at); }catch(no){} if(!d || !d.exists()) throw e; });
+  let lineSeq = 0, lineAcked = 0, lineWaits = false, lineAt = 0, lineTimer = null, lineTries = 0, lineBusy = false, lineBeat = null;
+  function lineCheck(fast){
+    if(!fb || !presenceUnsub || document.hidden) return; if(!lineAt) lineAt = Date.now(); else if(!fast) return;
+    clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, fast ? 4000 : Math.min(60000, (sheet === 'ask' ? 10000 : 15000) * 2 ** lineTries));
+  }
+  // Both ways work: the last thing written was taken, and it has come back.
+  function lineBack(){ if(lineAcked !== lineSeq || lineWaits) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
+  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? 8000 : Math.min(60000, 10000 * 2 ** lineTries)); }
+  async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; try{ await fb.disableNetwork(fb.db); }catch(e){} try{ await fb.enableNetwork(fb.db); }catch(e){} setTimeout(()=> lineBusy = false, 3000); }
+  const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineTries = 0; writePresence(true); lineCheck(true); } };
+  window.addEventListener('online', ()=> setTimeout(lineNew, 500)); if(navigator.connection && navigator.connection.addEventListener){ let was = navigator.connection.type; navigator.connection.addEventListener('change', ()=>{ const now = navigator.connection.type; if(now !== was){ was = now; setTimeout(lineNew, 500); } }); }
   let presenceDrawn = 0;
   // ---- "Joy is typing" ----
   // Kept in the row that says who is online: who they're writing to. Said again every few seconds while they type, and
@@ -4400,7 +4416,7 @@
   // Those writing in the chat with u: to me, or to everyone.
   const typingIn = u => Object.keys(presence).filter(p => p !== currentUser.uid && presence[p].typing && Date.now() - presence[p].typingAt < TYPING_FRESH && (u === ALL ? presence[p].typing === ALL : p === u && presence[p].typing === currentUser.uid));
   const DOTS = '<span class="dots" aria-hidden="true"><em></em><em></em><em></em></span>';
-  function hereHtml(u){ const l = typingIn(u); return !l.length ? escapeHtml(lastHere(u)) : `<span class="now">${u !== ALL ? 'typing' : l.length > 2 ? `${l.length} people are typing` : `${escapeHtml(l.map(p => nameFor(p).split(' ')[0]).join(' and '))} ${l.length > 1 ? 'are' : 'is'} typing`}${DOTS}</span>`; }
+  function hereHtml(u){ const l = typingIn(u); return !l.length ? escapeHtml(lastHere(u)).replace(/(\d+ )?online$/, '<b class="on">$&</b>') : `<span class="now">${u !== ALL ? 'typing' : l.length > 2 ? `${l.length} people are typing` : `${escapeHtml(l.map(p => nameFor(p).split(' ')[0]).join(' and '))} ${l.length > 1 ? 'are' : 'is'} typing`}${DOTS}</span>`; }
   function typingDraw(){
     if(sheet !== 'ask' || !$('#askForm') || !role) return; const el = $('#askHere'), html = chatWith ? hereHtml(chatWith.to) : '';
     if(el && el._html !== html) el.innerHTML = el._html = html; drawTabs();
@@ -4411,10 +4427,11 @@
     if(presenceUnsub){ presenceUnsub(); presenceUnsub = null; }
     writePresence(document.visibilityState !== 'hidden');
     presenceTimer = setInterval(()=>{ if(document.visibilityState !== 'hidden') writePresence(true); }, PRESENCE_EVERY_MS);
+    clearInterval(lineBeat); lineBeat = setInterval(()=>{ if(sheet === 'ask' && !document.hidden) writePresence(true); }, 30000); // (in the chat, a dead line would miss a call)
     {
       // The whole team sees who has the app open (the name chips breathe).
       presenceUnsub = fb.onSnapshot(bcol('presence'), (snap)=>{
-        const was = presence; presence = {};
+        const was = presence, mine = snap.docs.find(d => d.id === currentUser.uid); presence = {}; if(mine){ lineWaits = mine.metadata.hasPendingWrites; lineBack(); }
         snap.forEach(d=>{
           const data = d.data({ serverTimestamps: 'estimate' }) || {};
           presence[d.id] = { online: data.online === true, lastSeenMs: data.lastSeen && data.lastSeen.toMillis ? data.lastSeen.toMillis() : 0 };
@@ -4434,7 +4451,7 @@
     }
   }
   function stopPresence(){
-    clearInterval(presenceTimer); clearInterval(presenceTick);
+    clearInterval(presenceTimer); clearInterval(presenceTick); clearInterval(lineBeat);
     presenceTimer = presenceTick = null;
     presence = {};
   }
@@ -4464,7 +4481,7 @@
   function saveNote(text, to, about, more){
     if(!fb || !bizId || !currentUser) return;
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    fb.setDoc(bdoc('notes', id), { text: text.slice(0, 600), by: currentUser.uid, at: fb.serverTimestamp(), to: to || null, about: about || null, seen: {}, done: false, ...more }).catch(()=>{ if(mailLast && mailLast.ids.includes(id)){ mailLast.state = 'draft'; mailLast.warn = 'This was not sent. Try again.'; if(sheet === 'ask') drawAsk(); return; } askLog.push({ text: 'That note was not saved. Send it again.', lines: [`“${text}”`], next: ['Leave a note'] }); if(sheet === 'ask') drawAsk(); });
+    sendOnce(bdoc('notes', id), { text: text.slice(0, 600), by: currentUser.uid, at: fb.serverTimestamp(), to: to || null, about: about || null, seen: {}, done: false, ...more }).catch(()=>{ if(mailLast && mailLast.ids.includes(id)){ mailLast.state = 'draft'; mailLast.warn = 'This was not sent. Try again.'; if(sheet === 'ask') drawAsk(); return; } askLog.push({ text: 'That note was not saved. Send it again.', lines: [`“${text}”`], next: ['Leave a note'] }); if(sheet === 'ask') drawAsk(); });
     return id;
   }
   // ---------- What was passed on to this person, over every page ----------
@@ -12764,19 +12781,19 @@
   function callWatch(){
     const on = role && currentUser && fb && bizId, ids = on ? role === 'owner' ? [...new Set([bizId, ...shopList().filter(s => !shopOff(s)).map(s => s.id)])] : [bizId] : [], key = on ? currentUser.uid + ':' + ids.join() : ''; if(key === callFor) return;
     callUnwatch(); callFor = key; if(!on || !callCan()) return; const me = currentUser.uid;
-    callStops = ids.map(biz => fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses', biz, 'calls'), fb.where('who', 'array-contains', me)), snap => callsIn(biz, snap.docs.map(d =>{ const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, biz, ms: x.at ? x.at.toMillis() : Date.now(), endMs: x.end ? x.end.toMillis() : 0 }; })), ()=>{}));
+    callStops = ids.map(biz => fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses', biz, 'calls'), fb.where('who', 'array-contains', me)), snap => callsIn(biz, snap.docs.map(d =>{ const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, biz, ms: x.at ? x.at.toMillis() : Date.now(), endMs: x.end ? x.end.toMillis() : 0 }; })), ()=>{ setTimeout(()=>{ if(callFor === key){ callFor = ''; callWatch(); } }, 15000); }));
   }
   function callUnwatch(){ callStops.forEach(f => f()); callStops = []; callFor = ''; }
   function callsIn(biz, list){
     if(!currentUser) return; const me = currentUser.uid, now = Date.now(); let mine = null; try{ mine = sessionStorage.getItem(CALL_KEY); }catch(e){}
-    const had = callNow && callNow.id; if(callNow && callNow.biz === biz){ const c = list.find(c => c.id === callNow.id); if(c) callSync(c); else if(callNow.seen) callOver('Call ended'); }
+    const had = callNow && callNow.id; if(callNow && callNow.biz === biz){ const c = list.find(c => c.id === callNow.id); if(c) callSync(c); else if(callNow.seen && (callNow.sent || !callNow.made)) callOver('Call ended'); }
     list.forEach(c =>{
       if(c.id === had) return; const st = (c.st || {})[me];
       if(c.by === me){ if(!c.end && mine === c.id && biz === bizId){ callPut(c, { end: fb.serverTimestamp() }); callNote({ ...c, joined: c.who.filter(u => u !== me && /^(in|left)/.test(c.st[u] || '')), s: 0 }); try{ sessionStorage.removeItem(CALL_KEY); }catch(e){} } else if((c.end && now - c.endMs > 60000) || now - c.ms > DAY_MS / 2) fb.deleteDoc(callDoc(c)).catch(()=>{}); return; }
       if(c.end || (st && st !== 'ring') || now - c.ms > CALL_WAIT + 20000) return;
       if(callNow) return callPut(c, { [`st.${me}`]: 'busy' });
       callNow = { ...c, seen: true, state: 'ring', peers: new Map(), joined: new Set() }; voicePause(); voiceStop(); if(!st) callPut(c, { [`st.${me}`]: 'ring' });
-      callNow.wait = setTimeout(()=> callOver('Missed call'), Math.max(5000, CALL_WAIT + 10000 - (now - c.ms))); callTone(true); callDraw(); callTell(c);
+      callNow.wait = setTimeout(()=>{ if(!c.all) callPut(c, { end: fb.serverTimestamp() }); callOver('Missed call'); }, Math.max(5000, CALL_WAIT + 10000 - (now - c.ms))); callTone(true); callDraw(); callTell(c);
     });
   }
   const callName = c => c.all ? `All staff${shopList().length > 1 ? ` in ${shopNameOf(c.biz)}` : ''}` : c.by === currentUser.uid ? nameFor(c.who.find(u => u !== c.by)) : c.name;
@@ -12787,13 +12804,13 @@
     const c = callNow = { id, biz: bizId, by: me, name: nameFor(me).slice(0, 60), who: [...new Set(who)], all, st: { [me]: 'in:' + CALL_DEV }, state: 'out', peers: new Map(), joined: new Set() }; voicePause(); voiceCancel(); callAir(c); callDraw(); callServers();
     try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c) callOver(''); return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
     try{ sessionStorage.setItem(CALL_KEY, id); }catch(e){} c.made = true;
-    fb.setDoc(callDoc(c), { by: me, name: c.name, who: c.who, all, st: c.st, at: fb.serverTimestamp(), end: null }).catch(()=>{ if(callNow === c){ c.made = false; callOver('The call did not go through. Try again.'); } });
-    c.wait = setTimeout(()=>{ if(callNow === c && !c.joined.size) callEnd('No answer'); }, CALL_WAIT); callTone(false); callReady(c); callDraw();
+    writePresence(true); lineCheck(true); sendOnce(callDoc(c), { by: me, name: c.name, who: c.who, all, st: c.st, at: fb.serverTimestamp(), end: null }).then(()=>{ c.sent = true; if(callNow === c) callDraw(); }).catch(()=>{ if(callNow === c){ c.made = false; callOver('The call did not go through. Try again.'); } });
+    c.wait = setTimeout(()=>{ if(callNow === c && !c.joined.size) callEnd(c.sent ? 'No answer' : 'Your internet is too weak for a call now.'); }, CALL_WAIT); callTone(false); callReady(c); callDraw();
   }
   async function callAnswer(){
     const c = callNow; if(!c || c.state !== 'ring') return; c.state = 'open'; clearTimeout(c.wait); callTone(null); callAir(c); callServers(); callDraw();
     try{ c.stream = await micOpen(true); }catch(e){ if(callNow === c){ callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); } return holdSay(micNo(e)); } if(callNow !== c) return c.stream.getTracks().forEach(t => t.stop());
-    c.state = 'on'; c.st = { ...c.st, [currentUser.uid]: 'in:' + CALL_DEV }; callPut(c, { [`st.${currentUser.uid}`]: 'in:' + CALL_DEV }); callReady(c); callSync(c); callDraw();
+    c.state = 'on'; c.st = { ...c.st, [currentUser.uid]: 'in:' + CALL_DEV }; writePresence(true); lineCheck(true); callPut(c, { [`st.${currentUser.uid}`]: 'in:' + CALL_DEV }); callReady(c); callSync(c); callDraw();
   }
   function callDecline(){ const c = callNow; if(!c) return; callPut(c, { [`st.${currentUser.uid}`]: 'no' }); callOver(''); }
   // What is said is made clear and loud on its way out. Where that can't run, it goes as it is.
@@ -12804,9 +12821,9 @@
   // Full, wide sound both ways, that mends itself when the network drops some of it.
   const callWide = sdp =>{ const n = (sdp.match(/a=rtpmap:(\d+) opus\/48000/i) || [])[1]; if(!n) return sdp; const say = `a=fmtp:${n} minptime=10;useinbandfec=1;usedtx=0;stereo=0;maxplaybackrate=48000;maxaveragebitrate=64000`, at = new RegExp(`a=fmtp:${n} [^\\r\\n]*`); return at.test(sdp) ? sdp.replace(at, say) : sdp.replace(new RegExp(`(a=rtpmap:${n} [^\\r\\n]*)`), `$1\r\n${say}`); };
   // Listens for the other side of each pair, and keeps the screen on.
+  function callHear(c){ const me = currentUser.uid; c.stop = fb.onSnapshot(fb.query(callLinks(c), fb.where('who', 'array-contains', me)), s => s.docChanges().forEach(d =>{ if(d.type !== 'removed' && !d.doc.metadata.hasPendingWrites) callLink(c, d.doc.data()); }), ()=>{ setTimeout(()=>{ if(callNow === c){ c.stop(); callHear(c); } }, 2000); }); }
   function callReady(c){
-    callFeed(c);
-    const me = currentUser.uid; c.stop = fb.onSnapshot(fb.query(callLinks(c), fb.where('who', 'array-contains', me)), s => s.docChanges().forEach(d =>{ if(d.type !== 'removed' && !d.doc.metadata.hasPendingWrites) callLink(c, d.doc.data()); }), ()=>{});
+    callFeed(c); callHear(c);
     if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l =>{ if(callNow === c) c.awake = l; else l.release(); }).catch(()=>{});
     navigator.mediaDevices.enumerateDevices().then(l =>{ const f = re => l.find(d => d.kind === 'audioinput' && re.test(d.label)); const a = f(/speakerphone/i), b = f(/earpiece/i); if(a && b && callNow === c){ c.routes = [b.deviceId, a.deviceId]; callDraw(); } }).catch(()=>{}); // an Android phone names its speaker and earpiece
     if(IPHONE) c.routes = ['', '']; // an iPhone uses its speaker while it takes out the echo, and its earpiece while it doesn't
@@ -12825,7 +12842,10 @@
     if(callIce && Date.now() - callIceAt < 3600e3) return callIce; callIceAt = Date.now(); const usual = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
     return callIce = (async()=>{ try{ const r = await fetch(EMAIL_SERVICE + '/relay', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ idToken: await currentUser.getIdToken(), business: bizId }), signal: AbortSignal.timeout(4000) }), x = r.ok && await r.json(); if(x && Array.isArray(x.iceServers) && x.iceServers.length) return x.iceServers; }catch(e){} callIceAt = Date.now() - 3300e3; return usual; })();
   }
-  const callGathered = pc => pc.iceGatheringState === 'complete' ? null : new Promise(ok =>{ const t = setTimeout(ok, 3000); pc.addEventListener('icegatheringstatechange', ()=>{ if(pc.iceGatheringState === 'complete'){ clearTimeout(t); ok(); } }); });
+  const callGathered = pc => pc.iceGatheringState === 'complete' ? null : new Promise(ok =>{ const t = setTimeout(ok, 2000); pc.addEventListener('icegatheringstatechange', ()=>{ if(pc.iceGatheringState === 'complete'){ clearTimeout(t); ok(); } }); });
+  // On a slow network the last ways to reach a phone are found after its first message has gone: they're sent after it.
+  function callMore(c, p, put){ const pc = p.pc, sent = pc.localDescription.sdp, n = p.n; if(pc.iceGatheringState === 'complete') return; const go = ()=>{ if(callNow !== c || p.gone || p.n !== n || pc.signalingState === 'closed' || !pc.localDescription || pc.localDescription.sdp === go.was) return; go.was = pc.localDescription.sdp; put(go.was).catch(()=>{}); }; go.was = sent; pc.addEventListener('icegatheringstatechange', ()=>{ if(pc.iceGatheringState === 'complete') go(); }); [3000, 7000].forEach(ms => setTimeout(go, ms)); }
+  async function callWays(p, sdp){ const all = sdp.match(/^a=candidate:.*$/gm) || []; p.ways = p.ways || new Set(); for(const l of all) if(!p.ways.has(l)){ p.ways.add(l); await p.pc.addIceCandidate({ candidate: l.slice(2).trim(), sdpMLineIndex: 0 }).catch(()=>{}); } }
   const callPair = (c, u) => fb.doc(callLinks(c), [currentUser.uid, u].sort().join('_'));
   function callPeer(c, u){
     const me = currentUser.uid, p = { u, n: 0, first: me < u, go: Promise.resolve() }; c.peers.set(u, p);
@@ -12842,13 +12862,15 @@
   }
   async function callOffer(c, p){
     if(callNow !== c || !p.pc || p.pc.signalingState === 'closed') return; p.n++; await p.pc.setLocalDescription(await p.pc.createOffer({ iceRestart: p.n > 1 })); await callGathered(p.pc);
-    if(callNow === c && c.peers.get(p.u) === p) await fb.setDoc(callPair(c, p.u), { who: [currentUser.uid, p.u].sort(), offer: p.pc.localDescription.sdp, n: p.n, answer: '', an: 0 });
+    if(callNow === c && c.peers.get(p.u) === p) await fb.setDoc(callPair(c, p.u), { who: [currentUser.uid, p.u].sort(), offer: p.pc.localDescription.sdp, n: p.n, answer: '', an: 0 }); else return; callMore(c, p, sdp => fb.updateDoc(callPair(c, p.u), { offer: sdp }));
   }
   function callLink(c, x){
     const u = x.who.find(u => u !== currentUser.uid); if(callNow !== c || !c.who.includes(u)) return; if(!c.peers.has(u)) callPeer(c, u); const p = c.peers.get(u);
     p.go = p.go.then(async()=>{
       if(callNow !== c || c.peers.get(u) !== p || !p.pc) return;
-      if(!p.first && x.offer && x.n > p.n){ p.n = x.n; await p.pc.setRemoteDescription({ type: 'offer', sdp: callWide(x.offer) }); await p.pc.setLocalDescription(await p.pc.createAnswer()); await callGathered(p.pc); if(callNow === c) await fb.updateDoc(callPair(c, u), { answer: p.pc.localDescription.sdp, an: x.n }); }
+      if(!p.first && x.offer && x.n > p.n){ p.n = x.n; await p.pc.setRemoteDescription({ type: 'offer', sdp: callWide(x.offer) }); await p.pc.setLocalDescription(await p.pc.createAnswer()); await callGathered(p.pc); if(callNow === c) await fb.updateDoc(callPair(c, u), { answer: p.pc.localDescription.sdp, an: x.n }); if(callNow === c) callMore(c, p, sdp => fb.updateDoc(callPair(c, u), { answer: sdp })); }
+      else if(!p.first && x.offer && x.n === p.n && p.pc.remoteDescription){ await callWays(p, x.offer); if(!x.answer && p.pc.localDescription && callNow === c) await fb.updateDoc(callPair(c, u), { answer: p.pc.localDescription.sdp, an: x.n }); }
+      else if(p.first && x.answer && x.an === p.n && p.pc.signalingState === 'stable') await callWays(p, x.answer);
       else if(p.first && x.answer && x.an === p.n && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: callWide(x.answer) });
     }).catch(()=>{});
   }
@@ -12887,6 +12909,7 @@
   function callWords(c){
     const others = c.who.filter(u => u !== currentUser.uid), live = [...c.peers.values()].filter(p => p.live).length; if(c.state === 'ring') return c.all ? 'is calling all staff' : 'is calling you'; if(c.state === 'open') return 'Connecting…';
     if(c.since && live) return clock((Date.now() - c.since) / 1000); if(c.since) return c.all && ![...c.peers.values()].some(p => !p.gone) ? 'Nobody else is on the call' : 'Connecting again…'; if(others.some(u => callIn(c.st[u]))) return 'Connecting…'; if(others.some(u => c.st[u] === 'ring')) return 'Ringing…';
+    if(!c.sent && c.made && Date.now() - parseInt(c.id, 36) > 4000) return 'Waiting for the internet…';
     return !c.all && !isLive(others[0]) ? `Calling… ${nameFor(others[0]).split(' ')[0]} is not in Ledger now` : 'Calling…';
   }
   function callTime(){ const c = callNow, s = c && callWords(c), el = $('#callPage .call-state'); if(!c) return; if(el && el.textContent !== s) el.textContent = s; const p = $('#callPill span'); if(p) p.textContent = s; }
@@ -12928,7 +12951,7 @@
   document.addEventListener('click', e =>{ const b = e.target.closest('[data-pad]'); if(b) armTapTwice(b, '×', 'Remove', ()=> padDrop([b.dataset.pad])); });
   // "189499" becomes 189,499 as it's typed, alone, in a sum or in a sentence. Left alone: a year (unless it's said as
   // money), a PIN or code, phone and account numbers (starting with 0, or 10 figures and more), dates and "20k".
-  const ASK_MONEY = /(₦|#|\b(sent|send|sends|paid|pay|pays|gave|give|given|add|remove|minus|plus|charge|charged|deposit(ed)?|withdrew|withdraw|transfer(red)?|collected|took|naira|owes?))\s*$/i, ASK_CODE = /(\*|\b(pin|code|otp|digits?|ending|ends|number|no\.?|dial|call|terminal id|ref))( (is|in|with|was))?[\s:]*$/i;
+  const ASK_MONEY = /(₦|#|\b(sent|send|sends|paid|pay|pays|gave|give|given|add|remove|minus|plus|charge|charged|deposit(ed)?|withdrew|withdraw|transfer(red)?|collected|took|naira|owes?))\s*$/i, ASK_PHONE = /(^|[^\d₦#,.])(\+234[ -]?(?:[789](?:[ -]?\d){0,9})?|234[ -]?[789](?:[ -]?\d){9}|0\d(?:[ -]?\d){1,9}|\+\d{1,3}(?:[ -]\d{2,6}){2,4}|[789]\d{2}[ -]\d{3}[ -]\d{4})(?!\d)/g, ASK_CODE = /(\*|\b(pin|code|otp|digits?|ending|ends|number|no\.?|dial|call|terminal id|ref))( (is|in|with|was))?[\s:]*$/i;
   // The box grows with what is typed, up to six lines, then scrolls inside. The chat above keeps its last message in sight.
   function growBox(){
     const box = $('#askBox'), el = $('#sheet'); if(!box) return; sendFace(); const low = el.scrollHeight - el.scrollTop - el.clientHeight < 60, was = box.offsetHeight;
@@ -13020,7 +13043,9 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   function askCommas(text){
     const raw = text.replace(/(\d),(?=\d)/g, '$1'), sum = /^[\d\s.,+\-–−*×x÷/()%=₦]+$/i.test(raw);
     if(/\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/.test(raw)) return raw;
-    return raw.replace(/(^|[^\d.])(\d+)(?=(\.\d*)?(.?))/g, (all, before, n, dec, next, at) => n[0] === '0' || n.length > 9 || n.length < 4 || (!sum && (ASK_CODE.test(raw.slice(0, at) + before) || (/^(19[5-9]\d|20[0-3]\d)$/.test(n) && n !== '2000' && !ASK_MONEY.test(raw.slice(0, at) + before)))) || (/[a-z]/i.test(next) && !(sum && /x/i.test(next))) || /[a-z]/i.test(before) ? all : before + n.replace(/\B(?=(\d{3})+$)/g, ','));
+    // A phone number stays as it is, also with spaces in it: "+234 800 000 0000".
+    const phones = [...raw.matchAll(ASK_PHONE)].map(m => [m.index + m[1].length, m.index + m[0].length]);
+    return raw.replace(/(^|[^\d.])(\d+)(?=(\.\d*)?(.?))/g, (all, before, n, dec, next, at) => phones.some(([a, z]) => at + before.length >= a && at + before.length < z) || n[0] === '0' || n.length > 9 || n.length < 4 || (!sum && (ASK_CODE.test(raw.slice(0, at) + before) || (/^(19[5-9]\d|20[0-3]\d)$/.test(n) && n !== '2000' && !ASK_MONEY.test(raw.slice(0, at) + before)))) || (/[a-z]/i.test(next) && !(sum && /x/i.test(next))) || /[a-z]/i.test(before) ? all : before + n.replace(/\B(?=(\d{3})+$)/g, ','));
   }
   function askTyped(e){
     const box = e.target; if(e.isComposing) return;
@@ -14805,7 +14830,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
           return uid;
         },
         collection: fsMod.collection, doc: fsMod.doc, query: fsMod.query, where: fsMod.where,
-        getDocFromCache: fsMod.getDocFromCache, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
+        getDocFromCache: fsMod.getDocFromCache, disableNetwork: fsMod.disableNetwork, enableNetwork: fsMod.enableNetwork, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
         setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, deleteField: fsMod.deleteField, Bytes: fsMod.Bytes, writeBatch: fsMod.writeBatch,
         serverTimestamp: fsMod.serverTimestamp, Timestamp: fsMod.Timestamp
       };

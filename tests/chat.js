@@ -21,8 +21,15 @@ const str = v => ({ stringValue: v }), yes = { booleanValue: true };
   await emu.adminWrite(`businesses/${SECOND}`, { name: str('Market Shop'), ownerUid: str(OWNER), ownerName: str('Boss'), approved: yes });
   await emu.adminWrite(`businesses/${SECOND}/staff/${OWNER}`, { name: str('Boss') });
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errs = [];
-  async function open(email, as, size, touch){
+  // The staff phone's line goes through here. dead() leaves what is open hanging, as when a phone changes network: nothing
+  // comes through it and nobody is told, while a new line works.
+  const net = require('net'), lines = new Set(), dead = () => lines.forEach(l => l.dead = true), line = net.createServer(a =>{
+    const l = { dead: false }, z = net.connect(+emu.DB_PORT, '127.0.0.1'); lines.add(l); a.on('data', d =>{ if(!l.dead) z.write(d); }); z.on('data', d =>{ if(!l.dead) a.write(d); });
+    const shut = ()=>{ lines.delete(l); a.destroy(); z.destroy(); }; a.on('close', shut); a.on('error', shut); z.on('error', shut); z.on('close', ()=>{ if(!l.dead) shut(); }); });
+  await new Promise(ok => line.listen(0, '127.0.0.1', ok));
+  async function open(email, as, size, touch, through){
     const c = await b.newContext({ viewport: size, colorScheme: 'light', serviceWorkers: 'block', hasTouch: !!touch, isMobile: !!touch }); await emu.usePorts(c);
+    if(through) await c.route(/\/app\.js(\?|$)/, async r =>{ const code = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8').replaceAll("'http://127.0.0.1:9099'", `'${emu.AUTH}'`).replace("'127.0.0.1', 8080", `'127.0.0.1', ${line.address().port}`); await r.fulfill({ body: code, contentType: 'text/javascript' }); });
     // Every sound made is kept to listen to, and the devices are named as an Android phone names them.
     await c.addInitScript(()=>{ const A = window.Audio; window.sounds = []; window.Audio = function(){ const e = new A(); window.sounds.push(e); return e; }; const m = navigator.mediaDevices, l = m.enumerateDevices.bind(m); m.enumerateDevices = async ()=> [...await l(), ...['Speakerphone', 'Headset earpiece'].map(label => ({ kind: 'audioinput', label, deviceId: 'default' }))]; });
     await c.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({ path: FB + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
@@ -33,7 +40,7 @@ const str = v => ({ stringValue: v }), yes = { booleanValue: true };
     await p.waitForSelector('#appWrap', { state: 'visible', timeout: 25000 }); return p;
   }
   const phone = { width: 390, height: 844 };
-  const [op, sp, jp] = await Promise.all([open('owner@test.com', 'owner', phone, true), open('staff@test.com', 'staff', phone, true), open('stranger@test.com', 'staff', phone)]);
+  const [op, sp, jp] = await Promise.all([open('owner@test.com', 'owner', phone, true), open('staff@test.com', 'staff', phone, true, true), open('stranger@test.com', 'staff', phone)]);
   const ask = async p =>{ if(!(await p.isVisible('#askForm').catch(()=> false))) await p.click('#mindBtn'); await until(()=> p.isVisible('#askForm')); };
   const log = p => p.innerText('#askLog'), tabs = p => p.locator('#askTabs button').allInnerTexts(), tab = async (p, name) =>{ await p.locator(`#askTabs [data-tab]:has-text("${name}")`).click(); await wait(250); };
   const type = async (p, q) =>{ await p.fill('#askBox', q); await p.click('#askForm button[aria-label="Ask"]'); }, last = (p, sel) => p.locator(`#askLog > ${sel}`).last();
@@ -53,6 +60,8 @@ const str = v => ({ stringValue: v }), yes = { booleanValue: true };
   const tick = (p, n = 0) => p.locator('#askLog .ask-mine .ticks').nth(n).getAttribute('aria-label'); check('two ticks: received', await until(async()=> (await tick(op)) === 'Received', 25000), await tick(op));
   await tab(sp, 'Boss'); check('opening the chat reads them', await until(async()=> /How much is in the drawer\?[\s\S]*And buy ₦5,000 fuel\./.test(await log(sp))) && !/2/.test((await tabs(sp)).join()), await log(sp)); check('...and the ticks turn blue', await until(async()=> (await tick(op, 1)) === 'Read'), await tick(op, 1));
   check('nothing of Ledger’s own is said in it', !/Ledger|Looking/.test(await log(op)), await log(op));
+
+  check('online is said in green', await until(()=> op.evaluate(()=>{ const b = document.querySelector('#askHere .on'), s = document.createElement('i'); if(!b) return false; s.style.color = 'var(--profit)'; document.body.append(s); const ok = b.textContent === 'online' && getComputedStyle(b).color === getComputedStyle(s).color; s.remove(); return ok; }))); await shot(op, 'chat-online.png'); await op.evaluate(()=> document.documentElement.dataset.theme = 'night'); await shot(op, 'chat-online-night.png'); await op.evaluate(()=> document.documentElement.dataset.theme = 'day'); await tab(op, 'All staff'); await shot(op, 'chat-online-all.png'); await tab(op, 'Helper');
 
   // ---------- reply: from the menu, and by pulling ----------
   await hold(sp, '.ask-from'); check('holding a message opens the menu', (await sp.locator('.hold [data-hold]').allInnerTexts()).join() === 'Reply,Forward,Copy,Add text to note,Info,Star,Delete,More…', (await sp.locator('.hold [data-hold]').allInnerTexts()).join()); await shot(sp, 'hold-from.png'); await pick(sp, 'reply');
@@ -219,6 +228,15 @@ const str = v => ({ stringValue: v }), yes = { booleanValue: true };
     await until(async()=> !(await on(op)) && !(await on(sp))); await last(op, '.ask-from').locator('.call-row').click(); check('...it does', await until(()=> on(sp))); await press(op, 'end'); await until(async()=> !(await on(op)) && !(await on(sp)));
     await tab(sp, 'All staff'); check('staff cannot call everyone', !(await sp.isVisible('#askMode [data-call]'))); await tab(op, 'All staff'); await op.click('#askMode [data-call]'); check('the owner can', await until(async()=> await on(sp) && await on(jp)) && /calling all staff/.test(await says(jp))); await press(sp, 'yes'); await press(jp, 'yes');
     check('all are on one call', await until(async()=> (await says(op)).split('On the call').length === 3 && (await says(jp)).split('On the call').length === 3, 25000), await says(op)); await shot(op, 'call-all.png'); await press(jp, 'end'); check('one can leave while it goes on', await until(async()=> /Joy\s*Left/.test(await says(op))) && await on(sp), await says(op)); await press(op, 'end'); check('the owner ends it for all', await until(async()=> !(await on(sp)) && !(await on(op)), 8000)); await tab(op, 'Helper'); await tab(sp, 'Boss'); }
+  // ---------- calls when a phone's line is dead, or no way between the two is found ----------
+  { const on = p => p.isVisible('#callPage'), says = p => p.innerText('#callPage').catch(()=> ''), press = (p, k) => p.click(`#callPage [data-call-do="${k}"]`), time = /0:0\d/, gone = () => until(async()=> !(await on(op)) && !(await on(sp)), 12000);
+    dead(); let t = Date.now(); await sp.click('#askMode [data-call]'); check('a phone whose line went dead can still call', await until(()=> on(op), 25000), `${Date.now() - t} ms, ${await says(sp)}`); await press(op, 'yes'); check('...and they are connected', await until(async()=> time.test(await says(op)) && time.test(await says(sp)), 25000), await says(sp)); await press(op, 'end'); await gone();
+    dead(); t = Date.now(); await sp.evaluate(()=> document.dispatchEvent(new Event('visibilitychange'))); await op.click('#askMode [data-call]'); check('a call reaches one whose line went dead', await until(()=> on(sp), 40000), `${Date.now() - t} ms`);
+    dead(); await press(sp, 'yes'); check('...and so does the answer', await until(async()=> time.test(await says(op)) && time.test(await says(sp)), 30000), await says(op)); await press(sp, 'end'); await gone();
+    for(const p of [op, sp]) await p.evaluate(()=>{ window.RealPeer = RTCPeerConnection; window.RTCPeerConnection = function(o){ return new RealPeer({ ...o, iceTransportPolicy: 'relay' }); }; });
+    await op.click('#askMode [data-call]'); await until(()=> on(sp)); await press(sp, 'yes'); check('with no way between the two, both are told', await until(async()=> /couldn't connect/.test(await says(op)) || /couldn't connect/.test(await says(sp)), 45000), await says(op)); check('...and it ends on both', await gone());
+    for(const p of [op, sp]) await p.evaluate(()=>{ window.RTCPeerConnection = window.RealPeer; });
+    await sp.click('#askMode [data-call]'); check('the next call rings', await until(()=> on(op))); await press(op, 'yes'); check('...and connects', await until(async()=> time.test(await says(op)) && time.test(await says(sp)), 20000)); await press(op, 'end'); await gone(); }
   // ---------- the back arrow follows the pages ----------
   { const p = jp, now = () => p.evaluate(()=> document.querySelector('#calcCard').classList.contains('calc-full') ? 'calc' : document.documentElement.dataset.sheet || (document.querySelector('#safetyCard').classList.contains('tips-full') ? 'tips' : document.querySelector('#perfCard').classList.contains('tips-full') ? 'performance' : 'home')), J = s => p.evaluate(s => document.querySelector(s).click(), s), is = w => until(async()=> (await now()) === w, 5000);
     const back = () => p.evaluate(()=>{ const l = ['calcBackBtn', 'sheetClose', 'tipsBackBtn', 'perfBackBtn'].map(i => document.getElementById(i)).filter(b => b.offsetParent); l[0].click(); }); while((await now()) !== 'home'){ await back(); await wait(500); } const seen = [];

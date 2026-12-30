@@ -1552,6 +1552,7 @@
   /* @ in a chat: the name stands out, and more when it is yours. The names to pick from open over the box. */
   .tag{ font-weight: 700; } .tag.me{ padding: 1px 6px; border-radius: 7px; background: var(--text); color: var(--surface); } :is(.from-in, .ask-mine > .ask-me) > span{ white-space: pre-line; }
   /* Someone is typing: three dots, over the box and on their name above. */
+  #askHere .on{ color: var(--profit); font-weight: 600; }
   .dots{ display: inline-flex; gap: 3px; margin-left: 5px; vertical-align: middle; } .dots em{ width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: dots 1.2s infinite; } .dots em:nth-child(2){ animation-delay: .18s; } .dots em:nth-child(3){ animation-delay: .36s; } @keyframes dots{ 0%, 60%, 100%{ opacity: .3; transform: none; } 30%{ opacity: 1; transform: translateY(-2px); } } @media (prefers-reduced-motion: reduce){ .dots em{ animation: none; opacity: .7; } } .ask-mode .now{ color: var(--text); font-weight: 600; } .ask-tabs button > .dots{ margin-left: 0; }
   /* What was corrected, over the box, with one tap to keep one's own word. */
   .ask-own{ position: absolute; left: 0; right: 0; bottom: 100%; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; max-width: 100%; margin: 0 auto 4px; padding: 4px 4px 4px 14px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font-size: 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); } .ask-own[hidden]{ display: none; }
