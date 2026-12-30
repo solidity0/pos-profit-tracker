@@ -211,6 +211,22 @@ console.log('--- notes (the team leaves them for whoever takes over; nobody rewo
   await expect("a stranger leaves one in A", false, ()=>setDoc(at('X','x1'), note(X)));
 }
 
+console.log("--- the chat with Ledger (each person's own, on all their devices)");
+{
+  const at = (who, uid, day='2026-12-30', biz=A) => doc(db[who], 'businesses', biz, 'chats', uid, 'days', day), say = (more) => ({ items: { m1: '{"id":"m1","text":"hi"}' }, at: serverTimestamp(), ...more });
+  await expect('staff keeps their own chat', true, ()=>setDoc(at('SA',SA), say(), { merge:true }));
+  await expect('staff reads their own chat', true, ()=>getDocs(collection(db.SA,'businesses',A,'chats',SA,'days')));
+  await expect("the owner reads a staff member's chat", false, ()=>getDoc(at('A',SA)));
+  await expect("the owner lists a staff member's chat", false, ()=>getDocs(collection(db.A,'businesses',A,'chats',SA,'days')));
+  await expect("the owner writes in a staff member's chat", false, ()=>setDoc(at('A',SA), say()));
+  await expect("staff reads the owner's chat", false, ()=>getDoc(at('SA',A)));
+  await expect('a chat in another business', false, ()=>setDoc(at('B',B,'2026-12-30',A), say()));
+  await expect('a chat kept with something else', false, ()=>setDoc(at('SA',SA), say({ x:1 })));
+  await expect('a chat with a made-up time', false, ()=>setDoc(at('SA',SA), say({ at:new Date(0) })));
+  await expect('a chat under something that is not a day', false, ()=>setDoc(at('SA',SA,'anything'), say()));
+  await expect("the owner deletes a staff member's chat with their login", true, ()=>deleteDoc(at('A',SA)));
+}
+
 console.log("--- calculations (each person's own, on all their devices)");
 {
   const at = (who, uid, biz=A) => doc(db[who], 'businesses', biz, 'pads', uid), items = { s1:{ q:'2 + 2', text:'4', atMs:1 } };
