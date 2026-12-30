@@ -24,7 +24,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Ledger" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="app.css?v=a80bd726" />
+<link rel="stylesheet" href="app.css?v=528e2f80" />
 </head>
 <body>
 <div class="auth-gate" id="authGate">
@@ -101,6 +101,9 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
   <div class="legal-footer">© <span class="copyright-year">2026</span> Triumph Enterprise · Ledger · All rights reserved<br><a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>
 </div>
 <!-- Over everything once Ledger hasn't been used for a while: Settings → Lock screen. -->
+<!-- A call, over everything: the lock screen and every page. -->
+<div id="callPage" class="call" role="dialog" aria-modal="true" aria-labelledby="callTitle" hidden></div>
+<button type="button" id="callPill" class="call-pill" hidden></button>
 <div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockText" hidden>
   <div class="lock-card">
     <div class="lock-brand"><span class="brand-mark" id="lockMark"></span><strong>Ledger</strong></div>
@@ -144,7 +147,7 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
 
   <!-- A message from Ledger, between the shop and Log a Transaction. -->
   <div class="mind-card" id="mindCard" hidden>
-    <button type="button" class="mind-open" id="mindOpen"><span class="mind-from"><span class="mind-face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 15c-1.800-1.300-3-3.300-3-5.600a6.500 6.500 0 0 1 13 0c0 2.300-1.200 4.300-3 5.600z"/></svg></span><span>Message from <b>Ledger</b></span></span><span id="mindText" role="status"></span><small id="mindMore" hidden></small></button>
+    <button type="button" class="mind-open" id="mindOpen"><span class="mind-from"><span class="mind-face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 15c-1.800-1.300-3-3.300-3-5.600a6.500 6.500 0 0 1 13 0c0 2.300-1.200 4.300-3 5.600z"/></svg></span><span>Message from <b>The Mind</b></span></span><span id="mindText" role="status"></span><small id="mindMore" hidden></small></button>
     <button type="button" class="mind-x" id="mindX" aria-label="Dismiss this message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
   </div>
 
@@ -976,11 +979,11 @@ try{ var c = localStorage.getItem('ledger_themeChoice'); document.documentElemen
       <button type="button" class="mind-btn" id="calcToggle" aria-label="Calculator" title="Calculator"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01"/></svg></button>
       <button type="button" class="mind-btn" id="summaryToggle" data-page="performance" aria-label="Performance Overview" title="Performance Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17l5.5-5.5 4 4 7-7.5"/><path d="M15 8h5v5"/></svg></button>
       <button type="button" class="mind-btn" id="lockNowBtn" aria-label="Lock now" title="Lock now" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.500a4 4 0 0 1 8 0v3M12 14.500v2.500"/></svg></button>
-      <button type="button" class="mind-btn" id="mindBtn" aria-label="Ask Ledger" title="Ask Ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8.500 11h.01M12 11h.01M15.500 11h.01"/></svg><span id="chatCount" hidden></span></button>
+      <button type="button" class="mind-btn" id="mindBtn" aria-label="The Mind" title="The Mind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8.500 11h.01M12 11h.01M15.500 11h.01"/></svg><span id="chatCount" hidden></span></button>
     </div>
   </div>
 </div>
 
-<script src="app.js?v=7a2fbc55"></script>
+<script src="app.js?v=173ee745"></script>
 </body>
 </html>
