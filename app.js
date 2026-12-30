@@ -12436,9 +12436,10 @@
   // One message, brought to the middle and marked for a moment.
   // It stays marked, and in sight, if the chat is drawn again just after (a message read or arriving, the keyboard closing).
   let chatFound = null;
+  function foundEnd(){ if(chatFound) clearTimeout(chatFound.end); chatFound = null; document.querySelectorAll('#askLog .found').forEach(x => x.classList.remove('found')); } // (one at a time: the last one's timer never ends this one's)
   function foundKeep(){
-    const f = chatFound; if(!f || Date.now() > f.till) return void (chatFound = null); const at = document.querySelector(`#askLog [data-mid="${f.id}"]`); if(!at) return;
-    at.classList.add('found'); clearTimeout(f.end); f.end = setTimeout(()=>{ document.querySelectorAll('#askLog .found').forEach(x => x.classList.remove('found')); }, Math.max(0, f.till - Date.now()));
+    const f = chatFound; if(!f || Date.now() > f.till) return void (f && foundEnd()); const at = document.querySelector(`#askLog [data-mid="${f.id}"]`); if(!at) return;
+    at.classList.add('found'); clearTimeout(f.end); f.end = setTimeout(foundEnd, Math.max(0, f.till - Date.now()));
     if(f.moved) return; const box = $('#sheet').getBoundingClientRect(), r = at.getBoundingClientRect(); if(r.top < box.top + 70 || r.bottom > innerHeight - 70) at.scrollIntoView({ block: 'center' });
   }
   ['touchmove', 'wheel'].forEach(k => document.addEventListener(k, ()=>{ if(chatFound) chatFound.moved = true; }, { passive: true })); // (whoever scrolls on isn't pulled back)
@@ -12447,7 +12448,7 @@
     // In someone else's chat: that one opens first.
     if(!inChat(m, chatWith && chatWith.to)){ const u = ['', ...chatWho(), ALL].find(u => inChat(m, u)); if(u !== undefined) tabGo(u); }
     const find = () => document.querySelector(`#askLog [data-mid="${id}"]`); if(!find() && askLog.some(m => m.id === id)){ chatShown = askLog.length; drawAsk(); }
-    const at = find(); if(at){ chatFound = { id, till: Date.now() + 1600 }; at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); chatFound.end = setTimeout(()=> at.classList.remove('found'), 1600);
+    const at = find(); if(at){ foundEnd(); chatFound = { id, till: Date.now() + 1600 }; at.scrollIntoView({ block: 'center', behavior: slow ? 'smooth' : 'auto' }); at.classList.add('found'); chatFound.end = setTimeout(foundEnd, 1600);
       const f = chatFound; requestAnimationFrame(()=> requestAnimationFrame(()=>{ if(chatFound === f){ f.till = Date.now() + 1600; foundKeep(); } })); } // (its moment starts once it's really on the screen)
   }
   // Held: the menu. Pulled to the right: a reply. (Not from the very edge, where an iPhone goes back.)
