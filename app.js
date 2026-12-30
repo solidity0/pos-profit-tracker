@@ -4758,7 +4758,7 @@
   function fitLock(){
     const v = window.visualViewport, el = $('#lockScreen'); if(!v || el.hidden) return;
     const clear = keysTaken($('#lockInput'));
-    const keys = Math.max(clear ? window.innerHeight - clear : 0, Math.abs(v.scale - 1) < .02 ? window.innerHeight - v.height : 0, 0), top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
+    const keys = Math.max(clear ? window.innerHeight - clear : 0, Math.abs(v.scale - 1) < .02 && !atRest() ? window.innerHeight - v.height : 0, 0), top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
     el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', keys - top + 'px');
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitLock));
@@ -14131,10 +14131,13 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // before the keyboard comes: the box is already in view, so Safari has no reason to push the page up either.
   let keysFor = null, keysSeen = false; // the box that was tapped, and whether the phone has reported a keyboard since
   const onIphone = () => /iPhone|iPod/.test(navigator.userAgent) && innerWidth < innerHeight;
-  const aboveKeys = () => Math.round(Math.max(screen.width, screen.height) * (navigator.standalone ? .48 : .41));
+  // Opened from the Home Screen there are no browser bars, so more of the screen is left. (It may not say that it is installed, but
+  // then its name leaves out Safari, which every browser on an iPhone has in it.)
+  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - Math.max(tallest, innerHeight) < 65));
+  const aboveKeys = () =>{ const tall = Math.max(screen.width, screen.height); return Math.round(installed() ? Math.max(tallest, innerHeight) - tall * .465 : tall * .41); };
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
-    if(document.activeElement !== box || keysFor !== box) return 0;
+    if(document.activeElement !== box || keysFor !== box || !box.matches(':focus')) return 0;
     const v = window.visualViewport, small = v.height < Math.max(tallest, document.documentElement.clientHeight) - 120;
     if(small) keysSeen = true; else if(keysSeen){ keysFor = null; keysSeen = false; return 0; } // it was there, and has been put away
     return aboveKeys();
@@ -14144,11 +14147,12 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   document.addEventListener('touchend', e =>{
     const box = e.target.closest && e.target.closest('#askBox, #lockInput'), t = e.changedTouches && e.changedTouches[0];
     if(!box || box.disabled || !onIphone() || (t && tapAt && Math.hypot(t.clientX - tapAt[0], t.clientY - tapAt[1]) > 10)) return;
-    const there = document.activeElement === box && keysFor === box;
+    const there = document.activeElement === box && keysFor === box && box.matches(':focus');
     if(there) return; // (moving the cursor)
     e.preventDefault(); keysOpen(box);
   }, { passive: false });
   function keysOpen(box){
+    if(document.activeElement === box) box.blur(); // left behind by a keyboard that was put away: focus alone would not bring it back
     keysFor = box; keysSeen = false; const at = box.value.length; box.focus({ preventScroll: true }); try{ box.setSelectionRange(at, at); }catch(err){}
     fitAsk(); fitLock(); watchKeys();
   }
@@ -14156,6 +14160,8 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   function typeHere(){ const box = $('#askBox'); if(!box) return; if(onIphone()) keysOpen(box); else box.focus(); }
   document.addEventListener('focusout', e =>{ if(e.target === keysFor){ keysFor = null; keysSeen = false; setTimeout(()=>{ fitAsk(); fitLock(); }, 0); } });
   let tallest = 0, tallWide = 0;
+  // Installed, with nothing being typed: the whole screen, even when the phone still gives the size it had with the keyboard.
+  const atRest = () => installed() && !document.querySelector(':is(input, textarea, select, [contenteditable]):focus');
   function fitAsk(){
     const v = window.visualViewport, el = $('#sheet'); if(!v) return;
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
@@ -14168,7 +14174,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
     // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : v.offsetTop, high = clear ? Math.min(v.height, clear) - top : v.height;
+    const rest = !clear && atRest(), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? tallest : v.height;
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
@@ -14179,11 +14185,13 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   let keysTimer = null, keysUntil = 0;
   function watchKeys(){
     const v = window.visualViewport; if(!v) return;
-    const size = () => [v.height, v.offsetTop, v.pageTop, v.scale].join(); let was = '';
+    const size = () => [v.height, v.offsetTop, v.pageTop, v.scale].join(); let was = '', gone = 0;
     keysUntil = Date.now() + 1500; clearInterval(keysTimer);
     keysTimer = setInterval(()=>{
       const typing = [$('#askBox'), $('#lockInput')].includes(document.activeElement);
       if(typing) keysUntil = Date.now() + 1500; else if(Date.now() > keysUntil){ clearInterval(keysTimer); keysTimer = null; return; }
+      // An installed Ledger may only say that its keyboard was put away by no longer showing the box as the one in use.
+      gone = keysFor && document.activeElement === keysFor && !keysFor.matches(':focus') ? gone + 1 : 0; if(gone > 1){ gone = 0; keysFor.blur(); keysFor = null; keysSeen = false; was = ''; }
       const now = size(); if(now === was) return;
       was = now; fitAsk(); fitLock();
     }, 150);
