@@ -317,6 +317,19 @@ async function alertOwner(env, body, user, reply){
   return reply(200, { ok:true, sent: sent.filter(Boolean).length });
 }
 
+// For calls between two phones whose networks block a direct way: a relay, for four hours, for someone in that shop.
+// The sound stays locked between the two phones, so the relay can't hear it. Without the keys, calls still go directly.
+async function relay(env, body, reply){
+  if(typeof body.business !== 'string' || !/^[A-Za-z0-9]{1,128}(-([2-9]|10))?$/.test(body.business)) return reply(400, { error:'bad_request' });
+  if(!env.TURN_KEY_ID || !env.TURN_KEY_TOKEN) return reply(404, { error:'no_relay' });
+  if(!await readAs(env, body.idToken, `businesses/${body.business}`)) return reply(403, { error:'forbidden' });
+  const res = await fetch(`${env.TURN_BASE || 'https://rtc.live.cloudflare.com'}/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, { method:'POST', headers:{ Authorization:`Bearer ${env.TURN_KEY_TOKEN}`, 'Content-Type':'application/json' }, body: JSON.stringify({ ttl: 4 * 3600 }) });
+  if(!res.ok) throw new Error('relay ' + res.status);
+  // (Browsers block port 53, and trying it only slows a call down.)
+  const servers = [].concat((await res.json()).iceServers || []).map(s => ({ ...s, urls: [].concat(s.urls).filter(u => !/:53(\?|$)/.test(u)) })).filter(s => s.urls.length);
+  return reply(200, { iceServers: servers });
+}
+
 // Limits are off only where the binding doesn't exist (they're set in wrangler.toml).
 async function allowed(limiter, key){
   if(!limiter) return true;
@@ -339,7 +352,7 @@ export default {
     if(request.method === 'OPTIONS') return new Response(null, { status:204, headers:cors });
     if(request.method !== 'POST') return reply(405, { error:'method' });
     const path = new URL(request.url).pathname;
-    if(!['/reset', '/verify', '/change-email', '/backup', '/summary', '/alert'].includes(path)) return reply(404, { error:'not_found' });
+    if(!['/reset', '/verify', '/change-email', '/backup', '/summary', '/alert', '/relay'].includes(path)) return reply(404, { error:'not_found' });
 
     const raw = await request.text();
     if(raw.length > (path === '/backup' ? MAX_BACKUP : MAX_BODY)) return reply(413, { error:'too_large' });
@@ -367,6 +380,10 @@ export default {
       if(path === '/alert'){
         const user = await lookupUser(env, body.idToken);
         return user ? await alertOwner(env, body, user, reply) : reply(401, { error:'bad_token' });
+      }
+      if(path === '/relay'){
+        const user = await lookupUser(env, body.idToken);
+        return user ? await relay(env, body, reply) : reply(401, { error:'bad_token' });
       }
       // The Google token is needed next, so it's fetched at the same time. If that fails, the next use reports it.
       const [user] = await Promise.all([lookupUser(env, body.idToken), googleToken(env).catch(()=>{})]);

@@ -24,6 +24,10 @@ From this folder:
      downloaded file afterwards.
    - `npx wrangler@4 secret put PUSH_PRIVATE_KEY`, the private half of `PUSH_KEY`. If it is ever replaced, change
      `PUSH_KEY` here and in `../app.js` with it; owners' phones sign up again when they open Ledger.
+4. For calls on networks that block a direct way between two phones, a relay: in the Cloudflare dashboard, under
+   Realtime, make a TURN key (the first 1,000 GB each month are free), then
+   `npx wrangler@4 secret put TURN_KEY_ID` and `npx wrangler@4 secret put TURN_KEY_TOKEN`. Without them calls still
+   work wherever the two phones can reach each other directly.
 
 Gmail allows about 500 emails a day. If emails stop, `npx wrangler@4 tail` shows the step that
 failed: `smtp sign-in 535` means the app password no longer works.

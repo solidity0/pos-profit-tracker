@@ -312,7 +312,10 @@ service cloud.firestore {
         function note() { return request.resource.data; }
         allow read: if isMemberOf(b);
         allow create: if isMemberOf(b)
-          && note().keys().hasOnly(['text', 'by', 'at', 'to', 'about', 'seen', 'done'])
+          && note().keys().hasOnly(['text', 'by', 'at', 'to', 'about', 'seen', 'done', 'voice', 'call'])
+          // voice: how long it is and its shape; the sound is in /voice. call: how a call went.
+          && (!('voice' in note()) || (note().voice is map && note().voice.keys().hasOnly(['s', 'w']) && note().voice.s is int && note().voice.s > 0 && note().voice.s <= 125 && note().voice.w is string && note().voice.w.size() <= 64))
+          && (!('call' in note()) || (note().call is map && note().call.keys().hasOnly(['id', 's', 'in', 'no']) && note().call.id is string && note().call.id.size() <= 40 && note().call.s is int && note().call.s >= 0 && note().call['in'] is list && note().call['in'].size() <= 40 && note().call.no is list && note().call.no.size() <= 40))
           && note().by == request.auth.uid
           && note().at == request.time
           && note().text is string && note().text.size() > 0 && note().text.size() <= 600
@@ -323,9 +326,70 @@ service cloud.firestore {
           && ((note().diff(resource.data).affectedKeys().hasOnly(['seen'])
                 && note().seen.diff(resource.data.seen).affectedKeys().hasOnly([request.auth.uid])
                 && note().seen[request.auth.uid] == request.time)
+            // keep: whoever starred a voice message, so its sound stays longer.
+            || ('voice' in resource.data && note().diff(resource.data).affectedKeys().hasOnly(['keep'])
+                && note().get('keep', {}).diff(resource.data.get('keep', {})).affectedKeys().hasOnly([request.auth.uid])
+                && note().get('keep', {}).get(request.auth.uid, true) == true)
             || (note().diff(resource.data).affectedKeys().hasOnly(['done']) && note().done == true
                 && (resource.data.by == request.auth.uid || isOwnerOf(b))));
         allow delete: if false;
+      }
+
+      // The sound of a voice message, under the id of its note. Only its sender and whoever it was sent
+      // to can open it. Its sender can take it back; anyone on the team clears it once its time is up:
+      // 30 days, or 90 when one of them starred it.
+      match /voice/{id} {
+        function sound() { return request.resource.data; }
+        function kept() { return get(/databases/$(database)/documents/businesses/$(b)/notes/$(id)).data.get('keep', {}).size() > 0; }
+        function timeUp() { return request.time > resource.data.at + duration.value(90, 'd') || (request.time > resource.data.at + duration.value(30, 'd') && !kept()); }
+        allow read: if isMemberOf(b) && (resource.data.by == request.auth.uid || resource.data.to == null || resource.data.to == request.auth.uid);
+        allow create: if isMemberOf(b)
+          && sound().keys().hasOnly(['by', 'to', 'at', 'type', 'data'])
+          && sound().by == request.auth.uid && sound().at == request.time
+          && (sound().to == null || (sound().to is string && sound().to.size() <= 128))
+          && sound().type is string && sound().type.matches('^audio/(mp4|webm|ogg)$')
+          && sound().data is bytes && sound().data.size() > 0 && sound().data.size() <= 1000000;
+        allow update: if false;
+        allow delete: if isMemberOf(b) && (resource.data.by == request.auth.uid || timeUp());
+      }
+
+      // Calls. The owner calls one person, or everyone; staff call the owner. Only the people on a call
+      // see it. Each marks only their own state, and it's ended by whoever called, or by either of two.
+      match /calls/{id} {
+        function call() { return request.resource.data; }
+        allow read: if isMemberOf(b) && request.auth.uid in resource.data.who;
+        allow create: if isMemberOf(b)
+          && call().keys().hasOnly(['by', 'name', 'who', 'all', 'st', 'at', 'end'])
+          && call().by == request.auth.uid && call().at == request.time && call().end == null
+          && call().name is string && call().name.size() <= 60 && call().all is bool
+          && call().who is list && call().who.size() >= 2 && call().who.size() <= 40 && request.auth.uid in call().who
+          && call().st is map && call().st.keys().hasOnly([request.auth.uid])
+          && call().st[request.auth.uid] is string && call().st[request.auth.uid].size() <= 40
+          && (call().all || call().who.size() == 2)
+          && (isOwnerOf(b) || (!call().all && ownerOf(b) in call().who));
+        allow update: if isMemberOf(b) && request.auth.uid in resource.data.who && resource.data.end == null
+          && call().diff(resource.data).affectedKeys().hasOnly(['st', 'end'])
+          && call().st.diff(resource.data.st).affectedKeys().hasOnly([request.auth.uid])
+          && (!(request.auth.uid in call().st) || (call().st[request.auth.uid] is string && call().st[request.auth.uid].size() <= 40))
+          && (call().end == null || (call().end == request.time && (resource.data.by == request.auth.uid || !resource.data.all)));
+        allow delete: if isMemberOf(b) && resource.data.by == request.auth.uid;
+
+        // How two phones on it reach each other. Only those two see it, and it goes when they hang up.
+        match /links/{pair} {
+          function link() { return request.resource.data; }
+          function onCall() { return get(/databases/$(database)/documents/businesses/$(b)/calls/$(id)).data; }
+          function linkOk() { return isMemberOf(b)
+            && link().keys().hasOnly(['who', 'offer', 'n', 'answer', 'an'])
+            && link().who is list && link().who.size() == 2 && request.auth.uid in link().who
+            && pair == link().who[0] + '_' + link().who[1]
+            && link().offer is string && link().offer.size() <= 20000 && link().answer is string && link().answer.size() <= 20000
+            && link().n is int && link().an is int
+            && onCall().end == null && link().who[0] in onCall().who && link().who[1] in onCall().who; }
+          allow read: if isMemberOf(b) && request.auth.uid in resource.data.who;
+          allow create: if linkOk();
+          allow update: if linkOk() && link().who == resource.data.who;
+          allow delete: if isMemberOf(b) && request.auth.uid in resource.data.who;
+        }
       }
 
       // A person's own calculations, so they follow them to every device they sign in on. Nobody

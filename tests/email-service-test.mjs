@@ -204,6 +204,12 @@ check('a corrected Night report says so', latest().subject === 'Corrected: Your 
 n = sent();
 check('someone outside the business cannot send one', await ask('/summary', summary, { idToken: other.idToken }) === 403 && sent() === n);
 check('figures that are not numbers are refused', await ask('/summary', summary, { figures: { ...summary.figures, profit:'<b>1</b>' } }) === 400 && await ask('/summary', summary, { business:'../users' }) === 400 && sent() === n);
+// The relay for calls.
+{ const want = (more, headers) => fetch(two.url + '/relay', { method:'POST', headers:{ 'Content-Type':'text/plain', Origin: APP_ORIGIN, ...headers }, body: JSON.stringify({ idToken: worker.idToken, business: B, ...more }) });
+  check('without its keys there is no relay, and calls go directly', (await want()).status === 404);
+  Object.assign(two.env, { TURN_KEY_ID:'key1', TURN_KEY_TOKEN:'token1', TURN_BASE: two.url }); const r = await want(), x = await r.json();
+  check('someone in the shop gets one, for a few hours, without the port browsers block', r.status === 200 && x.iceServers.length === 2 && x.iceServers[1].username === 'u' && !/:53(\D|$)/.test(JSON.stringify(x)) && two.state.relays[0].auth === 'Bearer token1' && /key1/.test(two.state.relays[0].url) && two.state.relays[0].body.ttl === 14400, JSON.stringify(x));
+  check('nobody outside it does', (await want({ idToken: other.idToken })).status === 403 && (await want({ idToken: 'made-up' })).status === 401 && (await want({ business: '../users' })).status === 400 && two.state.relays.length === 1); }
 // Alerts on the owner's phone.
 const phone = testPhone(), oldPhone = testPhone('https://fcm.googleapis.com/gone'), evil = testPhone('https://evil.example/steal'), pushes = () => two.state.pushes;
 await emu.adminWrite(`businesses/${B}/settings/alerts`, F({ phones: JSON.stringify([phone.sub, oldPhone.sub, evil.sub]) }));

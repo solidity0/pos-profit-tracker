@@ -1,6 +1,6 @@
 import { initializeApp, getApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, serverTimestamp, Timestamp, writeBatch, setLogLevel } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, serverTimestamp, Timestamp, Bytes, writeBatch, setLogLevel } from 'firebase/firestore';
 import emu from './emulator.cjs';
 const T = () => ({ termsAcceptedAt: serverTimestamp(), termsVersion: '2026-10-27' });
 setLogLevel('silent');
@@ -209,6 +209,68 @@ console.log('--- notes (the team leaves them for whoever takes over; nobody rewo
   await expect('staff deletes one', false, ()=>deleteDoc(at('SA','n1')));
   await expect("another owner reads A's notes", false, ()=>getDocs(collection(db.B,'businesses',A,'notes')));
   await expect("a stranger leaves one in A", false, ()=>setDoc(at('X','x1'), note(X)));
+}
+
+console.log('--- voice messages (only for the two, or the team; gone when their time is up)');
+{
+  const at = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'voice', id), data = Bytes.fromUint8Array(new Uint8Array(3000)), snd = (by, more={}) => ({ by, to:null, at:serverTimestamp(), type:'audio/mp4', data, ...more });
+  const say = (who, id, by, more={}) => setDoc(doc(db[who],'businesses',A,'notes',id), { text:'Voice message, 0:05', by, at:serverTimestamp(), to:null, about:'msg:', seen:{}, done:false, voice:{ s:5, w:'0123456789' }, ...more });
+  await expect('the owner sends one to staff', true, async()=>{ await say('A','v1',A,{ to:SA }); await setDoc(at('A','v1'), snd(A,{ to:SA })); });
+  await expect('staff opens it', true, ()=>getDoc(at('SA','v1')));
+  await expect('staff sends one to the owner', true, async()=>{ await say('SA','v2',SA,{ to:A }); await setDoc(at('SA','v2'), snd(SA,{ to:A })); });
+  await expect('the owner opens one that is not theirs', false, async()=>{ await setDoc(at('SA','v3'), snd(SA,{ to:'someoneElse' })); await getDoc(at('A','v3')); });
+  await expect('one for everybody is opened by all', true, async()=>{ await setDoc(at('A','v4'), snd(A)); await getDoc(at('SA','v4')); });
+  await expect('a stranger opens one', false, ()=>getDoc(at('X','v4')));
+  await expect('another owner opens one', false, ()=>getDoc(at('B','v4')));
+  await expect('one sent as somebody else', false, ()=>setDoc(at('SA','v5'), snd(A)));
+  await expect('one with a made-up time', false, ()=>setDoc(at('SA','v5'), snd(SA,{ at:new Date(0) })));
+  await expect('something that is not sound', false, ()=>setDoc(at('SA','v5'), snd(SA,{ type:'text/html' })));
+  await expect('a changed one', false, ()=>updateDoc(at('A','v4'), { type:'audio/webm' }));
+  await expect('staff takes away one that is not theirs, before its time', false, ()=>deleteDoc(at('SA','v4')));
+  await expect('its sender takes it back', true, ()=>deleteDoc(at('A','v4')));
+  await expect('either of them stars it', true, ()=>updateDoc(doc(db.SA,'businesses',A,'notes','v1'), { [`keep.${SA}`]:true }));
+  await expect('...but not as the other', false, ()=>updateDoc(doc(db.SA,'businesses',A,'notes','v1'), { [`keep.${A}`]:true }));
+  await expect('...and takes the star off again', true, ()=>updateDoc(doc(db.SA,'businesses',A,'notes','v1'), { [`keep.${SA}`]:deleteField() }));
+  await expect('a star on a message that is not voice', false, ()=>updateDoc(doc(db.SA,'businesses',A,'notes','n3'), { [`keep.${SA}`]:true }));
+  await expect('a voice message that says it is an hour long', false, ()=>say('SA','v6',SA,{ voice:{ s:3600, w:'0' } }));
+  const old = async (id, days, keep) =>{ const t = { timestampValue: new Date(Date.now() - days * 86400e3).toISOString() }, w = (c, f) => fetch(`http://127.0.0.1:8080/v1/projects/ledger-3c7f0/databases/(default)/documents/businesses/${A}/${c}/${id}`, { method:'PATCH', headers:{ Authorization:'Bearer owner', 'Content-Type':'application/json' }, body: JSON.stringify({ fields:f }) });
+    await w('voice', { by:{ stringValue:A }, to:{ stringValue:SA }, at:t }); await w('notes', { by:{ stringValue:A }, at:t, ...(keep ? { keep:{ mapValue:{ fields:{ [A]:{ booleanValue:true } } } } } : {}) }); };
+  await old('o1', 31); await old('o2', 31, true); await old('o3', 91, true); await old('o4', 29);
+  await expect('anyone on the team clears one after 30 days', true, ()=>deleteDoc(at('SA','o1')));
+  await expect('...but not a starred one', false, ()=>deleteDoc(at('SA','o2')));
+  await expect('...until 3 months', true, ()=>deleteDoc(at('SA','o3')));
+  await expect('...nor one of 29 days', false, ()=>deleteDoc(at('SA','o4')));
+  await expect('a stranger clears one', false, ()=>deleteDoc(at('X','o2')));
+}
+
+console.log('--- calls (only the people on one see it)');
+{
+  const at = (who, id, biz=A) => doc(db[who], 'businesses', biz, 'calls', id), call = (by, who, more={}) => ({ by, name:'Boss', who, all:false, st:{ [by]:'in:dev' }, at:serverTimestamp(), end:null, ...more }), Z = 'anotherStaff';
+  const link = (who, id, a, b, more={}) => setDoc(doc(db[who],'businesses',A,'calls',id,'links',a+'_'+b), { who:[a,b], offer:'v=0', n:1, answer:'', an:0, ...more }), [L, H] = [A, SA].sort();
+  await expect('the owner calls staff', true, ()=>setDoc(at('A','c1'), call(A,[A,SA])));
+  await expect('staff sees who is calling', true, ()=>getDocs(query(collection(db.SA,'businesses',A,'calls'), where('who','array-contains',SA))));
+  await expect('staff looks at every call', false, ()=>getDocs(collection(db.SA,'businesses',A,'calls')));
+  await expect('staff answers', true, ()=>updateDoc(at('SA','c1'), { [`st.${SA}`]:'in:dev2' }));
+  await expect('staff answers for the owner', false, ()=>updateDoc(at('SA','c1'), { [`st.${A}`]:'left' }));
+  await expect('staff adds someone', false, ()=>updateDoc(at('SA','c1'), { who:[A,SA,Z] }));
+  await expect('one side offers', true, ()=>link('A','c1',L,H));
+  await expect('...the other answers', true, ()=>updateDoc(doc(db.SA,'businesses',A,'calls','c1','links',L+'_'+H), { answer:'v=0', an:1 }));
+  await expect('...and both read it', true, ()=>getDocs(query(collection(db.SA,'businesses',A,'calls','c1','links'), where('who','array-contains',SA))));
+  await expect('a link for two others', false, ()=>link('SA','c1',A,Z));
+  await expect('a stranger reads the link', false, ()=>getDoc(doc(db.X,'businesses',A,'calls','c1','links',L+'_'+H)));
+  await expect('either of two ends it', true, ()=>updateDoc(at('SA','c1'), { [`st.${SA}`]:'left', end:serverTimestamp() }));
+  await expect('...and it stays ended', false, ()=>updateDoc(at('SA','c1'), { [`st.${SA}`]:'in:x' }));
+  await expect('the link goes', true, ()=>deleteDoc(doc(db.SA,'businesses',A,'calls','c1','links',L+'_'+H)));
+  await expect('the owner calls everyone', true, ()=>setDoc(at('A','c2'), call(A,[A,SA,Z],{ all:true })));
+  await expect('staff ends it for everyone', false, ()=>updateDoc(at('SA','c2'), { end:serverTimestamp() }));
+  await expect('staff calls the owner', true, ()=>setDoc(at('SA','c3'), call(SA,[SA,A])));
+  await expect('staff calls everyone', false, ()=>setDoc(at('SA','c4'), call(SA,[SA,A,Z],{ all:true })));
+  await expect('staff calls another staff member', false, ()=>setDoc(at('SA','c4'), call(SA,[SA,Z])));
+  await expect('a call as somebody else', false, ()=>setDoc(at('SA','c4'), call(A,[A,SA])));
+  await expect('a call already answered by the other', false, ()=>setDoc(at('A','c4'), call(A,[A,SA],{ st:{ [A]:'in:x', [SA]:'in:y' } })));
+  await expect('a stranger calls the owner', false, ()=>setDoc(at('X','c4'), call(X,[X,A])));
+  await expect('whoever called clears it away', true, ()=>deleteDoc(at('SA','c3')));
+  await expect('...nobody else', false, ()=>deleteDoc(at('SA','c2')));
 }
 
 console.log("--- the chat with Ledger (each person's own, on all their devices)");

@@ -94,6 +94,7 @@ export async function startEmailService({ port = 0, ipLimit = null, addressLimit
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
+    if(req.url.startsWith('/v1/turn/')){ state.relays = (state.relays || []).concat({ url: req.url, auth: req.headers.authorization, body: JSON.parse(Buffer.concat(chunks).toString()) }); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] }, { urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turn:turn.cloudflare.com:53?transport=udp'], username: 'u', credential: 'c' }] })); }
     if(req.url === '/_token'){
       state.tokenRequests.push(new URLSearchParams(body.toString()));
       res.writeHead(200, { 'Content-Type':'application/json' });
