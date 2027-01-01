@@ -978,6 +978,7 @@
   .handover button{ padding: 9px 14px; border-radius: 10px; border: 1.5px solid var(--theme); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
   #countResult + #countHandover{ margin: 14px 0 0; }
   .count-lock{ margin-top: 8px; text-align: center; }
+  .pdfbtn.count-del{ margin-top: 10px; border-color: var(--loss); color: var(--loss); } .pdfbtn.count-del.armed, .pdfbtn.count-del.armed:hover{ border-color: var(--loss); background: var(--loss); color: #fff; }
   .past-report{ cursor: pointer; }
   #countPart{ scroll-margin-top: 90px; }
   /* Logged after the report: a quiet line under its profit. */

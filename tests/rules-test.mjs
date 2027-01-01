@@ -419,7 +419,16 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect('the owner changes it within 2 hours', true, correct('A','2026-12-20','evening', t119));
   await expect('staff saves one 122 minutes old', true, saveAt('2026-12-20','closing', t122));
   await expect('the owner changes it after 2 hours', false, correct('A','2026-12-20','closing', t122));
-  await expect('the owner erases a report', false, ()=>updateDoc(cnt('A','2026-12-20'), { closing:deleteField(), updatedBy:A, updatedAt:serverTimestamp() }));
+  { // Deleted by the owner, within the same 2 hours as a change.
+    const gone = (who, day, f) => ()=>updateDoc(cnt(who, day), { [f]:deleteField(), updatedBy:accounts[who], updatedAt:serverTimestamp() }), noted = (who, id) => ()=>setDoc(doc(db[who], 'businesses', A, 'activity', id), { type:'report_deleted', uid:accounts[who], at:serverTimestamp(), detail:'Evening' });
+    await expect('staff deletes a report they just saved', false, gone('SA','2026-12-20','opening'));
+    await expect('another owner deletes one', false, gone('B','2026-12-20','evening'));
+    await expect('the owner deletes one within 2 hours', true, gone('A','2026-12-20','evening'));
+    await expect('...which can then be saved again', true, saveAt('2026-12-20','evening', t119));
+    await expect('the owner notes that in Activity', true, noted('A', 'del1'));
+    await expect('staff notes a report as deleted', false, noted('SA', 'del2'));
+  }
+  await expect('the owner erases a report after 2 hours', false, ()=>updateDoc(cnt('A','2026-12-20'), { closing:deleteField(), updatedBy:A, updatedAt:serverTimestamp() }));
   await expect('staff saves one from a clock an hour ahead', true, saveAt('2026-12-20','closingTo', ahead));
   await expect('...which does not stretch the time to change it', false, correct('SA','2026-12-20','closingTo', ahead));
   for(const f of ['openingTo', 'afternoonTo', 'eveningTo']) await expect('a full day is still accepted: ' + f, true, saveAt('2026-12-20', f, Date.now()));

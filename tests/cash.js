@@ -624,8 +624,22 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...then it locks by itself, closing the boxes', await until(async()=> !(await sp.isVisible('#countForm')) && !(await sp.$('#countEditBtn')) && /Locked\. Staff can edit a report for 10 minutes after it is first saved\.(?!.*owner)/.test(await text(sp, '#countResult')) && (await text(sp, '#countStatus')) === '', 12000), await text(sp, '#countResult'));
   await sp.locator('#countCard').screenshot({ path: path.join(OUT, 'report-locked.png') });
   check('...while the owner can still change it', await until(async()=> /4,321/.test(await text(op, '#countResult')) && !!(await op.$('#countEditBtn'))), await text(op, '#countResult'));
+  // ---------- the owner deletes one, for as long as they can edit it ----------
+  check('only the owner can delete a report', !!(await op.$('.count-del')) && !(await sp.$('.count-del')) && /Can be edited or deleted until/.test(await text(op, '#countResult')));
+  { const f = (who, n, cash) => ({ mapValue: { fields: { cash: { integerValue: String(cash) }, by: str(who), atMs: { integerValue: String(Date.now() - n * 60000) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} } } } }), parts = async () => Object.keys((await (await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { headers: emu.ADMIN })).json()).fields).filter(k => /^(opening|afternoon|evening|closing)/.test(k)).sort().join();
+    await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: f(STAFF, 50, 4321), afternoon: f(STAFF, 20, 5432) });
+    check('one with a later report on top says which to delete first', await until(async()=> !(await op.$('.count-del')) && /To delete it, delete Afternoon first\./.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+    await op.click('#countPart button[data-val="afternoon"]'); check('the last one can be deleted', await until(async()=> (await text(op, '.count-del')) === 'Delete Afternoon report'));
+    const shotDel = async n =>{ await op.locator('.count-del').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, n) }); };
+    await shotDel('report-delete.png'); await op.evaluate(()=> document.documentElement.dataset.theme = 'night'); await shotDel('report-delete-dark.png');
+    await op.click('.count-del'); check('...after a second tap', (await text(op, '.count-del')) === 'Tap again to delete' && (await parts()) === 'afternoon,opening'); await shotDel('report-delete-tap-dark.png'); await op.evaluate(()=> document.documentElement.dataset.theme = 'day'); await op.setViewportSize({ width: 1302, height: 738 }); await wait(3300); await shotDel('report-delete-pc.png'); await op.setViewportSize(phone); await wait(300);
+    await twice(op, '.count-del'); check('it is gone, and the boxes are empty again', await until(async()=> (await parts()) === 'opening' && /Afternoon report deleted/.test(await text(op, '#countStatus')) && await op.isVisible('#countForm')), (await parts()) + ' ' + await text(op, '#countStatus'));
+    check('...for the staff too', await until(async()=>{ await sp.click('#countPart button[data-val="afternoon"]'); return !/5,432/.test(await text(sp, '#countResult')) && await sp.isVisible('#countForm'); })); await sp.click('#countPart button[data-val="opening"]');
+    check('Activity keeps what it said', await until(async()=> /deleted a daily report[\s\S]*Afternoon · [^·]*· ₦5,432[\s\S]*logged by Helper/.test(await op.evaluate(()=> document.querySelector('#activityList').textContent))), await op.evaluate(()=> document.querySelector('#activityList').textContent.slice(0, 300)));
+    await op.click('#countPart button[data-val="opening"]'); check('...and the Morning can be deleted now', await until(()=> op.isVisible('.count-del')));
+  }
   await seedMorning(Date.now() - 121 * 60000);
-  check('after 2 hours it locks for the owner too', await until(async()=> !(await op.$('#countEditBtn')) && /Locked\. You can edit a report for 2 hours/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
+  check('after 2 hours it locks for the owner too', await until(async()=> !(await op.$('#countEditBtn')) && /Locked\. You can edit or delete a report for 2 hours/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
   // No Night saved: the next Morning's handover takes off that night's repayment instead.
   await loan('100', ymd(-1));
   await emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '900' }, by: str(STAFF), atMs: { integerValue: String(Date.now()) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} },

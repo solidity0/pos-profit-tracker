@@ -4597,14 +4597,14 @@
     delete: ['🗑️', 'deleted a transaction', true], clear: ['🧹', 'cleared transactions', true], restore: ['↩️', 'restored a transaction'],
     tx: ['🧾', 'logged a transaction'], export: ['📥', 'downloaded a report'], settings: ['⚙️', 'changed the settings', true], profile: ['🪪', 'changed the business details', true], staff_changed: ['👤', 'changed a team member'],
     staff_added: ['➕', 'added a team member'], staff_removed: ['⛔', 'removed access', true],
-    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'edited a daily report', true],
+    report: ['📋', 'logged a daily report'], handover: ['🤝', 'took over'], report_changed: ['✏️', 'edited a daily report', true], report_deleted: ['🗑️', 'deleted a daily report', true],
     pending_added: ['🕒', 'added a pending payment'], pending_paid: ['💵', 'recorded a payment from a pending customer'],
     pending_edited: ['✏️', 'edited a pending payment', true], pending_removed: ['🗑️', 'removed a pending payment', true],
     staff_restored: ['✅', 'restored access'], staff_deleted: ['❌', 'deleted a team member permanently', true]
   };
   // Daily reports and pending payments already say who saved them and when, so they're read from
   // there rather than noted a second time.
-  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed', 'handover'] };
+  const ACTIVITY_KINDS = { tx: ['tx', 'delete', 'clear', 'restore', 'export'], pending: ['pending_added', 'pending_paid', 'pending_edited', 'pending_removed'], report: ['report', 'report_changed', 'report_deleted', 'handover'] };
   const activityKindOf = type => Object.keys(ACTIVITY_KINDS).find(k => ACTIVITY_KINDS[k].includes(type)) || 'team';
   // Transactions, pending payments and reports already say who did what and when, so they're
   // read from those records rather than noted a second time.
@@ -5549,12 +5549,18 @@
   // locks for good. The security rules hold everyone to the same times.
   const editUntil = r => (r.firstAtMs || r.atMs) + (role === 'owner' ? 120 : 10) * 60000;
   const reportOpen = r => Date.now() < editUntil(r);
-  const lockedText = () => role === 'owner' ? 'Locked. You can edit a report for 2 hours after it is first saved.' : 'Locked. Staff can edit a report for 10 minutes after it is first saved.';
+  const lockedText = () => role === 'owner' ? 'Locked. You can edit or delete a report for 2 hours after it is first saved.' : 'Locked. Staff can edit a report for 10 minutes after it is first saved.';
   let countLockTimer = null;
   const PART_NAMES = { opening: 'Morning', afternoon: 'Afternoon', evening: 'Evening', closing: 'Night',
     openingTo: 'Morning handover', afternoonTo: 'Afternoon handover', eveningTo: 'Evening handover', closingTo: 'Night handover' };
   const PART_USUAL = { opening: '6:30 am', afternoon: '12 pm', evening: '6 pm', closing: '10 pm' }; // a guide until it's saved; then the real time shows
   const partsIn = c => PARTS.filter(p => c && c[p]);
+  // The report saved on top of this one, if any. It is measured from this one, so that one has to be deleted first.
+  function reportOver(day, part){
+    const same = partAfter(counts[day], part); if(same) return { day, part: same };
+    const d = Object.keys(counts).filter(k => k > day && partsIn(counts[k]).length).sort()[0];
+    return d ? { day: d, part: partsIn(counts[d])[0] } : null;
+  }
   const partBefore = (c, part) => partsIn(c).filter(p => PARTS.indexOf(p) < PARTS.indexOf(part)).pop() || null;
   const partAfter = (c, part) => partsIn(c).find(p => PARTS.indexOf(p) > PARTS.indexOf(part)) || null;
   // The last report of an earlier day, to fill in the morning from.
@@ -6324,6 +6330,13 @@
     const tookLine = n => n ? line('Taken out by the owner', '−' + fmt(n), 'minus') : '';
     const putInLine = n => n ? line('Added by the owner', '+' + fmt(n)) : '';
     const fixedLine = n => n ? line('Pending corrected', signedFmt(n), n < 0 ? 'minus' : '') : '';
+    // Only the owner deletes one, for as long as they can edit it.
+    const deleteHtml = (part, x, name) =>{
+      const until = stampText(editUntil(x)).split(' · ')[1], over = role === 'owner' && reportOver(day, part);
+      if(role !== 'owner') return `<div class="hint count-lock">Can be edited until ${until}.</div>`;
+      if(!over) return `<button class="pdfbtn count-del" data-part="${part}" type="button">Delete ${name}</button><div class="hint count-lock">Can be edited or deleted until ${until}.</div>`;
+      return `<div class="hint count-lock">Can be edited until ${until}.${reportOpen(counts[over.day][over.part]) ? ` To delete it, delete ${over.day === day ? '' : dayText(over.day) + ', '}${PART_NAMES[over.part]} first.` : ''}</div>`;
+    };
     const reportHtml = part =>{
       const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
@@ -6361,7 +6374,7 @@
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total') + capitalLine(r.total, x)
         + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
-        + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button><div class="hint count-lock">Can be edited until ${stampText(editUntil(x)).split(' · ')[1]}.</div>`
+        + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button>${deleteHtml(part, x, name + (taken ? '' : ' report'))}`
           : `<div class="hint count-lock">${lockedText()}</div>`);
     };
     const html = reportHtml(countPart) + (c[countPart + 'To'] ? reportHtml(countPart + 'To') : '');
@@ -6373,10 +6386,23 @@
     if(move) move.addEventListener('click', ()=> openReportMoves(day));
     const edit = $('#countEditBtn');
     if(edit) edit.addEventListener('click', ()=>{ countEditing = true; renderCount(); });
+    root.querySelectorAll('.count-del').forEach(b => b.addEventListener('click', ()=> armTapTwice(b, b.textContent, 'Tap again to delete', ()=> deleteReport(day, b.dataset.part))));
     const editTo = $('#countEditToBtn');
     if(editTo) editTo.addEventListener('click', ()=>{ countPart += 'To'; countEditing = true; renderCount(); });
   }
   $('#countPart').querySelectorAll('button').forEach(btn => btn.addEventListener('click', ()=>{ countPart = btn.dataset.val; countEditing = false; renderCount(); }));
+  // Taken off, with what it said kept in Activity. Both are saved together, or neither is.
+  function deleteReport(day, part){
+    const x = (counts[day] || {})[part], fail = msg => cashStatus('#countStatus', msg, 'error'), name = PART_NAMES[part] + (isHandover(part) ? '' : ' report');
+    if(role !== 'owner' || !x || !reportOpen(x) || reportOver(day, part)) return renderCount();
+    // Sent later, it could arrive after the report has locked, and be lost.
+    if(!reachable()) return fail('Connect to the internet to delete a saved report.');
+    const v = verdictOf(day, part), batch = fb.writeBatch(fb.db);
+    batch.update(bdoc('counts', day), { [part]: fb.deleteField(), updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() });
+    batch.set(bdoc('activity', noteId()), { type: 'report_deleted', uid: currentUser.uid, at: fb.serverTimestamp(), detail: `${PART_NAMES[part]} · ${dayText(day)} · ${fmt(countCompare(day, part).total)}${v ? ' · ' + v.text : ''} · logged by ${nameFor(loggerOf(x))}`.slice(0, 200) });
+    countEditing = false;
+    batch.commit().then(()=>{ cashStatus('#countStatus', name + ' deleted ✓', 'deepgreen'); renderCount(); }).catch(err => fail('Not deleted: ' + err.message));
+  }
   // A past report opens in full, with the way to take over from it if it's the latest.
   function openPastReport(e){
     const row = e.target.closest('.past-report');
@@ -8230,7 +8256,7 @@
       [/ (paid back|pay back|paying back|paid me|repaid|has paid|paid their|paid his|paid her|paid in full|paid) /, 'Record what was paid back:', ['Open Pending and find the customer.', 'Tap Paid in full, then tap again. For less than all of it, use Part payment.']],
       [/ (lend|borrow|loan|on credit|credit|give (him|her|them|a customer|customer|cash|money)|gave (him|her|them|cash|money)) /, 'For money a customer will pay back:', [wait, 'Open Pending and tap Add a customer who owes.', 'Enter the name, the amount and the date given. A phone number and a pay-back date help.']],
       [/ (more money|collected more|raise|increase|lower|reduce|correct|change|edit|wrong).*(debt|pending|owe|owes|owed|customer) /, 'Correct an entry in Pending:', ['Open Pending, find the customer and tap Edit.', 'Change it and tap Save changes.', 'Ledger asks if the money moved today. Answer that carefully: the next report depends on it.']],
-      [/ (report|count) .*(locked|edit|change|correct|wrong|mistake)|(edit|change|correct|wrong|mistake|unlock).* (report|count) /, 'Correct a Daily Report:', ['Open Daily Reports, pick the report and tap Edit.', role === 'owner' ? 'You can do that for 2 hours after it was first saved.' : 'You can do that for 10 minutes after it was first saved. After that, the owner has up to 2 hours.', "If it's locked, tell the owner. Don't change the next report to make up for it."]],
+      [/ (report|count) .*(locked|edit|change|correct|wrong|mistake|delete|remove)|(edit|change|correct|wrong|mistake|unlock|delete|remove).* (report|count) /, 'Correct a Daily Report:', [role === 'owner' ? 'Open Daily Reports, pick the report and tap Edit, or Delete under it.' : 'Open Daily Reports, pick the report and tap Edit.', role === 'owner' ? 'You can do that for 2 hours after it was first saved.' : 'You can do that for 10 minutes after it was first saved. After that, the owner has up to 2 hours.', "If it's locked, tell the owner. Don't change the next report to make up for it."]],
       [/ (take over|taking over|handover|hand over|shift|change staff|closing for the day|leaving) /, 'Hand over to the next person:', ['Whoever is leaving logs every transaction, then saves the report.', 'Whoever takes over signs in, opens Daily Reports and taps Taking over? Enter what you have.', 'They count again, so both counts are kept.']],
       [/ (short|shortage|not balance|not balancing|missing|incomplete|money is less) /, 'When a report is short:', ['Count the cash again, and check the balance on each terminal.', 'Log any transaction that was missed.', 'Check Pending: was cash given out, or a debt paid, that nobody wrote down?', 'Read What may have happened under the report.', "Still short? Save the true count. Never put in your own money or change a figure to make it balance."]],
       [/ (report|reports|count|counting|close|closing|balance the day) /, 'Save a Daily Report:', ['Log every transaction first.', 'Open Daily Reports and pick Morning, Afternoon, Evening or Night.', 'Enter the balance of each terminal and the cash in each place. Enter 0 where there is none.', 'Tap Save. If Ledger asks you to check something, check it before saving again.']],
@@ -10322,7 +10348,7 @@
   // "Who logged these pending transactions?", "who edited the evening report?", "show me transactions after 4 pm above 10,000",
   // "what did Joy do today?": read from the records themselves, entry by entry. Staff are told of their own transactions, and
   // of who added to Pending and who saved a report, which they can already see; the rest is the owner's.
-  const LOG_CHANGES = ['pending_edited', 'pending_removed', 'report_changed', 'delete', 'clear', 'restore', 'settings', 'profile', 'staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'];
+  const LOG_CHANGES = ['pending_edited', 'pending_removed', 'report_changed', 'report_deleted', 'delete', 'clear', 'restore', 'settings', 'profile', 'staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'];
   // The part of a day that was asked for: after 4 pm, before noon, between 2 and 4 pm, in the last hour.
   function logSpan(q, when){
     const at = (h, m, ap) => (+h % 12 + (/p/i.test(ap) ? 12 : 0)) * 60 + +(m || 0), T = '(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])?\\.?m?\\.?', now = Date.now();
@@ -10374,10 +10400,10 @@
 
     // What was changed, and by whom.
     if((who || any(/ (what|which|any|anyone|anybody|someone|show|list|when) /)) && (change || any(/ (deleted|restored) .*(edited|changed) /)) && !any(/ (my mind|password|customers? change|phone|price of|give change|change for|enough change|no change) /) && !any(/ who .*removed .*(money|cash|funds) /)){
-      const kinds = any(/ (settings?|fees?|charges?|capital|limits?|rates?|deductions?) /) ? ['settings'] : aboutPending || cust.length ? ['pending_edited', 'pending_removed'] : report || part ? ['report_changed'] : any(/ (staffs?|team|access) /) && any(/ (removed|added) /) ? ['staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'] : tx ? ['delete', 'clear', 'restore'] : LOG_CHANGES;
+      const kinds = any(/ (settings?|fees?|charges?|capital|limits?|rates?|deductions?) /) ? ['settings'] : aboutPending || cust.length ? ['pending_edited', 'pending_removed'] : report || part ? ['report_changed', 'report_deleted'] : any(/ (staffs?|team|access) /) && any(/ (removed|added) /) ? ['staff_changed', 'staff_added', 'staff_removed', 'staff_restored', 'staff_deleted'] : tx ? ['delete', 'clear', 'restore'] : LOG_CHANGES;
       if(!own && !kinds.every(k => /^(pending|report)/.test(k))) return null;
       const span = when || (kinds === LOG_CHANGES ? askWhen(['today']) : null), l = recordActivity().concat(own ? activityEvents : []).filter(e => kinds.includes(e.type) && within(e.atMs, span) && (kinds[0] !== 'settings' || !any(/ capital /) || /capital|money added/i.test(e.detail || '')) && (!staff.length || staff.includes(e.uid)) && (!cust.length || cust.some(p => (e.detail || '').includes(p.name))) && (!part || kinds !== LOG_CHANGES && (e.detail || '').startsWith(PART_NAMES[part]))).sort((a, b)=> b.atMs - a.atMs);
-      const line = e => `${By(e.uid)} ${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}, ${at(e.atMs)}${own || !/^report/.test(e.type) ? `: ${e.detail}` : ''}.`.replace(/\.\.$/, '.'), thing = kinds === LOG_CHANGES ? 'anything' : kinds[0] === 'settings' ? any(/ capital /) ? 'the capital' : 'the settings' : kinds[0] === 'pending_edited' ? 'Pending' : kinds[0] === 'report_changed' ? `the ${part ? PART_NAMES[part] + ' report' : 'reports'}` : kinds[0] === 'staff_changed' ? 'the team' : kinds[0] === 'delete' ? 'a transaction' : 'anything', label = span ? span.label : kinds.some(k => ['settings', 'delete', 'staff_added'].includes(k)) ? 'in the last 7 days' : 'in the records I have open';
+      const line = e => `${By(e.uid)} ${(ACTIVITY_LABELS[e.type] || ['', e.type])[1]}, ${at(e.atMs)}${own || e.type !== 'report_changed' ? `: ${e.detail}` : ''}.`.replace(/\.\.$/, '.'), thing = kinds === LOG_CHANGES ? 'anything' : kinds[0] === 'settings' ? any(/ capital /) ? 'the capital' : 'the settings' : kinds[0] === 'pending_edited' ? 'Pending' : kinds[0] === 'report_changed' ? `the ${part ? PART_NAMES[part] + ' report' : 'reports'}` : kinds[0] === 'staff_changed' ? 'the team' : kinds[0] === 'delete' ? 'a transaction' : 'anything', label = span ? span.label : kinds.some(k => ['settings', 'delete', 'staff_added'].includes(k)) ? 'in the last 7 days' : 'in the records I have open';
       const note = kinds[0] === 'delete' ? 'A saved transaction cannot be edited in Ledger, only deleted or restored.' : '';
       if(!l.length) return say(`${staff.length ? staff.map(By).join(' and ') + ' has not' : 'Nobody has'} changed ${thing} ${label}.`, [note], own ? ['Show me recent activity', 'What was deleted today?'] : []);
       return say(l.length === 1 ? line(l[0]) : `${many(l.length, 'change')} ${label}:`, [...(l.length === 1 ? [] : cut(l.map(line), 10)), note], own ? ['Show me recent activity'] : []);
