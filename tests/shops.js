@@ -469,8 +469,8 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await op.click('#bellBtn'); await op.click('[data-sheet="ask"]');
   const bossAsk = async (q, want) =>{ await op.fill('#askBox', q); await op.press('#askBox', 'Enter'); return until(async()=> want.test(await op.locator('.ask-it').last().innerText()), 25000); };
   check('the owner is told the profit of every shop, then each', await bossAsk('how much have i made this month', /in 2 shops\.[\s\S]*First Shop: [\s\S]*₦/) && /Second Shop: /.test(await op.locator('.ask-it').last().innerText()), await op.innerText('#askLog'));
-  const told = await op.locator('.ask-it').last().innerText(), figures = t => [...t.matchAll(/₦([\d,.]+)/g)].map(m => +m[1].replace(/,/g, '').replace(/\.$/, ''));
-  check('...and they add up', Math.abs(figures(told)[0] - figures(told)[1] - figures(told)[3]) < 0.01, told);
+  const told = await op.locator('.ask-it').last().innerText(), figure = (t, of) => Number((t.match(new RegExp(of + '₦([\\d,]+(?:\\.\\d+)?)')) || [])[1].replace(/,/g, '')); // (by name: on the 1st of a month there is no second figure for each)
+  check('...and they add up', Math.abs(figure(told, '^') - figure(told, 'First Shop: ') - figure(told, 'Second Shop: ')) < 0.01, told);
   check('...a yes or no when that is asked', await bossAsk('am i making profit?', /^Yes\. ₦[\s\S]*in 2 shops/), await op.innerText('#askLog'));
   await wait(600); await op.screenshot({ path: path.join(OUT, 'ask-shops.png') });
   check('...what is pending', await bossAsk('What is the new pending balance?', /owes? you ₦|^Nobody owes/), await op.innerText('#askLog'));

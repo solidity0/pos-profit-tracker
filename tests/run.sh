@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 # index.html must point at the current app.css / app.js (see stamp.sh).
 ./stamp.sh --check
 # The emulator only reads rules inside this folder, so test a fresh copy of the real ones.
-cp ../firestore.rules .firestore.rules
+# (Each group its own: staff save reports at any hour in the browser tests, so those leave out the time each one opens.)
 
 # Every suite wipes the emulators' data, so for "all" they run side by side in four groups,
 # each with its own web server and emulators.
@@ -36,14 +36,15 @@ fi
 # Group 1 (and a suite run on its own) uses the usual ports; 2, 3 and 4 their own.
 N=$(( ${LEDGER_GROUP:-1} - 1 ))
 export WEB_PORT=$((8000 + N * 10)) AUTH_PORT=$((9099 + N * 10)) DB_PORT=$((8080 + N * 10))
-CONFIG=.firebase-$N.json
-sed -e "s/9099/$AUTH_PORT/" -e "s/\"port\": 8080/\"port\": $DB_PORT, \"websocketPort\": $((9150 + N * 10))/" \
+CONFIG=.firebase-$N.json RULES=.firestore-$N.rules
+case "$1" in e2e|cash|shops) sed -E "s/(onTime\('[a-z]+', )[0-9]+/\1-99999/g" ../firestore.rules > "$RULES" ;; *) cp ../firestore.rules "$RULES" ;; esac
+sed -e "s/\.firestore\.rules/$RULES/" -e "s/9099/$AUTH_PORT/" -e "s/\"port\": 8080/\"port\": $DB_PORT, \"websocketPort\": $((9150 + N * 10))/" \
   -e "s/\"ui\"/\"hub\": { \"port\": $((4400 + N * 10)) }, \"logging\": { \"port\": $((4500 + N * 10)) }, \"ui\"/" firebase.json > "$CONFIG"
 
 # The app, served the way GitHub Pages serves it.
 python3 -m http.server "$WEB_PORT" --bind 127.0.0.1 --directory .. >/dev/null 2>&1 &
 SERVER=$!
-trap 'kill $SERVER 2>/dev/null; rm -f "$CONFIG"' EXIT
+trap 'kill $SERVER 2>/dev/null; rm -f "$CONFIG" "$RULES"' EXIT
 
 case "$1" in
   quick) CMD="node month-test.cjs && node reports-test.cjs && node ask-test.cjs && node rules-test.mjs && node email-service-test.mjs && node pwa.js && node reads.js && node chat.js" ;;

@@ -295,9 +295,22 @@ service cloud.firestore {
             && (was.get('changes', []).size() == 0 || now.changes[0:was.changes.size()] == was.changes)
             && now.changes[now.changes.size() - 1].by == request.auth.uid;
         }
+        // One save touches one report only, so a shift's count can never land in two.
+        function oneReport() {
+          return resource == null ? request.resource.data.keys().size() <= 4
+            : request.resource.data.diff(resource.data).affectedKeys().difference(['day', 'updatedBy', 'updatedAt'].toSet()).size() <= 1;
+        }
+        // Staff save a new one from its time on (minutes after midnight in Nigeria, UTC+1), less 5 for a clock
+        // that runs ahead. The owner can at any time.
+        function onTime(f, mins) {
+          return request.resource.data.get(f, null) == null || (resource != null && resource.data.get(f, null) != null) || isOwnerOf(b)
+            || request.time >= timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10])) + duration.value(mins - 65, 'm');
+        }
         allow read: if isMemberOf(b);
         allow create, update: if isMemberOf(b)
           && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && oneReport()
+          && onTime('opening', 390) && onTime('afternoon', 720) && onTime('evening', 1080) && onTime('closing', 1320)
           && request.resource.data.day == day
           && request.resource.data.keys().hasOnly(['day', 'opening', 'openingTo', 'afternoon', 'afternoonTo', 'evening', 'eveningTo', 'closing', 'closingTo', 'updatedBy', 'updatedAt'])
           && request.resource.data.updatedBy == request.auth.uid

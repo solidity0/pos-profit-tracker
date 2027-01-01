@@ -946,6 +946,7 @@
   .provider-filter.count-tabs{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
   .count-tabs button{ padding: 9px 2px; }
   .count-tabs small{ display: block; margin-top: 3px; font-size: 9.5px; font-weight: 500; opacity: 0.75; line-height: 1.35; }
+  .count-tabs button.shut:not(.active){ border-color: var(--line-soft); color: var(--muted-strong); }
   .count-tabs small span{ display: block; white-space: nowrap; } /* two short lines on every tab, so all four match */
   @media (max-width: 350px){ .count-tabs button{ padding-left: 0; padding-right: 0; font-size: 11px; letter-spacing: -.02em; } }
   .count-line small{ display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 2px; }

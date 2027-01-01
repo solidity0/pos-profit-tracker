@@ -616,6 +616,7 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   check('...and it stays away after Ledger is opened again', !(await sp.$('.hand-brief')), await text(sp, '#countHandover'));
   await op.click('#countPart button[data-val="opening"]');
   // ---------- reports lock: staff after 10 minutes, the owner after 2 hours ----------
+  const fillCount2 = async p =>{ for(const i of await p.$$('#countFields input[data-key]')) await i.fill('1000'); };
   const seedMorning = atMs => emu.adminWrite(`businesses/${OWNER}/counts/${ymd(0)}`, { day: str(ymd(0)), opening: { mapValue: { fields: { cash: { integerValue: '4321' }, by: str(STAFF), atMs: { integerValue: String(Math.round(atMs)) }, pending: { integerValue: '0' }, terminals: { arrayValue: {} } } } } });
   await op.click('#countPart button[data-val="opening"]');
   await seedMorning(Date.now() - 10 * 60000 + 8000);
@@ -637,6 +638,21 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
     check('...for the staff too', await until(async()=>{ await sp.click('#countPart button[data-val="afternoon"]'); return !/5,432/.test(await text(sp, '#countResult')) && await sp.isVisible('#countForm'); })); await sp.click('#countPart button[data-val="opening"]');
     check('Activity keeps what it said', await until(async()=> /deleted a daily report[\s\S]*Afternoon · [^·]*· ₦5,432[\s\S]*logged by Helper/.test(await op.evaluate(()=> document.querySelector('#activityList').textContent))), await op.evaluate(()=> document.querySelector('#activityList').textContent.slice(0, 300)));
     await op.click('#countPart button[data-val="opening"]'); check('...and the Morning can be deleted now', await until(()=> op.isVisible('.count-del')));
+  }
+  // ---------- staff save a shift from its own time on ----------
+  { const at = (p, min) => p.evaluate(m =>{ m === null ? localStorage.removeItem('ledger_test_minute') : localStorage.setItem('ledger_test_minute', m); document.querySelector('#countPart button[data-val="opening"]').click(); }, min), tabOf = (p, v) => text(p, `#countPart button[data-val="${v}"]`), go = (p, v) => p.click(`#countPart button[data-val="${v}"]`);
+    await seedMorning(Date.now() - 60000); await until(async()=> /4,321/.test(await text(sp, '#countResult')));
+    await at(sp, 394); await at(op, 394); check('before its time a shift says when it opens, to staff', /Opens12 pm|Opens 12 pm/.test(await tabOf(sp, 'afternoon')) && /Usually/.test(await tabOf(op, 'afternoon')), await tabOf(sp, 'afternoon'));
+    await go(sp, 'afternoon'); check('...and has no boxes to fill', !(await sp.isVisible('#countForm')) && /^Afternoon opens at 12 pm\./.test(await text(sp, '#countHint')), await text(sp, '#countHint'));
+    await sp.evaluate(()=>{ document.querySelectorAll('#countFields input').forEach(i =>{ i.value = '10'; }); const s = document.querySelector('#countSaveBtn'); s.click(); }); await wait(450); await sp.evaluate(()=> document.querySelector('#countSaveBtn').click()); await wait(700); check('...nor can it be saved some other way', !(await sp.$('#countResult .count-box')) && /^Afternoon opens/.test(await text(sp, '#countHint')));
+    await sp.setViewportSize(phone); await sp.locator('#countPart').scrollIntoViewIfNeeded(); await sp.screenshot({ path: path.join(OUT, 'shift-shut.png') }); await sp.evaluate(()=> document.documentElement.dataset.theme = 'night'); await sp.screenshot({ path: path.join(OUT, 'shift-shut-dark.png') }); await sp.evaluate(()=> document.documentElement.dataset.theme = 'day'); await sp.setViewportSize(pc); await sp.screenshot({ path: path.join(OUT, 'shift-shut-pc.png') });
+    await go(op, 'afternoon'); check('the owner can, and is asked to check', await op.isVisible('#countForm') && /^It's not 12 pm yet, so check that you mean Afternoon\./.test(await text(op, '#countHint')), await text(op, '#countHint')); await op.locator('#countPart').scrollIntoViewIfNeeded(); await op.screenshot({ path: path.join(OUT, 'shift-early-owner.png') });
+    await at(sp, 720); await go(sp, 'afternoon'); check('at its time it opens', await sp.isVisible('#countForm') && /^Evening/.test(await tabOf(sp, 'evening')) && /Opens/.test(await tabOf(sp, 'evening')) && !/Opens/.test(await tabOf(sp, 'afternoon')));
+    await fillCount2(sp); await sp.click('#countSaveBtn'); check('Save says which shift it is for', (await text(sp, '#countSaveBtn')) === 'Tap again to save Afternoon', await text(sp, '#countSaveBtn'));
+    await go(sp, 'opening'); await go(sp, 'afternoon'); check('...and looking at another shift in between starts it over', (await text(sp, '#countSaveBtn')) === 'Save Afternoon'); await wait(450); await twice(sp, '#countSaveBtn');
+    const saved = async () => Object.keys((await (await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/businesses/${OWNER}/counts/${ymd(0)}`, { headers: emu.ADMIN })).json()).fields).filter(k => /^(opening|afternoon|evening|closing)/.test(k)).sort().join();
+    check('one save goes into one shift only', await until(async()=> (await saved()) === 'afternoon,opening') && /4,321/.test(await (async()=>{ await go(sp, 'opening'); return text(sp, '#countResult'); })()), await saved());
+    await at(sp, null); await at(op, null);
   }
   await seedMorning(Date.now() - 121 * 60000);
   check('after 2 hours it locks for the owner too', await until(async()=> !(await op.$('#countEditBtn')) && /Locked\. You can edit or delete a report for 2 hours/.test(await text(op, '#countResult'))), await text(op, '#countResult'));
