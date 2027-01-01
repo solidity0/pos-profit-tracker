@@ -419,7 +419,30 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
   await expect('the owner changes it within 2 hours', true, correct('A','2026-12-20','evening', t119));
   await expect('staff saves one 122 minutes old', true, saveAt('2026-12-20','closing', t122));
   await expect('the owner changes it after 2 hours', false, correct('A','2026-12-20','closing', t122));
-  await expect('the owner erases a report', false, ()=>updateDoc(cnt('A','2026-12-20'), { closing:deleteField(), updatedBy:A, updatedAt:serverTimestamp() }));
+  { // One report at a time, and staff only from its time on (Nigeria, UTC+1).
+    const inNg = n => new Date(Date.now() + 3600e3 + n * 864e5), dayNg = n => inNg(n).toISOString().slice(0, 10), mins = inNg(0).getUTCHours() * 60 + inNg(0).getUTCMinutes();
+    await expect("staff saves two reports at once", false, ()=>setDoc(cnt("SA","2026-12-18"), { day:"2026-12-18", opening: part(SA, 1), afternoon: part(SA, 1), updatedBy:SA, updatedAt:serverTimestamp() }));
+    await expect('staff saves one', true, save('SA','2026-12-18','opening',1));
+    await expect('staff adds two more at once', false, ()=>updateDoc(cnt('SA','2026-12-18'), { afternoon: part(SA, 1), evening: part(SA, 1), updatedBy:SA, updatedAt:serverTimestamp() }));
+    await expect('the owner adds two more at once', false, ()=>updateDoc(cnt('A','2026-12-18'), { afternoon: part(A, 1), evening: part(A, 1), updatedBy:A, updatedAt:serverTimestamp() }));
+    await expect('staff adds the next one', true, save('SA','2026-12-18','afternoon',1));
+    for(const [f, from] of [['opening', 390], ['afternoon', 720], ['evening', 1080], ['closing', 1320]]){
+      if(Math.abs(mins - (from - 5)) > 1) await expect(`staff saves today's ${f} ${mins < from ? 'before' : 'after'} its time`, mins >= from - 5, save('SA', dayNg(0), f, 1));
+      await expect(`staff saves tomorrow's ${f}`, false, save('SA', dayNg(1), f, 1));
+      await expect(`...while the owner can save ${f} early`, true, save('A', dayNg(1), f, 1));
+      await expect(`staff saves yesterday's ${f} late`, true, save('SA', dayNg(-2), f, 1));
+    }
+  }
+  { // Deleted by the owner, within the same 2 hours as a change.
+    const gone = (who, day, f) => ()=>updateDoc(cnt(who, day), { [f]:deleteField(), updatedBy:accounts[who], updatedAt:serverTimestamp() }), noted = (who, id) => ()=>setDoc(doc(db[who], 'businesses', A, 'activity', id), { type:'report_deleted', uid:accounts[who], at:serverTimestamp(), detail:'Evening' });
+    await expect('staff deletes a report they just saved', false, gone('SA','2026-12-20','opening'));
+    await expect('another owner deletes one', false, gone('B','2026-12-20','evening'));
+    await expect('the owner deletes one within 2 hours', true, gone('A','2026-12-20','evening'));
+    await expect('...which can then be saved again', true, saveAt('2026-12-20','evening', t119));
+    await expect('the owner notes that in Activity', true, noted('A', 'del1'));
+    await expect('staff notes a report as deleted', false, noted('SA', 'del2'));
+  }
+  await expect('the owner erases a report after 2 hours', false, ()=>updateDoc(cnt('A','2026-12-20'), { closing:deleteField(), updatedBy:A, updatedAt:serverTimestamp() }));
   await expect('staff saves one from a clock an hour ahead', true, saveAt('2026-12-20','closingTo', ahead));
   await expect('...which does not stretch the time to change it', false, correct('SA','2026-12-20','closingTo', ahead));
   for(const f of ['openingTo', 'afternoonTo', 'eveningTo']) await expect('a full day is still accepted: ' + f, true, saveAt('2026-12-20', f, Date.now()));
