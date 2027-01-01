@@ -4269,8 +4269,19 @@
   // totals fill in as each batch arrives. (A newer start, e.g. after signing out, drops an
   // unfinished load.)
   const OLDER_PAGE = 400;
-  let olderGen = 0, olderFailedAt = 0;
-  async function loadOlderTransactions(again){
+  let olderGen = 0, olderFailedAt = 0, olderRun = null; // olderRun: the load under way, { gen, again, done }
+  // Asked for while one is already under way (a backup, an email, a question), the load under way
+  // is waited for, not started again. Starting again threw away a load from Firebase that was sent
+  // for something missing, and read this phone's own copy instead, which still didn't have it.
+  // A load from Firebase is still started over one from this phone's copy.
+  function loadOlderTransactions(again){
+    if(olderState === 'loading' && olderRun && olderRun.gen === olderGen && (olderRun.again || !again)) return olderRun.done;
+    const run = { gen: olderGen + 1, again: !!again };
+    run.done = fetchOlderTransactions(again); // sets olderGen to run.gen before anything is awaited
+    olderRun = run;
+    return run.done;
+  }
+  async function fetchOlderTransactions(again){
     const gen = ++olderGen, kept = again ? null : readKept();
     olderState = 'loading';
     const mine = !!(kept && kept.older); let confirmed = true; // mine: from this phone's own copy
