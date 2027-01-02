@@ -335,10 +335,10 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
     const tall = () => sp.evaluate(()=> innerHeight), was = sp.viewportSize(); await sp.evaluate(()=> document.activeElement.blur()); await sp.setViewportSize({ width: 390, height: 797 });
     await sp.evaluate(()=>{ window._sw = Object.getOwnPropertyDescriptor(screen, 'height'); Object.defineProperty(screen, 'height', { configurable: true, get: () => 844 }); Object.defineProperty(screen, 'width', { configurable: true, get: () => 390 }); Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' }); }); await wait(300);
     await tapBox(sp, '#askBox'); await wait(200); spot = await box(sp); check('the installed app has the box just above the keyboard, with no gap', spot.top === 0 && spot.form >= 395 && spot.form <= 411, JSON.stringify(spot)); await sp.screenshot({ path: path.join(OUT, 'ask-installed.png') });
-    // As on the user's phone: it gives the size down to the keyboard, with its own bar (arrows and a tick) over the last of it.
-    const over = s => s.top === 0 && s.form >= 400 && s.form <= 476 - 50;
-    await keys(sp, 476); spot = await box(sp); check('...and above the bar the phone puts over its keyboard', over(spot), JSON.stringify(spot));
-    await keys(sp, 0); await wait(200); await keys(sp, 476); await wait(900); spot = await box(sp); check('...also after it gave the whole size for a moment', over(spot), JSON.stringify(spot));
+    // As on the user's phone: the size it gives ends above its own bar (arrows and a tick) over the keyboard.
+    const over = s => s.top === 0 && Math.abs(s.form - 402) <= 1;
+    await keys(sp, 402); spot = await box(sp); check('...and above the bar the phone puts over its keyboard', over(spot), JSON.stringify(spot));
+    await keys(sp, 0); await wait(200); await keys(sp, 402); await wait(900); spot = await box(sp); check('...also after it gave the whole size for a moment', over(spot), JSON.stringify(spot));
     await sp.evaluate(()=> document.activeElement.blur()); await wait(300); spot = await box(sp); check('...and at the foot of the screen with the keyboard closed, though the size stays small', Math.abs(spot.form - await tall()) <= 1, JSON.stringify(spot));
     await sp.evaluate(()=> document.querySelector('#askBox').focus()); await wait(300); spot = await box(sp); check('...above the bar again when typing begins some other way', over(spot), JSON.stringify(spot));
     await sp.evaluate(()=> document.activeElement.blur()); await keys(sp, 0); await wait(700); await tapBox(sp, '#askBox'); await wait(200);
@@ -362,9 +362,10 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
       const as = own ? "the phone's measure" : "the page's measure";
       await shown(663, false); await gives(663, own); let f = await foot(); check(`Safari at 85%, in ${as}: the question box stays above the address bar`, Math.abs(f - 663) <= 2, String(f));
       await shown(797, true); await gives(797, own); f = await foot(); check('...in the saved app it is at the foot of the screen', Math.abs(f - 797) <= 2, String(f));
-      await tapBox(sp, '#askBox'); await gives(469, own); f = await foot(); check("...while typing it is just above the phone's bar over the keyboard", f >= 395 && f <= 411, String(f)); if(own) await sp.screenshot({ path: path.join(OUT, 'ask-85-typing.png') });
+      await tapBox(sp, '#askBox'); await gives(402, own); f = await foot(); check("...while typing it is right above the phone's bar over the keyboard, with no gap", Math.abs(f - 402) <= 2, String(f)); if(own) await sp.screenshot({ path: path.join(OUT, 'ask-85-typing.png') });
       await sp.evaluate(()=> document.activeElement.blur()); await gives(797, own); f = await foot(); check('...and back at the foot once the keyboard is closed', Math.abs(f - 797) <= 2, String(f));
-      await gives(469, own); f = await foot(); check('...also when it goes on giving the small size', Math.abs(f - 797) <= 2, String(f));
+      await gives(402, own); f = await foot(); check('...also when it goes on giving the small size', Math.abs(f - 797) <= 2, String(f));
+      await shown(663, false); await gives(663, own); await tapBox(sp, '#askBox'); await gives(354, own); f = await foot(); check("...and typing in Safari, right above its address", Math.abs(f - 354) <= 2, String(f)); await sp.evaluate(()=> document.activeElement.blur()); await gives(663, own);
     }
     await sp.evaluate(()=>{ delete screen.height; delete screen.width; for(const n of ['scale', 'width', 'height']) delete visualViewport[n]; }); await sp.setViewportSize(was); await keys(sp, 0); await wait(300);
   }
