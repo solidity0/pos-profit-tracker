@@ -14349,6 +14349,14 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     if(there) return; // (moving the cursor)
     e.preventDefault(); keysOpen(box);
   }, { passive: false });
+  // Sending leaves the cursor in the box, so the keyboard stays up for the next message. On a phone a tap on the arrow would
+  // otherwise take the cursor away first, and the keyboard would go with it: the message is sent by the tap itself.
+  const sendOf = e => e.target.closest && document.activeElement === $('#askBox') ? e.target.closest('#askForm > button[type="submit"]') : null;
+  document.addEventListener('mousedown', e =>{ if(sendOf(e)) e.preventDefault(); });
+  document.addEventListener('touchend', e =>{
+    const b = sendOf(e), t = e.changedTouches && e.changedTouches[0]; if(!b || b.disabled || !e.cancelable || (t && tapAt && Math.hypot(t.clientX - tapAt[0], t.clientY - tapAt[1]) > 10)) return;
+    e.preventDefault(); b.click();
+  }, { passive: false });
   function keysOpen(box){
     if(document.activeElement === box) box.blur(); // left behind by a keyboard that was put away: focus alone would not bring it back
     keysFor = box; keysSeen = false; keysBack = 0; const at = box.value.length; box.focus({ preventScroll: true }); try{ box.setSelectionRange(at, at); }catch(err){}
