@@ -250,6 +250,10 @@ const ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d
   await card(sp, 'count'); await card(sp, 'pending');
   check('staff see pending but cannot remove one', await until(async()=> /Bola/.test(await text(sp, '#pendingList'))) && !(await sp.$('.owed-remove')));
   await sp.click('#countPart button[data-val="closing"]');
+  // The boxes change while a figure is half typed (here the owner starts using another terminal): the rest of it still goes in.
+  { const at = `businesses/${OWNER}/settings/shop`, now = JSON.parse((await (await fetch(`${emu.DB}/v1/projects/${emu.PROJECT}/databases/(default)/documents/${at}`, { headers: { Authorization: 'Bearer owner' } })).json()).fields.json.stringValue), used = more => emu.adminPatch(at, 'json', str(JSON.stringify({ ...now, providers: [...now.providers, ...more] }))), boxes = () => sp.$$eval('#countFields input', e => e.map(x => x.dataset.key).join()), had = await boxes(), cash3 = '#countFields input[data-key="cash:3"]';
+    await sp.click(cash3); await sp.keyboard.type('70'); await sp.keyboard.press('ArrowLeft'); await used(['PalmPay']); check('the report follows the terminals in use', await until(async()=> (await boxes()) !== had), await boxes());
+    await sp.keyboard.type('5'); check('...and a figure being typed goes on where it was', (await sp.inputValue(cash3)) === '750', await sp.inputValue(cash3)); await sp.fill(cash3, ''); await used([]); await until(async()=> (await boxes()) === had); }
   // Short by 1,000: everything adds up except the cash.
   const inTerminals = 366053, shouldHold = 1044453 + profit, cash = shouldHold - 93800 - inTerminals - 1000;
   await sp.screenshot({ path: path.join(OUT, 'count-form-pc.png'), fullPage: true });

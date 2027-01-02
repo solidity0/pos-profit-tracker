@@ -4409,12 +4409,12 @@
     clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, fast ? 4000 : Math.min(60000, 10000 * 2 ** lineTries));
   }
   // A line can die with nobody told, and a call rings for only 45 seconds. So on every page, as long as Ledger is on the screen, one small
-  // thing is asked of the server every 25 seconds, and given 8 to come back. Nothing is written, so no other phone has to read it, and it is a place with
+  // thing is asked of the server every 20 seconds, and given 8 to come back. Nothing is written, so no other phone has to read it, and it is a place with
   // nothing in it that anyone may ask for: one read, with nothing for the rules to look up. (Not one that is already listened to: that is answered from here.)
   function lineAsk(again){
-    if(!fb || !presenceUnsub || !currentUser || document.hidden || navigator.onLine === false || (!again && lineAt)) return;
-    const n = lineAsked = (again || Date.now()); if(!lineAt){ lineAt = Date.now(); clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, 8000); }
-    fb.getDocFromServer(fb.doc(fb.db, 'blocked', currentUser.uid)).then(()=>{ if(n === lineAsked){ lineAsked = 0; lineBack(); } }).catch(e =>{
+    if(!fb || !presenceUnsub || !currentUser || document.hidden || navigator.onLine === false || (!again && lineAsked)) return;
+    const n = lineAsked = (again || Date.now()), t = Date.now(); if(!lineAt){ lineAt = Date.now(); clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, 8000); }
+    fb.getDocFromServer(fb.doc(fb.db, 'blocked', currentUser.uid)).then(()=>{ if(n !== lineAsked) return; const slow = lineTries || Date.now() - t > 1500; lineAsked = 0; lineBack(); if(slow) callAsk(); }).catch(e =>{
       if(n !== lineAsked) return; if(e && e.code === 'permission-denied'){ lineAsked = 0; return; } setTimeout(()=>{ if(n !== lineAsked) return; if(lineAt && !document.hidden && navigator.onLine !== false) lineAsk(n); else lineAsked = 0; }, 1000); // (the line was dropped while it was asked: asked again on the new one)
     });
   }
@@ -4452,7 +4452,7 @@
     if(presenceUnsub){ presenceUnsub(); presenceUnsub = null; }
     writePresence(document.visibilityState !== 'hidden');
     presenceTimer = setInterval(()=>{ if(document.visibilityState !== 'hidden') writePresence(true); }, PRESENCE_EVERY_MS);
-    clearInterval(lineBeat); lineBeat = setInterval(()=> lineAsk(), 25000);
+    clearInterval(lineBeat); lineBeat = setInterval(()=> lineAsk(), 20000);
     {
       // The whole team sees who has the app open (the name chips breathe).
       presenceUnsub = fb.onSnapshot(bcol('presence'), (snap)=>{
@@ -6031,6 +6031,8 @@
       const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
       const samePlace = was.slice(0, 4).join() === now.slice(0, 4).join(), samePrefill = samePlace && was[5] === now[5];
       if(samePlace) document.querySelectorAll('#countFields input').forEach(i => { kept[i.dataset.key] = i.value; });
+      // A box being typed in stays the one typed in, at the same place: or else the rest of the figure would go nowhere.
+      const on = document.activeElement, writing = samePlace && on && on.matches('#countFields input') ? { key: on.dataset.key, text: on.value, at: [on.selectionStart, on.selectionEnd] } : null;
       countFormKey = key;
       // Nothing is filled in for them: every figure has to be counted, not carried over from the last report.
       const typed = saved || samePlace ? null : typedAll()[`${day} ${countPart}`], start = typed ? typed.boxes : {};
@@ -6082,6 +6084,7 @@
         i.value = i.dataset.key in kept && (samePrefill || kept[i.dataset.key] !== '') ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
       });
       $('#countForm').dataset.typed = typed ? '1' : '';
+      const go = writing && countInput(writing.key); if(go && go.checkVisibility()){ go.focus({ preventScroll: true }); if(go.value === writing.text) go.setSelectionRange(...writing.at); }
     }
     // Reports are saved in order, and an Afternoon or Evening only on its day: what was logged and owed by
     // then can't be worked out later.
@@ -13150,10 +13153,18 @@
   const callCan = () => !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   let callNow = null, callStops = [], callFor = '', callBell = null, callIceAt = 0, callIce = null;
   const callDoc = c => fb.doc(fb.db, 'businesses', c.biz, 'calls', c.id), callLinks = c => fb.collection(fb.db, 'businesses', c.biz, 'calls', c.id, 'links'), callIn = s => /^in:/.test(s || ''), callPut = (c, x) => fb.updateDoc(callDoc(c), x).catch(()=>{});
+  const callsOf = (biz, docs) => callsIn(biz, docs.map(d =>{ const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, biz, ms: x.at ? x.at.toMillis() : Date.now(), endMs: x.end ? x.end.toMillis() : 0 }; }));
+  // A line that was slow to answer may have been dead and come back by itself, and what was sent meanwhile can be lost with
+  // nobody told. So it is asked once whether a call is ringing. (The limit makes it another question than the one listened
+  // to, which would be answered from here.)
+  async function callAsk(){
+    if(callNow || !callFor) return; const key = callFor, me = currentUser.uid;
+    for(const biz of key.split(':')[1].split(',')) fb.getDocsFromServer(fb.query(fb.collection(fb.db, 'businesses', biz, 'calls'), fb.where('who', 'array-contains', me), fb.limit(20))).then(s =>{ if(!callNow && callFor === key) callsOf(biz, s.docs); }).catch(()=>{});
+  }
   function callWatch(){
     const on = role && currentUser && fb && bizId, ids = on ? role === 'owner' ? [...new Set([bizId, ...shopList().filter(s => !shopOff(s)).map(s => s.id)])] : [bizId] : [], key = on ? currentUser.uid + ':' + ids.join() : ''; if(key === callFor) return;
     callUnwatch(); callFor = key; if(!on || !callCan()) return; const me = currentUser.uid;
-    callStops = ids.map(biz => fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses', biz, 'calls'), fb.where('who', 'array-contains', me)), snap => callsIn(biz, snap.docs.map(d =>{ const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, biz, ms: x.at ? x.at.toMillis() : Date.now(), endMs: x.end ? x.end.toMillis() : 0 }; })), ()=>{ setTimeout(()=>{ if(callFor === key){ callFor = ''; callWatch(); } }, 15000); }));
+    callStops = ids.map(biz => fb.onSnapshot(fb.query(fb.collection(fb.db, 'businesses', biz, 'calls'), fb.where('who', 'array-contains', me)), snap => callsOf(biz, snap.docs), ()=>{ setTimeout(()=>{ if(callFor === key){ callFor = ''; callWatch(); } }, 15000); }));
   }
   function callUnwatch(){ callStops.forEach(f => f()); callStops = []; callFor = ''; }
   function callsIn(biz, list){
@@ -14445,7 +14456,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const offer = role === 'owner' && alertsWork() && !alertsHere() ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-alerts="on">${ICON('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10.500 18h3M12 7v5M12 14.500h.01"/>')}<span><b>Alert this ${alertDevice()}</b><small>${escapeHtml(alertSaying || 'When a report is short or over, even with Ledger closed')}</small></span>${GO_ICON}</button></div>` : '';
     const story = offer + (role === 'owner' ? `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="story">${THINK_ICON}<span><b>What happened today</b><small>Everything in ${escapeHtml(shopNameOf(bizId) || 'your shop')}, explained</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask The Mind</b><small>Questions, sums, and your report</small></span>${GO_ICON}</button><button type="button" class="sheet-row" data-sheet="teach">${ICON('<path d="M3 8.500L12 4l9 4.500-9 4.500z"/><path d="M7 10.800V16c3 2.300 7 2.300 10 0v-5.200M21 8.500V14"/>')}<span><b>Teach The Mind</b><small>${questionsLeft().length ? `${questionsLeft().length} question${questionsLeft().length === 1 ? '' : 's'} to answer` : 'Give it answers for your staff'}</small></span>${GO_ICON}</button></div>` : `<div class="settings-rows story-top"><button type="button" class="sheet-row" data-sheet="ask">${ASK_ICON}<span><b>Ask The Mind</b><small>Sums, your report, and what to do</small></span>${GO_ICON}</button></div>`);
     if(!bellItems.length) return story + `<div class="bell-none">${ICON('<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/><path d="M12 5V3.500"/>')}<b>${countsReady && pendingReady ? 'Nothing new' : 'Loading…'}</b><small>${role === 'owner' ? 'Reports, customers due, money paid back and deleted transactions show here.' : 'Customers due and reports not entered show here.'}</small></div>`;
-    const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b><small>${escapeHtml([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
+    const row = x => `<button type="button" class="sheet-row bell-row" data-note="${escapeHtml(x.key)}"><span class="bell-ic ${x.colour}">${ICON(BELL_ICONS[x.icon])}</span><span><b${x.who ? ' class="named"' : ''}>${x.who ? `<span>${escapeHtml(x.who)}</span> ` : ''}<span>${escapeHtml(x.title)}</span></b>${(t => t ? `<small>${escapeHtml(t)}</small>` : '')([many ? shopNameOf(x.shop) : '', x.sub].filter(Boolean).join(' · '))}</span><span class="bell-at">${logTimeFormat.format(new Date(x.at))}<i class="${bellFresh.has(x.key) ? 'new' : ''}">${bellFresh.has(x.key) ? '<span class="sr-only">New</span>' : ''}</i></span></button>`;
     return story + [['Today', bellItems.filter(x => x.at >= today)], ['Yesterday', bellItems.filter(x => x.at < today)]].filter(([, l]) => l.length).map(([t, l]) => `<div class="sheet-cap">${t}</div><div class="settings-rows">${l.map(row).join('')}</div>`).join('');
   }
   function openNotice(x){
@@ -15289,7 +15300,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
           return uid;
         },
         collection: fsMod.collection, doc: fsMod.doc, query: fsMod.query, where: fsMod.where,
-        getDocFromCache: fsMod.getDocFromCache, getDocFromServer: fsMod.getDocFromServer, disableNetwork: fsMod.disableNetwork, enableNetwork: fsMod.enableNetwork, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
+        getDocFromCache: fsMod.getDocFromCache, getDocFromServer: fsMod.getDocFromServer, getDocsFromServer: fsMod.getDocsFromServer, disableNetwork: fsMod.disableNetwork, enableNetwork: fsMod.enableNetwork, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
         setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, deleteField: fsMod.deleteField, Bytes: fsMod.Bytes, writeBatch: fsMod.writeBatch,
         serverTimestamp: fsMod.serverTimestamp, Timestamp: fsMod.Timestamp
       };
