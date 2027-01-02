@@ -12009,13 +12009,18 @@
         if(r.topShop) return say(`You have one shop in Ledger, with ${signedFmt(net(list))} profit ${when.label}.`, [], ['Which terminal made the most?']);
         if(!list.length) return say(none, spanLines(), ['How much did we make yesterday?']);
         if(!r.staff.length && r.words.some(w => ['each', 'every', 'per'].includes(w)) && r.words.some(w => /^(staffs?|workers?)$/.test(w))){ const by = spread(list, t => t.loggedBy, u => nameFor(u)); return say(`${signedFmt(net(list))} profit ${when.label}, by staff:`, by.map(x => `${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`), ['How are my staff doing?']); }
-        const lines = spanLines(), day = when.day, plain = !span && !r.terminal && !r.type && !r.staff.length;
+        const lines = span ? [] : spanLines(), day = when.day, plain = !span && !r.terminal && !r.type && !r.staff.length;
         if(role === 'owner' && plain && day && counts[day]){
           const extra = money2(askReports(when).filter(o => comparedWith(counts[o.day], o.part)).reduce((a, o)=> a + (o.diff || 0), 0));
           if(Math.abs(extra) >= 1) lines.push(extra > 0 ? `Your reports counted ${fmt(extra)} more than that. Nobody has recorded where it came from, so I don't call it profit yet.` : `Your reports are also short by ${fmt(-extra)}, which isn't taken off this figure.`);
         }
         if(!r.terminal) spread(list, t => t.provider, providerDisplay).slice(0, 4).forEach((x, i, all) =>{ if(all.length > 1) lines.push(`${x.name}: ${signedFmt(x.net)} from ${n(x.n, 'transaction')}`); });
-        const total = net(list);
+        // The terminals belong to the part asked about, so they come before the rest of the day. "...and the total?" is the
+        // whole day's, said up front, and what the transactions themselves come to.
+        const wanted = span && r.words.some(w => /^(total|totals|altogether|overall)$/.test(w)), whole = wanted ? (span.all || []).filter(fits) : [];
+        if(wanted) lines.push(`${list.length === 1 ? `That transaction was ${fmt(list[0].amount)}` : `Those ${list.length.toLocaleString('en-US')} transactions add up to ${fmt(sumOf(list, t => t.amount))}`}.`);
+        const dayToo = whole.length > list.length ? ` Total for the whole day${of}: ${signedFmt(net(whole))} from ${n(whole.length, kind)}.` : '', total = net(list);
+        if(span) lines.push(...spanLines().filter(x => !dayToo || !x.startsWith('Whole day')));
         if(r.yes){
           const now = new Date(), prior = askWhen(['last', 'month']), extra = [], t = inTime(today).filter(x => !x.deleted && fits(x));
           if(!day) extra.push(`Today: ${signedFmt(net(t))} from ${n(t.length, 'transaction')}`);
@@ -12023,7 +12028,7 @@
           return say(`${(total > 0) === (r.yes === 'profit') ? 'Yes.' : 'No.'} ${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.`, [...extra, ...lines, "That's after terminal fees, but before rent, salaries and other costs."], ['Compare with last month', 'Which day was best?', 'Were we short?']);
         }
         if(r.olderShops) lines.push(`This is ${shopNameOf(bizId)} only. Open your other shop to see its older figures.`);
-        return say(`${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.`, lines, [day ? 'Which hour was best?' : 'Which day was best?', 'How much did we pay in fees?', 'Were we short?']);
+        return say(`${total < 0 ? `A loss of ${fmt(-total)}` : `${fmt(total)} profit`}${of} ${when.label}, from ${n(list.length, kind)}.${dayToo}`, lines, [day ? 'Which hour was best?' : 'Which day was best?', 'How much did we pay in fees?', 'Were we short?']);
       }
       case 'count': {
         if(!list.length) return say(none, spanLines());
