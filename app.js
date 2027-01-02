@@ -4402,17 +4402,28 @@
   // doesn't, the line is dropped and opened again, sooner while calling, and less often each time it doesn't help.
   // What was on its way when a line died may have arrived, and is refused when it goes again: it's there, so it was sent.
   const sendOnce = (at, x) => fb.setDoc(at, x).catch(async e =>{ let d = null; try{ d = await fb.getDoc(at); }catch(no){} if(!d || !d.exists()) throw e; });
-  let lineSeq = 0, lineAcked = 0, lineWaits = false, lineAt = 0, lineTimer = null, lineTries = 0, lineBusy = false, lineBeat = null;
+  let lineSeq = 0, lineAcked = 0, lineWaits = false, lineAt = 0, lineTimer = null, lineTries = 0, lineBusy = false, lineBeat = null, lineAsked = 0;
   function lineCheck(fast){
     if(!fb || !presenceUnsub || document.hidden) return; if(!lineAt) lineAt = Date.now(); else if(!fast) return;
-    clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, fast ? 4000 : Math.min(60000, (sheet === 'ask' ? 10000 : 15000) * 2 ** lineTries));
+    clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, fast ? 4000 : Math.min(60000, 10000 * 2 ** lineTries));
   }
-  // Both ways work: the last thing written was taken, and it has come back.
-  function lineBack(){ if(lineAcked !== lineSeq || lineWaits) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
+  // A line can die with nobody told, and a call rings for only 45 seconds. So on every page, as long as Ledger is on the screen, one small
+  // thing is asked of the server every 25 seconds, and given 8 to come back. Nothing is written, so no other phone has to read it, and it is a place with
+  // nothing in it that anyone may ask for: one read, with nothing for the rules to look up. (Not one that is already listened to: that is answered from here.)
+  function lineAsk(again){
+    if(!fb || !presenceUnsub || !currentUser || document.hidden || navigator.onLine === false || (!again && lineAt)) return;
+    const n = lineAsked = (again || Date.now()); if(!lineAt){ lineAt = Date.now(); clearTimeout(lineTimer); lineTimer = setTimeout(lineLate, 8000); }
+    fb.getDocFromServer(fb.doc(fb.db, 'blocked', currentUser.uid)).then(()=>{ if(n === lineAsked){ lineAsked = 0; lineBack(); } }).catch(e =>{
+      if(n !== lineAsked) return; if(e && e.code === 'permission-denied'){ lineAsked = 0; return; } setTimeout(()=>{ if(n !== lineAsked) return; if(lineAt && !document.hidden && navigator.onLine !== false) lineAsk(n); else lineAsked = 0; }, 1000); // (the line was dropped while it was asked: asked again on the new one)
+    });
+  }
+  // Both ways work: the last thing written was taken and has come back, and what was asked was answered.
+  function lineBack(){ if(lineAcked !== lineSeq || lineWaits || lineAsked) return; lineAt = 0; lineTries = 0; clearTimeout(lineTimer); }
   // Soon at first, since one new line can be as dead as the last. Then longer each time: on a slow network, opening it
   // again can itself take more than a few seconds.
-  function lineLate(){ if(!lineAt || document.hidden || !currentUser) return; if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? Math.min(15000, 5000 * 1.25 ** (lineTries - 1)) : Math.min(60000, 6000 * 1.6 ** (lineTries - 1))); }
-  async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; try{ await fb.disableNetwork(fb.db); }catch(e){} try{ await fb.enableNetwork(fb.db); }catch(e){} setTimeout(()=> lineBusy = false, 3000); }
+  // Put away while it was being looked at: that starts anew when Ledger is on the screen again.
+  function lineLate(){ if(!lineAt) return; if(document.hidden || !currentUser){ lineAt = 0; lineAsked = 0; return; } if(navigator.onLine === false){ lineTimer = setTimeout(lineLate, 5000); return; } if(lineBusy){ lineTimer = setTimeout(lineLate, 1000); return; } lineTries++; lineAgain(); lineTimer = setTimeout(lineLate, callNow ? Math.min(15000, 5000 * 1.25 ** (lineTries - 1)) : Math.min(60000, 6000 * 1.6 ** (lineTries - 1))); }
+  async function lineAgain(){ if(lineBusy || !fb) return; lineBusy = true; const soon = f => Promise.race([f, new Promise(ok => setTimeout(ok, 4000))]); try{ await soon(fb.disableNetwork(fb.db)); }catch(e){} try{ await soon(fb.enableNetwork(fb.db)); }catch(e){} setTimeout(()=> lineBusy = false, 3000); } // (one that never ends doesn't stop the next)
   const lineNew = () =>{ if(role && currentUser && !document.hidden){ lineTries = 0; writePresence(true); lineCheck(true); } };
   window.addEventListener('online', ()=> setTimeout(lineNew, 500)); if(navigator.connection && navigator.connection.addEventListener){ let was = navigator.connection.type; navigator.connection.addEventListener('change', ()=>{ const now = navigator.connection.type; if(now !== was){ was = now; setTimeout(lineNew, 500); } }); }
   let presenceDrawn = 0;
@@ -4440,7 +4451,7 @@
     if(presenceUnsub){ presenceUnsub(); presenceUnsub = null; }
     writePresence(document.visibilityState !== 'hidden');
     presenceTimer = setInterval(()=>{ if(document.visibilityState !== 'hidden') writePresence(true); }, PRESENCE_EVERY_MS);
-    clearInterval(lineBeat); lineBeat = setInterval(()=>{ if(sheet === 'ask' && !document.hidden) writePresence(true); }, 30000); // (in the chat, a dead line would miss a call)
+    clearInterval(lineBeat); lineBeat = setInterval(()=> lineAsk(), 25000);
     {
       // The whole team sees who has the app open (the name chips breathe).
       presenceUnsub = fb.onSnapshot(bcol('presence'), (snap)=>{
@@ -4712,7 +4723,7 @@
     $(sel).max = toDateInputValue(new Date());
     ['input', 'change'].forEach(ev => $(sel).addEventListener(ev, renderActivity));
   });
-  document.addEventListener('visibilitychange', ()=>{ if(presenceTimer) writePresence(document.visibilityState !== 'hidden'); });
+  document.addEventListener('visibilitychange', ()=>{ if(!presenceTimer) return; if(document.visibilityState !== 'hidden') lineNew(); else writePresence(false); }); // (opened again, the line is looked at right away)
   window.addEventListener('pagehide', ()=>{ if(presenceTimer) writePresence(false); });
   // Before signing out, note "away" (best effort: the next write may be refused once signed out).
   function signOutNow(){
@@ -15267,7 +15278,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
           return uid;
         },
         collection: fsMod.collection, doc: fsMod.doc, query: fsMod.query, where: fsMod.where,
-        getDocFromCache: fsMod.getDocFromCache, disableNetwork: fsMod.disableNetwork, enableNetwork: fsMod.enableNetwork, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
+        getDocFromCache: fsMod.getDocFromCache, getDocFromServer: fsMod.getDocFromServer, disableNetwork: fsMod.disableNetwork, enableNetwork: fsMod.enableNetwork, orderBy: fsMod.orderBy, limit: fsMod.limit, startAfter: fsMod.startAfter, onSnapshot: fsMod.onSnapshot, getDocs: fsMod.getDocs, getDoc: fsMod.getDoc, getCountFromServer: fsMod.getCountFromServer,
         setDoc: fsMod.setDoc, updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc, deleteField: fsMod.deleteField, Bytes: fsMod.Bytes, writeBatch: fsMod.writeBatch,
         serverTimestamp: fsMod.serverTimestamp, Timestamp: fsMod.Timestamp
       };
