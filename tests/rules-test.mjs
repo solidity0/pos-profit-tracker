@@ -433,6 +433,20 @@ console.log('--- daily count (the team saves and corrects each part; who logged 
       await expect(`staff saves yesterday's ${f} late`, true, save('SA', dayNg(-2), f, 1));
     }
   }
+  { // The owner opens a shift early for staff. Tomorrow's are all still shut, whatever the time is now.
+    const d = new Date(Date.now() + 3600e3 + 864e5).toISOString().slice(0, 10).replace(/^\d{4}/, y => String(+y + 1));
+    const open = (who, what) => ()=>setDoc(cnt(who, d), { day:d, opened:what, updatedBy:accounts[who], updatedAt:serverTimestamp() }, { merge:true }), at = who => ({ by:accounts[who], atMs:Date.now() });
+    await expect('staff opens a shift early', false, open('SA', { evening: at('SA') }));
+    await expect('the owner opens something that is no shift', false, open('A', { lunch: at('A') }));
+    await expect('the owner opens the Evening early', true, open('A', { evening: at('A') }));
+    await expect('staff opens the Night too', false, open('SA', { closing: at('SA') }));
+    await expect('staff saves the Night, still shut', false, save('SA', d, 'closing', 1));
+    await expect('another owner opens one there', false, open('B', { closing: at('B') }));
+    await expect('the owner shuts it again', true, open('A', { evening: deleteField() }));
+    await expect('staff saves the Evening, shut again', false, save('SA', d, 'evening', 1));
+    await expect('the owner opens it once more', true, open('A', { evening: at('A') }));
+    await expect('staff saves the Evening, opened early', true, save('SA', d, 'evening', 1));
+  }
   { // Deleted by the owner, within the same 2 hours as a change.
     const gone = (who, day, f) => ()=>updateDoc(cnt(who, day), { [f]:deleteField(), updatedBy:accounts[who], updatedAt:serverTimestamp() }), noted = (who, id) => ()=>setDoc(doc(db[who], 'businesses', A, 'activity', id), { type:'report_deleted', uid:accounts[who], at:serverTimestamp(), detail:'Evening' });
     await expect('staff deletes a report they just saved', false, gone('SA','2026-12-20','opening'));

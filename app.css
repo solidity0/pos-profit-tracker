@@ -577,12 +577,12 @@
   .settings-box .switchrow{ min-height: 54px; margin: 0 -14px; padding: 0 14px; border-top: 1px solid var(--line-soft); gap: 12px; }
   .settings-box .switchrow + .hint{ margin-top: 0; }
   .settings-box .switchrow label{ font-size: 14.5px; font-weight: 600; }
-  .settings-box .switchrow input[type="checkbox"]{ flex: none; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--line-soft); -webkit-appearance: none; appearance: none; cursor: pointer; transition: background .16s; }
-  .settings-box .switchrow input[type="checkbox"]::after{ content:''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .16s; }
+  .open-early .switchrow input[type="checkbox"], .settings-box .switchrow input[type="checkbox"]{ flex: none; position: relative; width: 46px; height: 28px; margin: 0; border-radius: 999px; background: var(--line-soft); -webkit-appearance: none; appearance: none; cursor: pointer; transition: background .16s; }
+  .open-early .switchrow input[type="checkbox"]::after, .settings-box .switchrow input[type="checkbox"]::after{ content:''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .16s; }
   /* On is black in day mode and white in dark mode, with the knob the other way round. */
-  .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--text); }
-  .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); background: var(--surface); }
-  .settings-box .switchrow input[type="checkbox"]:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
+  .open-early .switchrow input[type="checkbox"]:checked, .settings-box .switchrow input[type="checkbox"]:checked{ background: var(--text); }
+  .open-early .switchrow input[type="checkbox"]:checked::after, .settings-box .switchrow input[type="checkbox"]:checked::after{ transform: translateX(18px); background: var(--surface); }
+  .open-early .switchrow input[type="checkbox"]:focus-visible, .settings-box .switchrow input[type="checkbox"]:focus-visible{ outline: 2px solid var(--text); outline-offset: 2px; }
   /* The terminals a shop uses: on or off in the company's own colour, with what each takes. */
   .settings-box .uses-row{ flex-wrap: wrap; row-gap: 0; }
   .settings-box .uses-row:first-child{ border-top: none; }
@@ -978,6 +978,11 @@
   .hand-brief button{ min-height: 40px; margin-top: 12px; padding: 8px 18px; border: 1.5px solid var(--text); border-radius: 20px; background: none; color: var(--text); font: 600 12.5px 'Inter', sans-serif; cursor: pointer; }
   .handover button{ padding: 9px 14px; border-radius: 10px; border: 1.5px solid var(--theme); background: var(--surface-2); color: var(--text); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
   #countResult + #countHandover{ margin: 14px 0 0; }
+  .open-early{ margin-bottom: 12px; padding: 12px 14px; border: 1.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-2); }
+  .open-early .switchrow{ margin: 0; gap: 12px; } .open-early .switchrow label{ font-size: 14px; font-weight: 600; color: var(--text); } .open-early .hint{ margin: 6px 0 0; }
+  .edit-history{ padding-bottom: 4px; } .edit-history .count-group-head{ margin: -10px -14px 0; padding: 12px 14px; }
+  .edit-it{ padding: 12px 0 8px; } .edit-it + .edit-it{ border-top: 1px solid var(--line-soft); } .edit-it .owed-meta{ text-align: center; margin-bottom: 4px; } .edit-it .owed-meta b{ font-weight: 600; color: var(--text); } .edit-it .hint{ margin: 4px 0; text-align: center; }
+  .edit-it .count-line{ padding: 5px 0; } .edit-it .count-line.total{ margin: 4px 0 0; padding-top: 8px; font-size: 13.5px; } .edit-it s{ color: var(--muted-strong); font-weight: 500; }
   .count-lock{ margin-top: 8px; text-align: center; }
   .pdfbtn.count-del{ margin-top: 10px; border-color: var(--loss); color: var(--loss); } .pdfbtn.count-del.armed, .pdfbtn.count-del.armed:hover{ border-color: var(--loss); background: var(--loss); color: #fff; }
   .past-report{ cursor: pointer; }
