@@ -12755,12 +12755,12 @@
     const body = $('#sheetBody');
     if(!$('#askForm')){
       body._html = 'ask'; chatWith = null; chatBack = chatLast();
-      askEdit = null; body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-rec" id="askRec" hidden></div><div class="ask-own" id="askOwn" role="status" hidden></div><div class="ask-tags" id="askTag" role="listbox" aria-label="Tag someone" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><div class="ask-files" id="askFiles" hidden></div><div class="plus-menu" id="askPlusMenu" role="menu" aria-label="Send" hidden></div><button type="button" id="askPlus" aria-label="Send a photo or a file" title="Send a photo or a file" aria-haspopup="menu" aria-expanded="false" hidden>' + ICON(CLIP.plus) + '</button><textarea id="askBox" rows="1" maxlength="500" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-label="Your question" placeholder="Ask a question"></textarea><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="go" d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/><path class="ok" d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button type="button" id="askMic" aria-label="Record a voice message" title="Record a voice message" hidden>' + ICON(TALK.mic) + '</button></form>';
+      askEdit = null; body.innerHTML = '<div id="askLog" aria-live="polite"></div><form id="askForm" class="ask-form"><div class="ask-pick" id="askPick" hidden></div><div class="ask-rec" id="askRec" hidden></div><div class="ask-own" id="askOwn" role="status" hidden></div><div class="ask-tags" id="askTag" role="listbox" aria-label="Tag someone" hidden></div><div class="ask-reply" id="askReply" hidden></div><div class="ask-mode" id="askMode" role="status" hidden></div><div class="ask-files" id="askFiles" hidden></div><div class="plus-menu" id="askPlusMenu" role="menu" aria-label="Send" hidden></div><button type="button" id="askPlus" aria-label="Send a photo or a file" title="Send a photo or a file" aria-haspopup="menu" aria-expanded="false" hidden>' + ICON(CLIP.plus) + '</button><textarea id="askBox" rows="1" maxlength="500" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="' + (fingers() ? 'enter' : 'send') + '" aria-label="Your question" placeholder="Ask a question"></textarea><button type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="go" d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/><path class="ok" d="M5 12.500l4.500 4.500L19 7.500"/></svg></button><button type="button" id="askMic" aria-label="Record a voice message" title="Record a voice message" hidden>' + ICON(TALK.mic) + '</button></form>';
       const fresh = !askBusy && !askAt, brief = !askBusy && handBrief(); if(brief){ askLog = askLog.filter(m => !m.hand); askLog.push(brief); }
       if(!askBusy){ const wait = passedOn().map(n => n.id); if(fresh) askLog = askLog.filter(m => !wait.includes(m.msg)); passChat(); if(fresh) chatOffer(); }
       const end = askLog[askLog.length - 1]; if(fresh && !(end && (end.kept || end.hand || end.oldChat || (end.msg && passActs(end.msg)))) && countsReady && pendingReady && txReady) talkSay(talkPick(), role === 'owner' ? [ASK_START[0], 'Who owes me?', ASK_START[1]] : STAFF_START.slice(0, 2));
       typoOpen(); $('#askOwn').addEventListener('pointerdown', e => e.preventDefault()); $('#askOwn').addEventListener('click', e =>{ const el = $('#askOwn'); if(e.target.closest('button') && el._back) el._back(); }); $('#askBox').addEventListener('input', typoTyped); $('#askBox').addEventListener('input', askTyped); $('#askBox').addEventListener('input', ()=>{ chatBack = ''; }); $('#askBox').addEventListener('input', ()=>{ growBox(); typingSay(); }); $('#askBox').addEventListener('blur', typingStop); ['input', 'click', 'keyup', 'blur', 'focus'].forEach(k => $('#askBox').addEventListener(k, tagDraw)); $('#askBox').addEventListener('keydown', tagKey);
-      $('#askBox').addEventListener('keydown', e =>{ if(e.defaultPrevented || e.isComposing) return; if(e.key === 'Backspace') return typoBack(e); if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('#askForm').requestSubmit(); } });
+      $('#askBox').addEventListener('keydown', e =>{ if(e.defaultPrevented || e.isComposing) return; if(e.key === 'Backspace') return typoBack(e); if(e.key === 'Enter' && !e.shiftKey && !fingers()){ e.preventDefault(); $('#askForm').requestSubmit(); } });
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); if(askEdit) return mailEditSave(); if(fileTray.length && chatWith) return filesSend(); let q = typoLast($('#askBox').value.trim()); const fixed = typoFixes, raw = typoRaw; typoSay([]); if(!chatWith) q = q.replace(/\s+/g, ' '); if(q && !askBusy){ $('#askBox').value = ''; growBox(); typingStop(); tagDraw(); const forLedger = tagAsk(q); q = chatWith ? tagFull(q) : forLedger || q; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
         const mind = chatWith && mindOnly(forLedger, chatWith.to); if(mind){ tabGo(''); return ask(mind, null); }
         if(chatWith && rep && rep.mid){ askReply = null; return askIn(q, chatWith.to, rep); }
@@ -12782,12 +12782,14 @@
   const voiceWords = s => `Voice message, ${clock(s)}`, talkIcon = d => ICON(d);
   const TALK = { mic: '<rect x="9" y="3" width="6" height="11.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>', off: '<path d="M9 9v2.500a3 3 0 0 0 4.800 2.400M15 11V6a3 3 0 0 0-5.700-1.300"/><path d="M5.500 11.500a6.500 6.500 0 0 0 10.500 5.100M18.500 11.500a6.500 6.500 0 0 1-.6 2.700M12 18v3M4 4l16 16"/>', bin: HOLD_ICONS.drop, up: '<path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/>', phone: '<path d="M6.500 3.500h3l1.500 4-2 1.500a11 11 0 0 0 6 6l1.500-2 4 1.500v3a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.500 5.700a2 2 0 0 1 2-2.200z"/>', down: '<path d="M6 9l6 6 6-6"/>', loud: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
     play: '<path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/>', pause: '<path d="M8.500 6v12M15.500 6v12" stroke-width="3.200"/>' };
+  const fingers = () => matchMedia('(pointer: coarse)').matches; // on a phone the keyboard's key starts a new line, and the arrow by the box sends
   const voiceCan = () => !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   const voiceId = m => m.msg || (m.mail && m.mail.ids[0]) || '', voiceOf = m => m.voice || (m.mail && m.mail.voice), callOf = m => m.call || (m.mail && m.mail.call);
   const waveOf = w => /^\d+$/.test(w || '') ? w : '3'.repeat(VOICE_BARS);
-  const voiceHtml = (id, v) => `<div class="voice" data-voice="${escapeHtml(id)}" data-s="${+v.s || 0}"><button type="button" class="voice-go" data-voice-go="${escapeHtml(id)}" aria-label="Play voice message, ${clock(v.s)}">${talkIcon(TALK.play)}</button><span class="voice-wave" data-voice-at="${escapeHtml(id)}" aria-hidden="true">${[...waveOf(v.w)].map(n => `<i style="height:${14 + n * 9}%"></i>`).join('')}</span><small>${clock(v.s)}</small></div>`;
+  const voiceHtml = (id, v) => `<div class="voice" data-voice="${escapeHtml(id)}" data-s="${+v.s || 0}"><button type="button" class="voice-go" data-voice-go="${escapeHtml(id)}" aria-label="Play voice message, ${clock(v.s)}">${talkIcon(TALK.play)}</button><span class="voice-wave" data-voice-at="${escapeHtml(id)}" aria-hidden="true">${[...waveOf(v.w)].map(n => `<i style="height:${14 + n * 9}%"></i>`).join('')}<span class="voice-dot"></span></span><small>${clock(v.s)}</small></div>`;
   const micNo = e => e && /NotAllowed|Security/.test(e.name) ? 'Ledger needs the microphone. Allow it for this site in your browser, then try again.' : e && /NotFound/.test(e.name) ? 'No microphone was found on this device.' : "The microphone couldn't be opened. Close any other app that is using it, then try again.";
-  // The microphone, with the phone's own care for the voice, but not its voice isolation: that leaves the voice thin and the room dead. (An iPhone takes the noise out only while it takes out the echo.)
+  // The microphone, with the phone's own care for the voice, but not its voice isolation: that leaves the voice thin and the room dead. Taking out the echo is for calls: with it
+  // a phone treats the voice as a phone call and it comes out muffled. A voice message has no echo, and its noise is taken out below.
   const soundFor = k =>{ try{ if(navigator.audioSession) navigator.audioSession.type = k; }catch(e){} }; // an iPhone stays quiet after recording, unless told
   const micOpen = (echo, id) =>{ soundFor('auto'); return navigator.mediaDevices.getUserMedia({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: echo, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } }); };
   // Keeps the voice as it is and turns down what is behind it: a generator, a fan, the street. Not to nothing: a little of the room is left, so it sounds natural. In each narrow band of the sound, what is
@@ -12832,15 +12834,26 @@
   }
   // Clear and loud: the rumble goes, the sounds that make words sharp are lifted, quiet and loud are brought together, and
   // the top is held so it never breaks up.
-  function sharpen(ctx, from, to){
+  function sharpen(ctx, from, to, lift = []){
     const f = (type, hz, db, q) =>{ const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; if(db) n.gain.value = db; if(q) n.Q.value = q; return n; };
     const press = (at, ratio, knee, attack, release) =>{ const n = ctx.createDynamicsCompressor(); n.threshold.value = at; n.ratio.value = ratio; n.knee.value = knee; n.attack.value = attack; n.release.value = release; return n; };
-    [f('highpass', 80, 0, .7), f('peaking', 320, -1.5, 1), f('peaking', 3000, 3.5, .9), f('highshelf', 6000, 1.5), press(-26, 2.5, 14, .006, .22), press(-4, 20, 0, .001, .08)].reduce((a, b) => a.connect(b), from).connect(to);
+    [f('highpass', 80, 0, .7), ...lift.filter(x => x[1] > .5).map(([hz, db], i) => i === lift.filter(x => x[1] > .5).length - 1 && hz > 5000 ? f('highshelf', 4300, db) : f('peaking', hz, db, 1)), f('peaking', 320, -1.5, 1), f('peaking', 3000, 3.5, .9), f('highshelf', 6000, 1.5), press(-26, 2.5, 14, .006, .22), press(-4, 20, 0, .001, .08)].reduce((a, b) => a.connect(b), from).connect(to);
+  }
+  // How far a voice is from a clear one, in the parts that make words sharp: [Hz, dB to lift]. A muffled one is lifted as much as it lacks, and a clear one is left alone.
+  // Measured only while someone talks, against the body of the same voice, so it doesn't matter how loud it is or which phone it came from.
+  const VOICE_PARTS = [[1500, -6.5, 4], [2900, -7.5, 9], [5300, -11, 10]];
+  function voiceTone(p, rate, level, step, floor){
+    const sum = (lo, hi) =>{
+      const k = hz => Math.exp(-2 * Math.PI * hz / rate), a = k(lo), b = k(hi), s = [0, 0, 0, 0]; let t = 0, n = 0;
+      for(let i = 0; i < p.length; i++){ const v = p[i]; s[0] = v + (s[0] - v) * a; const h = v - s[0]; s[1] = h + (s[1] - h) * a; const g = h - s[1]; s[2] = g + (s[2] - g) * b; s[3] = s[2] + (s[3] - s[2]) * b; if(level[Math.floor(i / step)] > floor){ t += s[3] * s[3]; n++; } }
+      return 10 * Math.log10(t / (n || 1) + 1e-14);
+    };
+    const body = sum(300, 1000); return [sum(1000, 2000), sum(2000, 4000), sum(4000, 7000)].map((x, i) =>{ const [hz, want, most] = VOICE_PARTS[i]; return [hz, Math.max(0, Math.min(most, want - (x - body)))]; });
   }
   let voiceRec = null, voiceBusy = false;
   async function voiceStart(){
     if(voiceRec || voiceBusy || !chatWith) return; if(callNow) return holdSay('End the call first.'); voicePause(); voiceBusy = true;
-    const to = chatWith.to; let stream; try{ stream = await micOpen(true); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
+    const to = chatWith.to; let stream; try{ stream = await micOpen(false); }catch(e){ voiceBusy = false; return holdSay(micNo(e)); } voiceBusy = false;
     if(!chatWith || chatWith.to !== to || !$('#askForm') || callNow) return stream.getTracks().forEach(t => t.stop());
     const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', ''].find(t => !t || MediaRecorder.isTypeSupported(t));
     const r = voiceRec = { to, stream, parts: [], size: 0, peaks: [], at: Date.now(), s: 0, mr: new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 56000 }) };
@@ -12899,9 +12912,9 @@
     const rate = a.sampleRate, raw = a.getChannelData(0), late = new Float32Array(raw.length + HUSH_LATE), keep = hushMaker(rate); late.set(raw); keep(raw.subarray(0, rate * 3), new Float32Array(rate * 3)); for(let i = 0; i < late.length; i += 8192){ const part = late.subarray(i, i + 8192); keep(part, part); await new Promise(f => setTimeout(f, 0)); } // (it hears the start twice, to know the noise from the first word)
     const p = late.slice(HUSH_LATE), step = Math.round(rate * .02), n = Math.ceil(p.length / step), level = new Float32Array(n);
     for(let i = 0; i < n; i++){ let t = 0; const to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++) t += p[k] * p[k]; level[i] = Math.sqrt(t / step); }
-    const top = [...level].sort((x, y) => y - x)[Math.floor(n * .05)] || 0, said = level.filter(x => x > top / 10), talk = Math.sqrt(said.reduce((t, x) => t + x * x, 0) / (said.length || 1));
-    if(talk > .0002){ const up = Math.min(30, .1 / talk), hush = talk / 25; let g = 1; for(let i = 0; i < n; i++){ const near = Math.max(level[i], level[i + 1] || 0, level[i + 2] || 0, level[i - 1] || 0), want = Math.max(.75, Math.min(1, near / hush)), to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++){ g += (want - g) * (want > g ? .01 : .0006); p[k] *= g * up; } } }
-    const off = new OfflineAudioContext(1, p.length, rate), buf = off.createBuffer(1, p.length, rate), src = off.createBufferSource(); buf.copyToChannel(p, 0); src.buffer = buf; sharpen(off, src, off.destination); src.start();
+    const top = [...level].sort((x, y) => y - x)[Math.floor(n * .05)] || 0, said = level.filter(x => x > top / 10), lift = voiceTone(p, rate, level, step, top / 10), talk = Math.sqrt(said.reduce((t, x) => t + x * x, 0) / (said.length || 1));
+    if(talk > .0002){ const up = Math.min(30, .1 / talk), hush = talk / 25; let g = 1; for(let i = 0; i < n; i++){ const near = Math.max(level[i], level[i + 1] || 0, level[i + 2] || 0, level[i - 1] || 0), want = Math.max(.5, Math.min(1, near / hush)), to = Math.min(p.length, (i + 1) * step); for(let k = i * step; k < to; k++){ g += (want - g) * (want > g ? .01 : .0006); p[k] *= g * up; } } }
+    const off = new OfflineAudioContext(1, p.length, rate), buf = off.createBuffer(1, p.length, rate), src = off.createBufferSource(); buf.copyToChannel(p, 0); src.buffer = buf; sharpen(off, src, off.destination, lift); src.start();
     const q = (await off.startRendering()).getChannelData(0); let peak = 0; for(const v of q) peak = Math.max(peak, Math.abs(v)); const fit = talk > .0002 && peak ? Math.min(4, .97 / peak) : 1;
     const out = new DataView(new ArrayBuffer(44 + q.length * 2)), say = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
     say(0, 'RIFF'); out.setUint32(4, 36 + q.length * 2, true); say(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); say(36, 'data'); out.setUint32(40, q.length * 2, true);
@@ -12912,7 +12925,7 @@
     if(callNow) return holdSay('End the call first.');
     if(!voiceEl){ voiceEl = new Audio(); voiceEl.preload = 'auto'; ['timeupdate', 'pause', 'play', 'ended'].forEach(k => voiceEl.addEventListener(k, ()=>{ if(k === 'ended' && voiceNow && voiceNow.ready) voiceNow.done = true; voicePaint(); })); }
     if(voiceNow && voiceNow.id === id && voiceNow.ready && !(voiceNow.done && !voiceNow.clear && voiceMade.has(id))){ if(from !== undefined) voiceEl.currentTime = from; else if(!voiceEl.paused) return voiceEl.pause(); if(voiceNow.done){ voiceNow.done = false; if(from === undefined) voiceEl.currentTime = 0; } return voiceEl.play().catch(()=>{}); }
-    soundFor('playback'); const now = voiceNow = { id, wait: true }; if(!voiceSound.has(id)) voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; if(!voiceSound.has(id)) voiceEl.play().catch(()=>{}); voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
+    soundFor('playback'); const now = voiceNow = { id, wait: true }; if(!voiceMade.has(id)){ voiceEl.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='; voiceEl.play().catch(()=>{}); } voicePaint(); // played inside the tap, so an iPhone lets the sound that comes next play
     // The words of the message come first, and the sound a little after, longer on a slow network: it's waited for.
     const m = askLog.find(x => voiceOf(x) && voiceId(x) === id), sent = m ? m.sent || m.at || (m.mail && (m.mail.first || m.mail.at)) || 0 : 0; let sound = null, no = 'This voice message is no longer here.';
     for(let i = 0; i < 40 && voiceNow === now && !sound; i++){
@@ -12921,16 +12934,37 @@
     }
     if(voiceNow !== now) return; if(!sound){ voiceNow = null; voicePaint(); return holdSay(no); }
     const go = async blob =>{ if(now.url) URL.revokeObjectURL(now.url); now.clear = blob.type === 'audio/wav'; now.url = URL.createObjectURL(blob); voiceEl.src = now.url; voiceEl.playbackRate = voiceRate; if(from) voiceEl.currentTime = from; now.ready = true; now.wait = now.done = false; await voiceEl.play(); };
-    const plain = ()=> go(new Blob([sound.data], { type: sound.type })), clear = voiceMade.get(id);
+    const plain = ()=> go(new Blob([sound.data], { type: sound.type })); let clear = voiceMade.get(id);
+    // Not made clear yet: it's done now, if that takes only a moment.
+    if(!clear && !sound.no){ const made = voiceClear(sound.data).then(b =>{ voiceMade.set(id, b); return b; }).catch(()=>{ sound.no = true; return null; }); clear = await Promise.race([made, new Promise(f => setTimeout(f, 1200))]); if(voiceNow !== now) return; }
     try{ await (clear ? go(clear) : plain()); }catch(e){ if(voiceNow === now && e.name === 'NotAllowedError') holdSay('It is ready. Tap play again.'); else if(voiceNow === now) try{ await plain(); }catch(err){ if(voiceNow === now){ voiceNow = null; holdSay("This phone can't play that voice message."); } } }
     voicePaint();
   }
+  const voiceLong = s => voiceEl && isFinite(voiceEl.duration) && voiceEl.duration > .5 ? voiceEl.duration : s;
+  // How much of it has been played: each bar fills as the dot passes over it.
+  function voiceFill(el, part, here){
+    const bars = el.querySelectorAll('.voice-wave i'), to = Math.max(0, Math.min(1, part)) * bars.length, dot = el.querySelector('.voice-dot');
+    bars.forEach((x, i) =>{ const f = Math.max(0, Math.min(1, to - i)), o = f ? (.42 + .58 * f).toFixed(2) : ''; if(x.style.opacity !== o) x.style.opacity = o; const on = f > 0; if(x.classList.contains('on') !== on) x.classList.toggle('on', on); });
+    if(dot){ dot.style.transform = `translateX(${(to / (bars.length || 1) * 100).toFixed(2)}%)`; dot.classList.toggle('here', !!here); }
+  }
+  // While one plays it's drawn with every picture of the screen. The phone gives the time only now and then, so between two of them it's worked out.
+  let voiceRun = 0;
+  function voiceMove(){
+    if(voiceRun || !voiceNow || !voiceNow.ready || voiceEl.paused) return; let base = voiceEl.currentTime, at = performance.now(), shown = base;
+    const draw = t =>{
+      const now = voiceNow; if(!now || !now.ready || now.done || voiceEl.paused || sheet !== 'ask'){ voiceRun = 0; return; }
+      const real = voiceEl.currentTime; let guess = base + Math.max(0, t - at) / 1000 * voiceEl.playbackRate; if(real !== base && Math.abs(real - guess) > .02){ const far = Math.abs(real - guess) > .35; base = far ? real : guess + (real - guess) * .1; at = t; guess = base; if(far) shown = real; } else if(Math.abs(real - guess) > .35){ base = guess = shown = real; at = t; }
+      shown = Math.max(shown, guess); const el = document.querySelector(`#askLog [data-voice="${now.id}"]`); if(el) voiceFill(el, shown / voiceLong(+el.dataset.s || 1), true); voiceRun = requestAnimationFrame(draw);
+    };
+    voiceRun = requestAnimationFrame(draw);
+  }
   function voicePause(){ if(voiceEl && !voiceEl.paused) voiceEl.pause(); }
   function voicePaint(){
+    voiceMove(); const moving = voiceRun && voiceNow ? voiceNow.id : '';
     document.querySelectorAll('#askLog .voice').forEach(el =>{
       const on = voiceNow && voiceNow.id === el.dataset.voice, s = +el.dataset.s || 1, at = on && voiceNow.ready && !voiceNow.done ? voiceEl.currentTime : 0, going = on && (voiceNow.wait || (voiceNow.ready && !voiceEl.paused && !voiceNow.done)), b = el.querySelector('.voice-go'), face = going ? 'pause' : 'play';
       if(b.dataset.face !== face){ b.dataset.face = face; b.innerHTML = talkIcon(TALK[face]); b.setAttribute('aria-label', `${going ? 'Pause' : 'Play'} voice message, ${clock(s)}`); }
-      el.classList.toggle('wait', !!(on && voiceNow.wait)); const bars = el.querySelectorAll('.voice-wave i'), n = at ? Math.ceil(at / s * bars.length) : 0; bars.forEach((x, i) => x.classList.toggle('on', i < n));
+      el.classList.toggle('wait', !!(on && voiceNow.wait)); if(el.dataset.voice !== moving) voiceFill(el, on && voiceNow.ready && !voiceNow.done ? at / voiceLong(s) : 0, on && voiceNow.ready && !voiceNow.done);
       el.classList.toggle('made', voiceMade.has(el.dataset.voice)); const t = el.querySelector('small'); t.innerHTML = going && voiceNow.ready ? `<button type="button" data-voice-rate="1" aria-label="Speed, ${voiceRate} times">${voiceRate}×</button>` : ''; t.append(clock(at ? Math.min(at, s) : s));
     });
   }
