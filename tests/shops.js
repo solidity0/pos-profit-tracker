@@ -351,10 +351,23 @@ const list = async p => ((await (await fetch(docs(p) + '?pageSize=300', { header
   await keys(sp, 700, 90); spot = await box(sp); check('...also when the sizes it gives are wrong', Math.abs(spot.form - safe) <= 1 && spot.top >= 0, JSON.stringify(spot));
   await keys(sp, 0); await sp.evaluate(()=> document.activeElement.blur()); await wait(150); spot = await box(sp); check('...and at the foot of the page again after', Math.abs(spot.form - await sp.evaluate(()=> innerHeight)) <= 1 && spot.top === 0, JSON.stringify(spot));
   await quiet(sp, 430); await wait(1700); spot = await box(sp); check('...in Safari too, when the size it gives stays small', Math.abs(spot.form - await sp.evaluate(()=> innerHeight)) <= 1 && spot.top === 0, JSON.stringify(spot)); await keys(sp, 0);
-  // Safari, as on the user's phone: the main screen stops at its address bar, but with a chat open it counts what is behind it too.
-  for(let i = 0; i < 4 && await sp.isVisible('#sheet'); i++){ await sp.click('#sheetClose'); await wait(400); } check('(back on the main screen)', !(await sp.isVisible('#sheet')));
-  await keys(sp, 674); await wait(2000); await keys(sp, 0); await wait(300);
-  await sp.click('#bellBtn'); await sp.click('[data-sheet="ask"]'); await keys(sp, 766); await wait(300); spot = await box(sp); check("the question box stays above Safari's address bar", spot.top === 0 && Math.abs(spot.form - 674) <= 1, JSON.stringify(spot)); await sp.screenshot({ path: path.join(OUT, 'ask-safari-bar.png') });
+  // Safari showing the page at 85%, as on the user's phone (390 x 844): the page is 459 wide, its scale at rest is .85, and what can be
+  // seen is given in the phone's measure or the page's. A Ledger on the Home Screen follows it.
+  {
+    const was = sp.viewportSize(), Z = 390 / 459; await sp.evaluate(()=> document.activeElement.blur());
+    const shown = async (tall, app) =>{ await sp.setViewportSize({ width: 459, height: Math.round(tall / Z) }); await sp.evaluate(app =>{ Object.defineProperty(screen, 'height', { configurable: true, get: () => 844 }); Object.defineProperty(screen, 'width', { configurable: true, get: () => 390 }); Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ' + (app ? 'Mobile/15E148' : 'Version/26.1 Mobile/15E148 Safari/604.1') }); }, app); };
+    const gives = async (h, own) =>{ await sp.evaluate(([h, own, Z]) =>{ const v = visualViewport, k = own ? 1 : Z, set = (n, x) => Object.defineProperty(v, n, { configurable: true, get: () => x }); set('scale', Z); set('width', 390 / k); set('height', h / k); v.dispatchEvent(new Event('resize')); }, [h, own, Z]); await wait(800); };
+    const foot = async () => Math.round((await box(sp)).form * Z); // in the phone's measure
+    for(const own of [true, false]){
+      const as = own ? "the phone's measure" : "the page's measure";
+      await shown(663, false); await gives(663, own); let f = await foot(); check(`Safari at 85%, in ${as}: the question box stays above the address bar`, Math.abs(f - 663) <= 2, String(f));
+      await shown(797, true); await gives(797, own); f = await foot(); check('...in the saved app it is at the foot of the screen', Math.abs(f - 797) <= 2, String(f));
+      await tapBox(sp, '#askBox'); await gives(469, own); f = await foot(); check("...while typing it is just above the phone's bar over the keyboard", f >= 395 && f <= 411, String(f)); if(own) await sp.screenshot({ path: path.join(OUT, 'ask-85-typing.png') });
+      await sp.evaluate(()=> document.activeElement.blur()); await gives(797, own); f = await foot(); check('...and back at the foot once the keyboard is closed', Math.abs(f - 797) <= 2, String(f));
+      await gives(469, own); f = await foot(); check('...also when it goes on giving the small size', Math.abs(f - 797) <= 2, String(f));
+    }
+    await sp.evaluate(()=>{ delete screen.height; delete screen.width; for(const n of ['scale', 'width', 'height']) delete visualViewport[n]; }); await sp.setViewportSize(was); await keys(sp, 0); await wait(300);
+  }
   await sp.evaluate(()=> Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) CriOS/142 Safari' })); await keys(sp, 766); spot = await box(sp); check('...and Chrome, which gives the right size, is left as it was', Math.abs(spot.form - 766) <= 1, JSON.stringify(spot)); await keys(sp, 0);
   await sp.evaluate(()=>{ delete navigator.userAgent; }); await sp.focus('#askBox');
   await keys(sp, 0); spot = await box(sp); check('...and the page is whole again when the keyboard closes', !/typing/.test(spot.typing) && spot.bottom >= await sp.evaluate(()=> innerHeight) && Math.abs(spot.form - spot.bottom) <= 1, JSON.stringify(spot));

@@ -4767,9 +4767,10 @@
   }
   // What the phone's keyboard covers is left out, so the card stays in the middle of the rest.
   function fitLock(){
-    const v = window.visualViewport, el = $('#lockScreen'); if(!v || el.hidden) return;
+    const el = $('#lockScreen'); if(!window.visualViewport || el.hidden) return;
+    const v = seen();
     const clear = keysTaken($('#lockInput'));
-    const keys = Math.max(clear ? window.innerHeight - clear : 0, Math.abs(v.scale - 1) < .02 && !atRest() ? window.innerHeight - v.height : 0, 0), top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
+    const keys = Math.max(clear ? window.innerHeight - clear : 0, !pinched() && !atRest() ? window.innerHeight - v.height : 0, 0), top = keys ? Math.min(keys, Math.max(0, v.pageTop)) : 0;
     el.style.setProperty('--lock-top', top + 'px'); el.style.setProperty('--lock-keys', keys - top + 'px');
   }
   if(window.visualViewport) ['resize', 'scroll'].forEach(e => visualViewport.addEventListener(e, fitLock));
@@ -12518,7 +12519,7 @@
   const holdRow = (k, label, icon, red) => `<button type="button" class="hold-act${red ? ' red' : ''}" data-hold="${escapeHtml(k)}">${icon ? ICON(icon) : ''}<span>${escapeHtml(label)}</span></button>`;
   function holdMenu(html, first){ const el = holdOn.el.querySelector('.hold-menu'), bar = !first && holdOn.el.querySelector('.hold-react'); if(bar) bar.remove(); el.innerHTML = html; holdPlace(); const b = el.querySelector('button'); if(b) b.focus({ preventScroll: true }); }
   // Where the message was, moved only as much as it takes for all of it to fit.
-  function holdPlace(){ const box = holdOn.el.querySelector('.hold-in'), z = +getComputedStyle(document.documentElement).getPropertyValue('--app-zoom') || 1, bar = box.querySelector('.hold-react'), at = holdOn.at, vh = window.visualViewport ? Math.max(visualViewport.height, innerHeight * .6) : innerHeight; box.style.left = `${at.left / z}px`; box.style.width = `${at.width / z}px`; box.style.top = `${Math.max(14, Math.min(at.top - (bar ? (bar.offsetHeight + 10) * z : 0), vh - box.offsetHeight * z - 16)) / z}px`; }
+  function holdPlace(){ const box = holdOn.el.querySelector('.hold-in'), z = +getComputedStyle(document.documentElement).getPropertyValue('--app-zoom') || 1, bar = box.querySelector('.hold-react'), at = holdOn.at, vh = window.visualViewport ? Math.max(seen().height, innerHeight * .6) : innerHeight; box.style.left = `${at.left / z}px`; box.style.width = `${at.width / z}px`; box.style.top = `${Math.max(14, Math.min(at.top - (bar ? (bar.offsetHeight + 10) * z : 0), vh - box.offsetHeight * z - 16)) / z}px`; }
   function holdFrame(copy, many, mine){
     const el = document.createElement('div'); el.className = 'hold'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Message options');
     el.innerHTML = `<div class="hold-in${mine ? ' mine' : ''}"><div class="hold-msg" aria-hidden="true" inert></div><div class="hold-menu"></div></div>`; if(copy) el.querySelector('.hold-msg').append(copy);
@@ -14215,57 +14216,53 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   let keysFor = null, keysSeen = false, keysBack = 0; // the box that was tapped, whether the phone has reported a keyboard since, and since when it says it is gone
   // (One that asks for desktop sites says it is a Mac, but no Mac has a touch screen that small.)
   const iphone = () => /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 500);
+  // Safari can show a page smaller or larger than its real size (its own page zoom, which a Ledger on the Home Screen follows too). The
+  // page is then wider or narrower than the phone, the scale it gives at rest is not 1, and the size of what can be seen may be given
+  // in the phone's measure and not the page's. So everything is turned into the page's measure first.
+  const shownAt = () =>{ const w = document.documentElement.clientWidth; return iphone() && w ? (innerWidth < innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) / w : 1; };
+  const pinched = () =>{ const s = window.visualViewport.scale || 1; return Math.min(Math.abs(s - 1), Math.abs(s / shownAt() - 1)) > .02; };
+  let measure = 1;
+  function seen(){
+    const v = window.visualViewport;
+    if(!iphone()) measure = 1; else if(!pinched() && v.width) measure = document.documentElement.clientWidth / v.width;
+    return { height: v.height * measure, offsetTop: v.offsetTop * measure, pageTop: v.pageTop * measure };
+  }
+  const phoneTall = () => Math.max(screen.width, screen.height) / shownAt();
   const inSafari = () => iphone() && !installed() && !/CriOS|FxiOS|EdgiOS|OPT\/|GSA\//.test(navigator.userAgent);
   const onIphone = () => iphone() && innerWidth < innerHeight;
   // Opened from the Home Screen there are no browser bars, so more of the screen is left. (It may not say that it is installed, but
   // then its name leaves out Safari, which every browser on an iPhone has in it.)
   const pageTall = () => document.documentElement.clientHeight; // the keyboard doesn't change this one
-  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - Math.max(pageTall(), ruler.offsetHeight) < 65));
+  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && phoneTall() - Math.max(pageTall(), ruler.offsetHeight) < 65 / shownAt()));
   // The screen with the browser's bars out, whatever the keyboard does or did: an iPhone can go on giving the size it had with the
   // keyboard open after it is closed, so a size that is too small for that is not believed while nothing is being typed.
   const ruler = document.createElement('div'); ruler.setAttribute('aria-hidden', 'true'); ruler.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none'; document.body.append(ruler);
-  const wholeTall = () => Math.max(ruler.offsetHeight, installed() ? Math.max(pageTall(), Math.max(screen.width, screen.height) - 65) : 0);
-  const tooSmall = h => h < wholeTall() - 120;
+  const wholeTall = () => Math.max(ruler.offsetHeight, installed() ? Math.max(pageTall(), phoneTall() - 65 / shownAt()) : 0);
+  const tooSmall = h => h < wholeTall() - 120 / shownAt();
   // Over the keyboard an iPhone puts a bar with arrows and a tick, in the saved app and in Safari, and leaves it out of the size it
   // gives. The box goes above that bar too.
   const KEY_BAR = 60;
   const aboveKeys = () =>{
-    const tall = Math.max(screen.width, screen.height), h = window.visualViewport.height;
-    if(!installed()) return Math.round(inSafari() && tooSmall(h) ? Math.min(tall * .41, h - KEY_BAR) : tall * .41);
-    return Math.round(tooSmall(h) ? h - KEY_BAR : wholeTall() - tall * .465);
+    const tall = phoneTall(), h = seen().height, bar = KEY_BAR / shownAt();
+    if(!installed()) return Math.round(inSafari() && tooSmall(h) ? Math.min(tall * .41, h - bar) : tall * .41);
+    return Math.round(tooSmall(h) ? h - bar : wholeTall() - tall * .465);
   };
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
     if(document.activeElement !== box || !box.matches(':focus')) return 0;
     // The box in use with the keyboard open counts however it came to be: by a tap, by the phone's own arrows, or from a button.
-    if(keysFor !== box){ if(!tooSmall(window.visualViewport.height)) return 0; keysFor = box; }
-    const small = tooSmall(window.visualViewport.height);
+    if(keysFor !== box){ if(!tooSmall(seen().height)) return 0; keysFor = box; }
+    const small = tooSmall(seen().height);
     if(small){ keysSeen = true; keysBack = 0; }
     // The whole size again: put away, unless it is only for a moment, as while the keyboard is still coming up.
     else if(keysSeen){ keysBack = keysBack || Date.now(); if(Date.now() - keysBack > 600){ keysFor = null; keysSeen = false; keysBack = 0; return 0; } }
     return aboveKeys();
   }
-  // With a chat open, Safari also counts what is behind its own address bar, and the question box ended up there. On the main screen
-  // it gives the right size, so the smallest it gave there (its bar fully out) is kept, and a chat is never taller than that.
-  let barsOut = null, barsSaw = 0;
-  const lowKey = () => 'ledger_safari_' + innerWidth;
-  function noteBars(){
-    const v = window.visualViewport, tall = Math.max(screen.width, screen.height);
-    if(!v || sheet || !inSafari() || !onIphone() || Math.abs(v.scale - 1) > .02 || v.height < tall * .72 || document.querySelector(TYPED_IN)){ barsSaw = 0; return; }
-    const was = barsLow(), now = Math.round(v.height), steady = now === barsSaw; barsSaw = now; if(!steady || (was && was <= now)) return; // (seen twice, so not while it is moving)
-    barsOut = { w: innerWidth, h: now }; try{ localStorage.setItem(lowKey(), now); }catch(e){}
-  }
-  function barsLow(){
-    if(!barsOut || barsOut.w !== innerWidth){ let h = 0; try{ h = Number(localStorage.getItem(lowKey())) || 0; }catch(e){} barsOut = { w: innerWidth, h }; }
-    return barsOut.h;
-  }
-  const clearOfBars = h => inSafari() && onIphone() ? Math.min(h, ruler.offsetHeight || h, barsLow() || h) : h;
-  // Neither is always said to have changed, so both are looked at now and then.
+  // The size isn't always said to have changed, so it is looked at now and then.
   let sizeWas = '';
   setInterval(()=>{
-    if(document.hidden || !window.visualViewport || !iphone()) return;
-    if(sheet !== 'ask') return noteBars();
-    const v = window.visualViewport, now = [v.height, v.offsetTop, innerHeight].join(); if(now !== sizeWas){ sizeWas = now; fitAsk(); }
+    if(document.hidden || !window.visualViewport || !iphone() || sheet !== 'ask') return;
+    const v = window.visualViewport, now = [v.height, v.offsetTop, v.scale, innerHeight].join(); if(now !== sizeWas){ sizeWas = now; fitAsk(); }
   }, 600);
   let tapAt = null;
   document.addEventListener('touchstart', e =>{ const t = e.touches && e.touches[0]; tapAt = t ? [t.clientX, t.clientY] : null; }, { passive: true });
@@ -14288,18 +14285,19 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // Installed, with nothing being typed: the whole screen, even when the phone still gives the size it had with the keyboard.
   const TYPED_IN = ':is(input, textarea, select, [contenteditable]):focus', atRest = () => installed() && !document.querySelector(TYPED_IN);
   function fitAsk(){
-    const v = window.visualViewport, el = $('#sheet'); if(!v) return;
+    const el = $('#sheet'); if(!window.visualViewport) return;
+    const v = seen();
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
     tallest = Math.max(tallest, document.documentElement.clientHeight, v.height);
     const on = document.activeElement, clear = sheet === 'ask' && on && on.matches('#askBox') ? keysTaken(on) : 0;
-    const typing = sheet === 'ask' && on === $('#askBox') && (clear > 0 || v.height < tallest - 120), was = el.classList.contains('typing');
+    const typing = sheet === 'ask' && on === $('#askBox') && (clear > 0 || v.height < tallest - 120 / shownAt()), was = el.classList.contains('typing');
     if(sheet !== 'ask'){ el.classList.remove('typing'); el.style.top = el.style.height = ''; return; }
-    if(!clear && v.scale && Math.abs(v.scale - 1) > .02) return; // pinched in: left as it is
+    if(!clear && pinched()) return; // pinched in: left as it is
     const low = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
     // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : clearOfBars(rest ? wholeTall() : v.height);
+    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? wholeTall() : v.height;
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
