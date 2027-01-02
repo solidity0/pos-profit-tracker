@@ -90,7 +90,8 @@
     <h2>9. Changes</h2>
     <p>We may update this policy. We'll change the date above, and for important changes we may ask business owners to accept the new version.</p>
   </div>
-  <footer>© 2026 Triumph Enterprise · Ledger · All rights reserved · <a href="terms.html">Terms of Use</a></footer>
+  <footer>© <span class="copyright-year">2026</span> Triumph Enterprise · Ledger · All rights reserved · <a href="terms.html">Terms of Use</a></footer>
 </main>
+<script>document.querySelectorAll(".copyright-year").forEach(el => el.textContent = new Date().getFullYear());</script>
 </body>
 </html>
