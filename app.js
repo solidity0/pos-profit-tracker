@@ -12759,7 +12759,7 @@
       const fresh = !askBusy && !askAt, brief = !askBusy && handBrief(); if(brief){ askLog = askLog.filter(m => !m.hand); askLog.push(brief); }
       if(!askBusy){ const wait = passedOn().map(n => n.id); if(fresh) askLog = askLog.filter(m => !wait.includes(m.msg)); passChat(); if(fresh) chatOffer(); }
       const end = askLog[askLog.length - 1]; if(fresh && !(end && (end.kept || end.hand || end.oldChat || (end.msg && passActs(end.msg)))) && countsReady && pendingReady && txReady) talkSay(talkPick(), role === 'owner' ? [ASK_START[0], 'Who owes me?', ASK_START[1]] : STAFF_START.slice(0, 2));
-      typoOpen(); $('#askOwn').addEventListener('pointerdown', e => e.preventDefault()); $('#askOwn').addEventListener('click', e =>{ const el = $('#askOwn'); if(e.target.closest('button') && el._back) el._back(); }); $('#askBox').addEventListener('input', typoTyped); $('#askBox').addEventListener('input', askTyped); $('#askBox').addEventListener('input', ()=>{ chatBack = ''; }); $('#askBox').addEventListener('input', ()=>{ growBox(); typingSay(); }); $('#askBox').addEventListener('blur', typingStop); ['input', 'click', 'keyup', 'blur', 'focus'].forEach(k => $('#askBox').addEventListener(k, tagDraw)); $('#askBox').addEventListener('keydown', tagKey);
+      lineBoxes(); typoOpen(); $('#askOwn').addEventListener('pointerdown', e => e.preventDefault()); $('#askOwn').addEventListener('click', e =>{ const el = $('#askOwn'); if(e.target.closest('button') && el._back) el._back(); }); $('#askBox').addEventListener('input', typoTyped); $('#askBox').addEventListener('input', askTyped); $('#askBox').addEventListener('input', ()=>{ chatBack = ''; }); $('#askBox').addEventListener('input', ()=>{ growBox(); typingSay(); }); $('#askBox').addEventListener('blur', typingStop); ['input', 'click', 'keyup', 'blur', 'focus'].forEach(k => $('#askBox').addEventListener(k, tagDraw)); $('#askBox').addEventListener('keydown', tagKey);
       $('#askBox').addEventListener('keydown', e =>{ if(e.defaultPrevented || e.isComposing) return; if(e.key === 'Backspace') return typoBack(e); if(e.key === 'Enter' && !e.shiftKey && !fingers()){ e.preventDefault(); $('#askForm').requestSubmit(); } });
       $('#askForm').addEventListener('submit', e =>{ e.preventDefault(); if(askEdit) return mailEditSave(); if(fileTray.length && chatWith) return filesSend(); let q = typoLast($('#askBox').value.trim()); const fixed = typoFixes, raw = typoRaw; typoSay([]); if(!chatWith) q = q.replace(/\s+/g, ' '); if(q && !askBusy){ $('#askBox').value = ''; growBox(); typingStop(); tagDraw(); const forLedger = tagAsk(q); q = chatWith ? tagFull(q) : forLedger || q; const rep = askReply, p = pad(), kept = p.replyTo || p.passTo; if(rep && !rep.mid && kept) kept.at = Date.now(); // it still goes to them, however long it took to type
         const mind = chatWith && mindOnly(forLedger, chatWith.to); if(mind){ tabGo(''); return ask(mind, null); }
@@ -14297,6 +14297,34 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     if(document.hidden || !window.visualViewport || !iphone() || sheet !== 'ask') return;
     const v = window.visualViewport, now = [v.height, v.offsetTop, v.scale, innerHeight].join(); if(now !== sizeWas){ sizeWas = now; fitAsk(); }
   }, 600);
+  // The up and down arrows an iPhone puts over its keyboard go to the box before or after the one in use, and with one box they do
+  // nothing. So there is a small unseen box on each side of this one: an arrow that lands in it is sent straight back, a line up or down.
+  let lineX = null;
+  function lineBoxes(){
+    const box = $('#askBox'); if(!box || !iphone() || box.previousElementSibling.matches('.line-key')) return;
+    [-1, 1].forEach(way =>{
+      const k = document.createElement('textarea'); k.className = 'line-key'; k.setAttribute('aria-hidden', 'true'); k.setAttribute('enterkeyhint', 'enter'); k.setAttribute('autocapitalize', 'sentences'); k.rows = 1;
+      k.addEventListener('focus', e =>{ const b = $('#askBox'), from = e.relatedTarget; if(!b) return; const at = from && from !== b ? null : lineFrom(b, way), put = ()=>{ b.focus({ preventScroll: true }); if(at !== null) b.setSelectionRange(at, at); lineShow(b); }; put(); setTimeout(()=>{ if(document.activeElement === k || (at !== null && document.activeElement === b && b.selectionStart !== at)) put(); }, 0); });
+      way < 0 ? box.before(k) : box.after(k);
+    });
+  }
+  // Where the writing wraps is found by laying the same words out in the same width.
+  function linePlace(box, use){
+    const like = getComputedStyle(box), m = document.createElement('div'), rest = document.createElement('span'), words = document.createTextNode('');
+    for(const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'lineHeight', 'textIndent', 'tabSize', 'paddingTop', 'paddingLeft', 'paddingRight', 'fontVariantNumeric', 'fontFeatureSettings']) m.style[k] = like[k];
+    Object.assign(m.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', boxSizing: 'border-box', width: box.clientWidth + 'px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', border: '0', height: 'auto' });
+    m.append(words, rest); box.parentElement.append(m);
+    try{ return use(at =>{ words.data = box.value.slice(0, at); rest.textContent = box.value.slice(at) || '.'; return { y: rest.offsetTop, x: rest.offsetLeft }; }); }finally{ m.remove(); }
+  }
+  function lineFrom(box, way){
+    const end = box.value.length, at = way < 0 ? box.selectionStart : box.selectionEnd;
+    return linePlace(box, place =>{
+      const here = place(at), x = lineX && lineX.at === at && lineX.text === box.value ? lineX.x : here.x; let best = null, far = 1e9, y = null;
+      for(let i = at + way; i >= 0 && i <= end; i += way){ const p = place(i); if(Math.abs(p.y - here.y) < 3) continue; if(y === null) y = p.y; if(Math.abs(p.y - y) > 3) break; const d = Math.abs(p.x - x); if(d < far){ far = d; best = i; } }
+      if(best === null) best = way < 0 ? 0 : end; lineX = { at: best, x, text: box.value }; return best;
+    });
+  }
+  function lineShow(box){ if(box.scrollHeight <= box.clientHeight + 2) return; const y = linePlace(box, place => place(box.selectionStart).y), one = parseFloat(getComputedStyle(box).lineHeight) || 20; if(y - 8 < box.scrollTop) box.scrollTop = y - 12; else if(y + one + 8 > box.scrollTop + box.clientHeight) box.scrollTop = y + one + 12 - box.clientHeight; }
   let tapAt = null;
   document.addEventListener('touchstart', e =>{ const t = e.touches && e.touches[0]; tapAt = t ? [t.clientX, t.clientY] : null; }, { passive: true });
   document.addEventListener('touchend', e =>{
@@ -14313,7 +14341,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   }
   // From a tap that asks for something to be typed.
   function typeHere(){ const box = $('#askBox'); if(!box) return; if(onIphone()) keysOpen(box); else box.focus(); }
-  document.addEventListener('focusout', e =>{ if(e.target === keysFor){ keysFor = null; keysSeen = false; setTimeout(()=>{ fitAsk(); fitLock(); }, 0); } });
+  document.addEventListener('focusout', e =>{ if(e.target === keysFor && !(e.relatedTarget && e.relatedTarget.matches('.line-key'))){ keysFor = null; keysSeen = false; setTimeout(()=>{ fitAsk(); fitLock(); }, 0); } });
   let tallest = 0, tallWide = 0;
   // Installed, with nothing being typed: the whole screen, even when the phone still gives the size it had with the keyboard.
   const TYPED_IN = ':is(input, textarea, select, [contenteditable]):focus', atRest = () => installed() && !document.querySelector(TYPED_IN);

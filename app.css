@@ -1686,6 +1686,7 @@
   .sheet[data-page="ask"]{ bottom: auto; padding-bottom: 0; box-shadow: 0 50vh 0 var(--bg); }
   .sheet[data-page="ask"] .sheet-in{ display: flex; flex-direction: column; min-height: 100%; } .sheet[data-page="ask"] #sheetBody{ display: flex; flex: 1; flex-direction: column; } .sheet[data-page="ask"] .ask-form{ margin-top: auto; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
   .sheet[data-page="ask"].typing .ask-form{ padding-bottom: 10px; }
+  .ask-form textarea.line-key{ position: absolute; left: 60px; bottom: 20px; flex: none; width: 1px; min-width: 0; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; opacity: 0; pointer-events: none; font-size: 16px; resize: none; }
   #askBox{ display: block; box-sizing: border-box; height: 48px; max-height: 158px; margin: 0; padding: 12px 16px; line-height: 1.35; resize: none; overflow-y: hidden; scrollbar-width: thin; } #askBox.full{ overflow-y: auto; } .ask-form > button[type="submit"]{ align-self: flex-end; }
   .ask-form textarea{ flex: 1; min-width: 0; min-height: 48px; border: 1.5px solid var(--line-soft); border-radius: 24px; background: var(--surface); color: var(--text); font: 500 16px 'Inter', sans-serif; text-align: left; }
   .ask-form button{ display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: none; border-radius: 24px; background: var(--text); color: var(--surface); cursor: pointer; } .ask-form svg{ width: 21px; height: 21px; }
