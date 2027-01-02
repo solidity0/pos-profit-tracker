@@ -6031,6 +6031,8 @@
       const was = countFormKey ? JSON.parse(countFormKey) : [], now = JSON.parse(key);
       const samePlace = was.slice(0, 4).join() === now.slice(0, 4).join(), samePrefill = samePlace && was[5] === now[5];
       if(samePlace) document.querySelectorAll('#countFields input').forEach(i => { kept[i.dataset.key] = i.value; });
+      // A box being typed in stays the one typed in, at the same place: or else the rest of the figure would go nowhere.
+      const on = document.activeElement, writing = samePlace && on && on.matches('#countFields input') ? { key: on.dataset.key, text: on.value, at: [on.selectionStart, on.selectionEnd] } : null;
       countFormKey = key;
       // Nothing is filled in for them: every figure has to be counted, not carried over from the last report.
       const typed = saved || samePlace ? null : typedAll()[`${day} ${countPart}`], start = typed ? typed.boxes : {};
@@ -6082,6 +6084,7 @@
         i.value = i.dataset.key in kept && (samePrefill || kept[i.dataset.key] !== '') ? kept[i.dataset.key] : (v || v === 0) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
       });
       $('#countForm').dataset.typed = typed ? '1' : '';
+      const go = writing && countInput(writing.key); if(go && go.checkVisibility()){ go.focus({ preventScroll: true }); if(go.value === writing.text) go.setSelectionRange(...writing.at); }
     }
     // Reports are saved in order, and an Afternoon or Evening only on its day: what was logged and owed by
     // then can't be worked out later.
