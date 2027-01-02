@@ -14275,8 +14275,9 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   const tooSmall = h => h < wholeTall() - 120 / shownAt();
   // Over the keyboard an iPhone puts a bar with arrows and a tick, in the saved app and in Safari, and Safari its address. The size it
   // gives ends above both, so the box goes right there. Until it gives one, the place is worked out from the size of the phone.
+  const keysGiven = () =>{ const tall = phoneTall(), h = seen().height; return h > tall * .25 && h < tall * .62; }; // (no keyboard leaves more than that, or less)
   const aboveKeys = () =>{
-    const tall = phoneTall(), h = seen().height, real = h > tall * .25 && h < tall * .62; // (no keyboard leaves more than that, or less)
+    const tall = phoneTall(), h = seen().height, real = keysGiven();
     if(!installed()) return Math.round(inSafari() && real ? h : tall * .41);
     return Math.round(real ? h : wholeTall() - tall * .465);
   };
@@ -14357,8 +14358,9 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const low = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
-    // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? wholeTall() : v.height;
+    // An iPhone can move the page up while someone types, as when words are selected, or by the whole height of the keyboard when the box is tapped. The chat moves along with it, at its top and at its foot, so the box stays
+    // right over the keyboard. Only while the sizes the phone gives can't be right does the foot stay where it was worked out to be.
+    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), most = keysGiven() ? Math.max(0, Math.max(wholeTall(), pageTall()) - clear) : clear / 3, top = clear ? Math.min(Math.max(0, v.offsetTop), most) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - (keysGiven() ? 0 : top) : rest ? wholeTall() : v.height;
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
