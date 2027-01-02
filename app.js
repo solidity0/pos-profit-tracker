@@ -14239,13 +14239,12 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   const ruler = document.createElement('div'); ruler.setAttribute('aria-hidden', 'true'); ruler.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none'; document.body.append(ruler);
   const wholeTall = () => Math.max(ruler.offsetHeight, installed() ? Math.max(pageTall(), phoneTall() - 65 / shownAt()) : 0);
   const tooSmall = h => h < wholeTall() - 120 / shownAt();
-  // Over the keyboard an iPhone puts a bar with arrows and a tick, in the saved app and in Safari, and leaves it out of the size it
-  // gives. The box goes above that bar too.
-  const KEY_BAR = 60;
+  // Over the keyboard an iPhone puts a bar with arrows and a tick, in the saved app and in Safari, and Safari its address. The size it
+  // gives ends above both, so the box goes right there. Until it gives one, the place is worked out from the size of the phone.
   const aboveKeys = () =>{
-    const tall = phoneTall(), h = seen().height, bar = KEY_BAR / shownAt();
-    if(!installed()) return Math.round(inSafari() && tooSmall(h) ? Math.min(tall * .41, h - bar) : tall * .41);
-    return Math.round(tooSmall(h) ? h - bar : wholeTall() - tall * .465);
+    const tall = phoneTall(), h = seen().height, real = h > tall * .25 && h < tall * .62; // (no keyboard leaves more than that, or less)
+    if(!installed()) return Math.round(inSafari() && real ? h : tall * .41);
+    return Math.round(real ? h : wholeTall() - tall * .465);
   };
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
