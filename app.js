@@ -14212,18 +14212,36 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   // An iPhone can give wrong sizes, or none, once its keyboard is open (Safari since iOS 26). So there the part that is surely
   // clear of the keyboard and of Safari's own bar is worked out from the screen, and used from the moment the box is tapped,
   // before the keyboard comes: the box is already in view, so Safari has no reason to push the page up either.
-  let keysFor = null, keysSeen = false; // the box that was tapped, and whether the phone has reported a keyboard since
-  const onIphone = () => /iPhone|iPod/.test(navigator.userAgent) && innerWidth < innerHeight;
+  let keysFor = null, keysSeen = false, keysBack = 0; // the box that was tapped, whether the phone has reported a keyboard since, and since when it says it is gone
+  // (One that asks for desktop sites says it is a Mac, but no Mac has a touch screen that small.)
+  const iphone = () => /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 500);
+  const onIphone = () => iphone() && innerWidth < innerHeight;
   // Opened from the Home Screen there are no browser bars, so more of the screen is left. (It may not say that it is installed, but
   // then its name leaves out Safari, which every browser on an iPhone has in it.)
   const pageTall = () => document.documentElement.clientHeight; // the keyboard doesn't change this one
-  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - pageTall() < 65));
-  const aboveKeys = () =>{ const tall = Math.max(screen.width, screen.height); return Math.round(installed() ? pageTall() - tall * .465 : tall * .41); };
+  const installed = () => onIphone() && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (!/Safari/.test(navigator.userAgent) && Math.max(screen.width, screen.height) - Math.max(pageTall(), ruler.offsetHeight) < 65));
+  // The screen with the browser's bars out, whatever the keyboard does or did: an iPhone can go on giving the size it had with the
+  // keyboard open after it is closed, so a size that is too small for that is not believed while nothing is being typed.
+  const ruler = document.createElement('div'); ruler.setAttribute('aria-hidden', 'true'); ruler.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none'; document.body.append(ruler);
+  const wholeTall = () => Math.max(ruler.offsetHeight, installed() ? Math.max(pageTall(), Math.max(screen.width, screen.height) - 65) : 0);
+  const tooSmall = h => h < wholeTall() - 120;
+  // Over the keyboard an iPhone puts a bar with arrows and a tick, in the saved app and in Safari, and leaves it out of the size it
+  // gives. The box goes above that bar too.
+  const KEY_BAR = 60;
+  const aboveKeys = () =>{
+    const tall = Math.max(screen.width, screen.height), h = window.visualViewport.height;
+    if(!installed()) return Math.round(tooSmall(h) ? Math.min(tall * .41, h - KEY_BAR) : tall * .41);
+    return Math.round(tooSmall(h) ? h - KEY_BAR : wholeTall() - tall * .465);
+  };
   function keysTaken(box){
     if(!box || !onIphone()) return 0;
-    if(document.activeElement !== box || keysFor !== box || !box.matches(':focus')) return 0;
-    const v = window.visualViewport, small = v.height < Math.max(tallest, document.documentElement.clientHeight) - 120;
-    if(small) keysSeen = true; else if(keysSeen){ keysFor = null; keysSeen = false; return 0; } // it was there, and has been put away
+    if(document.activeElement !== box || !box.matches(':focus')) return 0;
+    // The box in use with the keyboard open counts however it came to be: by a tap, by the phone's own arrows, or from a button.
+    if(keysFor !== box){ if(!tooSmall(window.visualViewport.height)) return 0; keysFor = box; }
+    const small = tooSmall(window.visualViewport.height);
+    if(small){ keysSeen = true; keysBack = 0; }
+    // The whole size again: put away, unless it is only for a moment, as while the keyboard is still coming up.
+    else if(keysSeen){ keysBack = keysBack || Date.now(); if(Date.now() - keysBack > 600){ keysFor = null; keysSeen = false; keysBack = 0; return 0; } }
     return aboveKeys();
   }
   let tapAt = null;
@@ -14237,7 +14255,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   }, { passive: false });
   function keysOpen(box){
     if(document.activeElement === box) box.blur(); // left behind by a keyboard that was put away: focus alone would not bring it back
-    keysFor = box; keysSeen = false; const at = box.value.length; box.focus({ preventScroll: true }); try{ box.setSelectionRange(at, at); }catch(err){}
+    keysFor = box; keysSeen = false; keysBack = 0; const at = box.value.length; box.focus({ preventScroll: true }); try{ box.setSelectionRange(at, at); }catch(err){}
     fitAsk(); fitLock(); watchKeys();
   }
   // From a tap that asks for something to be typed.
@@ -14245,7 +14263,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   document.addEventListener('focusout', e =>{ if(e.target === keysFor){ keysFor = null; keysSeen = false; setTimeout(()=>{ fitAsk(); fitLock(); }, 0); } });
   let tallest = 0, tallWide = 0;
   // Installed, with nothing being typed: the whole screen, even when the phone still gives the size it had with the keyboard.
-  const atRest = () => installed() && !document.querySelector(':is(input, textarea, select, [contenteditable]):focus');
+  const TYPED_IN = ':is(input, textarea, select, [contenteditable]):focus', atRest = () => installed() && !document.querySelector(TYPED_IN);
   function fitAsk(){
     const v = window.visualViewport, el = $('#sheet'); if(!v) return;
     if(innerWidth !== tallWide){ tallWide = innerWidth; tallest = 0; }
@@ -14258,7 +14276,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
     // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const rest = !clear && atRest(), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? pageTall() : v.height;
+    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? wholeTall() : v.height;
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
@@ -14269,7 +14287,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   let keysTimer = null, keysUntil = 0;
   function watchKeys(){
     const v = window.visualViewport; if(!v) return;
-    const size = () => [v.height, v.offsetTop, v.pageTop, v.scale].join(); let was = '', gone = 0;
+    const size = () => [v.height, v.offsetTop, v.pageTop, v.scale, !!document.querySelector(TYPED_IN), keysBack && Date.now() - keysBack > 600].join(); let was = '', gone = 0;
     keysUntil = Date.now() + 1500; clearInterval(keysTimer);
     keysTimer = setInterval(()=>{
       const typing = [$('#askBox'), $('#lockInput')].includes(document.activeElement);
