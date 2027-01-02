@@ -130,6 +130,7 @@
     { id: 'r6', label: '1,000,000 and above' }
   ];
 
+  const yearShow = ()=> document.querySelectorAll('.copyright-year').forEach(el => el.textContent = new Date().getFullYear()); yearShow();
   $('#todayLabel').textContent = new Date().toLocaleDateString('en-NG', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 
   const sunIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.5M12 19v2.5M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2.5 12H5M19 12h2.5M4.2 19.8L6 18M18 6l1.8-1.8"/></svg>';
@@ -3810,7 +3811,7 @@
     const nowDate = new Date().toDateString();
     if(nowDate !== lastKnownDate){
       lastKnownDate = nowDate;
-      $('#todayLabel').textContent = new Date().toLocaleDateString('en-NG', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+      yearShow(); $('#todayLabel').textContent = new Date().toLocaleDateString('en-NG', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
     }
     // Re-render periodically so the delete lock on log entries takes effect
     // even if the user hasn't interacted with the app since logging a transaction.
@@ -9799,7 +9800,9 @@
     s = put(put(s, new RegExp(`(₦[\\d,.]*\\d (?:is|should be|must be|=) (?:now |only |just )?)${n}${MONEY_AFTER}`, 'gi')), new RegExp(`(₦[\\d,.]*\\d,? (?:and |but )?(?:not|instead of) )${n}${MONEY_AFTER}`, 'gi'));
     return s.replace(new RegExp(`(\\b)(\\d{2,3})(?=\\s*(?:-|–|to)\\s*₦\\d)`, 'g'), (all, a, v, i) => /₦[\d,.]*$/.test(s.slice(0, i)) ? all : `₦${v}`).replace(/(₦[\d,]*\d)\s*[-–]\s*(?=₦\d)/g, '$1 to ');
   };
-  const noteTidy = text => smallMoney(text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(/[^.!?”")]$/, '$&.'));
+  // An emoji ends a message by itself, with no full stop after it.
+  const NO_STOP = /[^.!?”")\p{Extended_Pictographic}\p{RI}\p{EMod}\ufe0f\u20e3\u{E007F}]$/u;
+  const noteTidy = text => smallMoney(text.replace(/(^|[^₦\d,.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,]*\s+(?:customers?|people|times|transactions?|pieces?)\b)/g, '$1₦$2').replace(/\b(has|have) not (?:yet )?collected( yet)?(?=[.!]?$)/i, '$1 not collected their cash yet').replace(NO_STOP, '$&.'));
   // The first line of a note says whose it is.
   const lineHtml = l => l.includes('\n') ? `<b class="note-by">${escapeHtml(l.split('\n')[0])}</b>${escapeHtml(l.split('\n').slice(1).join(' '))}` : escapeHtml(l);
   const handAt = ms => dayKey(new Date(ms)) === dayKey(new Date()) ? logTimeFormat.format(new Date(ms)) : stampText(ms);
@@ -10074,7 +10077,7 @@
       if(form === 'to') return `Please ${t.replace(/^please\s+/i, '').replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()).replace(/^(not to|not|never to)\s+/i, m => /^never/i.test(m) ? 'never ' : 'do not ').replace(/^don't\s+/i, 'do not ')}`;
       if(form === 'about') return /^(you|I)\b/i.test(t) ? cap(polite(t)) : /\s(you|I|we)\s/i.test(t) ? `Remember ${t}` : `This is about ${t}`;
       return cap(polite(t));
-    }).map(t => t.replace(/([^.!?])$/, '$1.'));
+    }).map(t => t.replace(/[)”"]$/, '$&.').replace(NO_STOP, '$&.'));
     if(list.length > 1 && /^(if|when|whenever|once|before|after|as soon as)\b/i.test(list[0])) list.splice(0, 2, list[0].replace(/\.$/, ', ') + list[1].replace(/^Please/, 'please'));
     const named = passNames(list.join(' '));
     return noteTidy(named).replace(/\b(to|in|into|from|on) (the )?pending\b/g, '$1 $2Pending').replace(new RegExp(`\\b(${REMIND_DAYS.join('|')})\\b`, 'g'), c => c[0].toUpperCase() + c.slice(1)).replace(/\bdaily reports?\b/gi, m => /s$/i.test(m) ? 'Daily Reports' : 'Daily Report').replace(/\s+/g, ' ').trim();

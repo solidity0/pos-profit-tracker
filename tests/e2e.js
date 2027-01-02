@@ -1194,10 +1194,13 @@ function sideAware(p){
   // ---------- legal pages + copyright ----------
   const L = await ctx(b, 'legal'); const lp = L.p;
   await lp.goto(emu.WEB + '/terms.html');
+  const year = new Date().getFullYear(), yearAt = ()=> lp.textContent('footer');
+  check('Terms of Use has this year at the bottom', (await yearAt()).startsWith(`© ${year} Triumph Enterprise`), await yearAt());
   check('Terms of Use page names the operator and contact', /Terms of Use/.test(await lp.textContent('h1')) && /Triumph Enterprise/.test(await lp.textContent('body')) && !!(await lp.$('a[href="mailto:victoryuweribe25@gmail.com"]')) && !/\[Operator name\]|\[contact email\]/.test(await lp.textContent('body')));
   await lp.goto(emu.WEB + '/privacy.html');
+  check('Privacy Policy has this year too', (await yearAt()).startsWith(`© ${year} Triumph Enterprise`), await yearAt());
   check('Privacy Policy page loads', /Privacy Policy/.test(await lp.textContent('h1')) && /NDPA|Nigeria Data Protection/.test(await lp.textContent('body')));
-  check('copyright shows in the app footer', /© 2026 Triumph Enterprise · Ledger · All rights reserved/.test(await op.textContent('#appWrap .legal-footer')));
+  check('copyright shows in the app footer', (await op.textContent('#appWrap .legal-footer')).includes(`© ${year} Triumph Enterprise · Ledger · All rights reserved`));
   await L.c.close();
 
   // ---------- calculator from the sign-in screen ----------
