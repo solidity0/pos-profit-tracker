@@ -5570,7 +5570,9 @@
   const PART_FROM = { opening: 390, afternoon: 720, evening: 1080, closing: 1320 };
   const minuteNow = () =>{ if(new URLSearchParams(location.search).get('emulator') === '1') return Number(localStorage.getItem('ledger_test_minute') || 1440); const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
   const partEarly = (day, part) => day === dayKey(new Date()) && part in PART_FROM && minuteNow() < PART_FROM[part];
-  const partShut = (day, part) => role !== 'owner' && partEarly(day, part);
+  // The owner can open one early for staff, for a day they close sooner. It's kept with the day's reports.
+  const openedEarly = (day, part) => ((counts[day] || {}).opened || {})[part] || null;
+  const partShut = (day, part) => role !== 'owner' && partEarly(day, part) && !openedEarly(day, part);
   const partsIn = c => PARTS.filter(p => c && c[p]);
   // The report saved on top of this one, if any. It is measured from this one, so that one has to be deleted first.
   function reportOver(day, part){
@@ -5999,10 +6001,11 @@
     if(locks.length) countLockTimer = setTimeout(renderCount, Math.max(0, Math.min(...locks) - Date.now()) + 50);
     const shut = !saved && partShut(day, countPart), showForm = (!saved && !shut) || countEditing;
     $('#countPart').querySelectorAll('button').forEach(b =>{
-      const r = c[b.dataset.val], when = r ? stampText(r.firstAtMs || r.atMs).split(' · ') : [partShut(day, b.dataset.val) ? 'Opens' : 'Usually', PART_USUAL[b.dataset.val]];
+      const r = c[b.dataset.val], when = r ? stampText(r.firstAtMs || r.atMs).split(' · ') : !partEarly(day, b.dataset.val) ? ['Usually', PART_USUAL[b.dataset.val]] : openedEarly(day, b.dataset.val) ? ['Opened', 'early'] : ['Opens', PART_USUAL[b.dataset.val]];
       b.classList.toggle('active', b.dataset.val === reportOf(countPart)); b.classList.toggle('shut', !r && partShut(day, b.dataset.val));
       b.innerHTML = `${PART_NAMES[b.dataset.val]}<small>${when.map(w => `<span>${w}</span>`).join(' ')}</small>`;
     });
+    renderOpenEarly(day, c);
     $('#countForm').style.display = showForm ? '' : 'none';
     // Rebuild the boxes only when what they're for changes, so typing is never wiped.
     const terminals = countTerminals(saved);
@@ -6079,7 +6082,7 @@
       : before ? `What you have right now. It's compared with ${PART_NAMES[before]}.`
       : countPart === 'opening' ? 'What you had before the first transaction of the day.' : 'What you have right now.';
     if(showForm && !blocked && !saved && $('#countForm').dataset.typed) $('#countHint').textContent = `These are the figures you typed earlier. ${name} is not saved yet, so check each one. ${logged || handed || isHandover(countPart) ? $('#countHint').textContent : ''}`.trim();
-    if(showForm && !saved && !blocked && partEarly(day, countPart)) $('#countHint').textContent = `It's not ${PART_USUAL[countPart]} yet, so check that you mean ${name}. ${$('#countHint').textContent}`;
+    if(showForm && !saved && !blocked && partEarly(day, countPart) && !openedEarly(day, countPart)) $('#countHint').textContent = `It's not ${PART_USUAL[countPart]} yet, so check that you mean ${name}. ${$('#countHint').textContent}`;
     // Left alone between its two taps, unless it's now for the other part or day.
     const saveBtn = $('#countSaveBtn'), saveFor = day + countPart;
     if(saveBtn.dataset.armed !== '1' || saveBtn.dataset.for !== saveFor){
@@ -6092,6 +6095,22 @@
     renderCountResult();
     renderCountSummary();
   }
+  // For the owner, on a shift whose time hasn't come: a switch that lets staff save it now.
+  function renderOpenEarly(day, c){
+    const part = countPart, by = openedEarly(day, part), show = role === 'owner' && partEarly(day, part) && !c[part] && !partAfter(c, part);
+    $('#countOpen').style.display = show ? '' : 'none';
+    if(!show) return;
+    $('#countOpenOn').checked = !!by;
+    $('#countOpenLabel').textContent = `Open ${PART_NAMES[part]} early for staff`;
+    $('#countOpenHint').textContent = by ? `Staff can save ${PART_NAMES[part]} now. Opened by ${nameFor(by.by)} at ${stampText(by.atMs).split(' · ')[1]}.` : `Staff can save ${PART_NAMES[part]} from ${PART_USUAL[part]}. Closing sooner today? Switch this on.`;
+  }
+  $('#countOpenOn').addEventListener('change', ()=>{
+    const day = countDay(), part = countPart, on = $('#countOpenOn').checked;
+    if(role !== 'owner' || !partEarly(day, part)) return renderCount();
+    logActivity('settings', `${PART_NAMES[part]} ${on ? 'opened early for staff' : 'set back to ' + PART_USUAL[part]} · ${dayText(day)}`);
+    fb.setDoc(bdoc('counts', day), { day, opened: { [part]: on ? { by: currentUser.uid, atMs: Date.now() } : fb.deleteField() }, updatedBy: currentUser.uid, updatedAt: fb.serverTimestamp() }, { merge: true })
+      .catch(err =>{ cashStatus('#countStatus', 'Not changed: ' + err.message, 'error'); renderCount(); });
+  });
   // The heading and Past reports. Transactions logged later can change these too.
   function renderCountSummary(){
     renderMoves(); renderCapital();
@@ -6357,6 +6376,23 @@
       if(!over) return `<button class="pdfbtn count-del" data-part="${part}" type="button">Delete ${name}</button><div class="hint count-lock">Can be edited or deleted until ${until}.</div>`;
       return `<div class="hint count-lock">Can be edited until ${until}.${reportOpen(counts[over.day][over.part]) ? ` To delete it, delete ${over.day === day ? '' : dayText(over.day) + ', '}${PART_NAMES[over.part]} first.` : ''}</div>`;
     };
+    // Every edit, latest first, with each figure it changed. Only the owner sees it.
+    const historyHtml = (x, r) =>{
+      const list = x.changes || (x.firstBy ? [{ by: x.by, atMs: x.atMs }] : []);
+      if(role !== 'owner' || !list.length) return '';
+      const row = (label, a, b, cls) => line(label, `<s>${a === null ? 'Not there' : fmt(a)}</s> → ${b === null ? 'Removed' : fmt(b)}`, cls);
+      return `<div class="count-box edit-history"><div class="count-group-head"><span>Edit history</span><strong>${list.length} edit${list.length === 1 ? '' : 's'}</strong></div>` + list.map((ch, i) =>{
+        const next = list[i + 1], to = next ? next.from : r.total, was = ch.was, now = next ? next.was : x, rows = [];
+        if(was && now){
+          const of = (t, id) => { const f = t.terminals.find(y => y.id === id); return f ? f.amount : null; };
+          was.terminals.concat(now.terminals.filter(t => of(was, t.id) === null)).forEach(t =>{ const a = of(was, t.id), b = of(now, t.id); if(a !== b) rows.push(row(t.name, a, b)); });
+          if(was.cash !== now.cash) rows.push(row('Cash at hand', was.cash, now.cash));
+          if((was.pending || 0) !== (now.pending || 0)) rows.push(row('Pending', was.pending || 0, now.pending || 0));
+        }
+        const total = ch.from === undefined || ch.from === to ? '' : row('Total', ch.from, to, 'total');
+        return `<div class="edit-it"><div class="owed-meta"><b>Edited by ${escapeHtml(nameFor(ch.by))}</b> · ${stampText(ch.atMs)}</div>${rows.join('')}${total}${was && now ? (rows.length ? '' : '<div class="hint">Saved again with the same figures.</div>') : '<div class="hint">Only the total was kept for this edit.</div>'}</div>`;
+      }).reverse().join('') + '</div>';
+    };
     const reportHtml = part =>{
       const x = c[part], r = countCompare(day, part), name = PART_NAMES[part], taken = isHandover(part), v = verdictOf(day, part);
       let html = taken ? '<div class="handover-title">Handover</div>' : '';
@@ -6393,7 +6429,7 @@
       return html + '<div class="count-box">' + x.terminals.map(t => line(t.name, fmt(t.amount) + moved(t.id, t.amount))).join('')
         + line('Cash at hand', fmt(x.cash) + (old ? small(money2(x.cash - old.cash)) : '')) + (cashPartsOf(x).length > 1 ? cashLine(x) : '')
         + line('Pending', fmt(r.pending), 'owed') + line(name + ' total', fmt(r.total), 'total') + capitalLine(r.total, x)
-        + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>`
+        + `<div class="owed-meta logged-by">${taken ? 'Taken over' : 'Logged'} by ${escapeHtml(nameFor(loggerOf(x)))} · ${stampText(x.firstAtMs || x.atMs)}${x.firstBy && role !== 'owner' ? `<br>Edited by ${escapeHtml(nameFor(x.by))} · ${stampText(x.atMs)}` : ''}</div></div>` + historyHtml(x, r)
         + (reportOpen(x) ? `<button class="pdfbtn" id="${taken ? 'countEditToBtn' : 'countEditBtn'}" type="button">Edit ${name}${taken ? '' : ' report'}</button>${deleteHtml(part, x, name + (taken ? '' : ' report'))}`
           : `<div class="hint count-lock">${lockedText()}</div>`);
     };
@@ -6460,7 +6496,7 @@
     const data = { cash: money2(cashEntered().reduce((a, n)=> a + n, 0)), cashParts: cashEntered(), terminals, by: currentUser.uid, atMs: Date.now() };
     // A correction keeps who logged it first, and when.
     if(c[part]) Object.assign(data, { firstBy: c[part].firstBy || c[part].by, firstAtMs: c[part].firstAtMs || c[part].atMs,
-      changes: (c[part].changes || (c[part].firstBy ? [{ by: c[part].by, atMs: c[part].atMs, from: countCompare(day, part).total }] : [])).concat({ by: data.by, atMs: data.atMs, from: countCompare(day, part).total }) });
+      changes: (c[part].changes || (c[part].firstBy ? [{ by: c[part].by, atMs: c[part].atMs, from: countCompare(day, part).total }] : [])).concat({ by: data.by, atMs: data.atMs, from: countCompare(day, part).total, was: { cash: c[part].cash, cashParts: cashPartsOf(c[part]), terminals: c[part].terminals, pending: c[part].pending || 0 } }) });
     fillReport(data, day, part, c, before);
     const asked = JSON.stringify([day, part, data.terminals, data.cashParts]), doubt = doubted === asked ? '' : countDoubts(day, part, data);
     if(doubt){ doubted = asked; doubts.push({ day, part, text: doubt, asked }); return showDoubt(doubt); }
@@ -8276,7 +8312,7 @@
       [/ (paid back|pay back|paying back|paid me|repaid|has paid|paid their|paid his|paid her|paid in full|paid) /, 'Record what was paid back:', ['Open Pending and find the customer.', 'Tap Paid in full, then tap again. For less than all of it, use Part payment.']],
       [/ (lend|borrow|loan|on credit|credit|give (him|her|them|a customer|customer|cash|money)|gave (him|her|them|cash|money)) /, 'For money a customer will pay back:', [wait, 'Open Pending and tap Add a customer who owes.', 'Enter the name, the amount and the date given. A phone number and a pay-back date help.']],
       [/ (more money|collected more|raise|increase|lower|reduce|correct|change|edit|wrong).*(debt|pending|owe|owes|owed|customer) /, 'Correct an entry in Pending:', ['Open Pending, find the customer and tap Edit.', 'Change it and tap Save changes.', 'Ledger asks if the money moved today. Answer that carefully: the next report depends on it.']],
-      [/ (cant|cannot|can not|unable|not able|why|when) .*(save|enter|open|add|log).* (morning|afternoon|evening|night|reports?|shift)( |$)/, 'Each Daily Report opens at its own time:', ['Morning from 6:30 am, Afternoon from 12 pm, Evening from 6 pm and Night from 10 pm.', role === 'owner' ? 'Staff can save one from its time on. You can save one at any time.' : 'You can save one from its time on. Only the owner can save it earlier.', 'Each save goes into the one shift that is picked, and no other.']],
+      [/ (cant|cannot|can not|unable|not able|why|when) .*(save|enter|open|add|log).* (morning|afternoon|evening|night|reports?|shift)( |$)/, 'Each Daily Report opens at its own time:', ['Morning from 6:30 am, Afternoon from 12 pm, Evening from 6 pm and Night from 10 pm.', role === 'owner' ? 'Staff can save one from its time on. To let them save one sooner, pick it in Daily Reports and switch on Open early for staff. You can save one at any time.' : 'You can save one from its time on. Closing sooner? Ask the owner to open it early.', 'Each save goes into the one shift that is picked, and no other.']],
       [/ (report|count) .*(locked|edit|change|correct|wrong|mistake|delete|remove)|(edit|change|correct|wrong|mistake|unlock|delete|remove).* (report|count) /, 'Correct a Daily Report:', [role === 'owner' ? 'Open Daily Reports, pick the report and tap Edit, or Delete under it.' : 'Open Daily Reports, pick the report and tap Edit.', role === 'owner' ? 'You can do that for 2 hours after it was first saved.' : 'You can do that for 10 minutes after it was first saved. After that, the owner has up to 2 hours.', "If it's locked, tell the owner. Don't change the next report to make up for it."]],
       [/ (take over|taking over|handover|hand over|shift|change staff|closing for the day|leaving) /, 'Hand over to the next person:', ['Whoever is leaving logs every transaction, then saves the report.', 'Whoever takes over signs in, opens Daily Reports and taps Taking over? Enter what you have.', 'They count again, so both counts are kept.']],
       [/ (short|shortage|not balance|not balancing|missing|incomplete|money is less) /, 'When a report is short:', ['Count the cash again, and check the balance on each terminal.', 'Log any transaction that was missed.', 'Check Pending: was cash given out, or a debt paid, that nobody wrote down?', 'Read What may have happened under the report.', "Still short? Save the true count. Never put in your own money or change a figure to make it balance."]],
