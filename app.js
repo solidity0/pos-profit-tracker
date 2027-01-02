@@ -14215,6 +14215,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   let keysFor = null, keysSeen = false, keysBack = 0; // the box that was tapped, whether the phone has reported a keyboard since, and since when it says it is gone
   // (One that asks for desktop sites says it is a Mac, but no Mac has a touch screen that small.)
   const iphone = () => /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 500);
+  const inSafari = () => iphone() && !installed() && !/CriOS|FxiOS|EdgiOS|OPT\/|GSA\//.test(navigator.userAgent);
   const onIphone = () => iphone() && innerWidth < innerHeight;
   // Opened from the Home Screen there are no browser bars, so more of the screen is left. (It may not say that it is installed, but
   // then its name leaves out Safari, which every browser on an iPhone has in it.)
@@ -14230,7 +14231,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
   const KEY_BAR = 60;
   const aboveKeys = () =>{
     const tall = Math.max(screen.width, screen.height), h = window.visualViewport.height;
-    if(!installed()) return Math.round(tooSmall(h) ? Math.min(tall * .41, h - KEY_BAR) : tall * .41);
+    if(!installed()) return Math.round(inSafari() && tooSmall(h) ? Math.min(tall * .41, h - KEY_BAR) : tall * .41);
     return Math.round(tooSmall(h) ? h - KEY_BAR : wholeTall() - tall * .465);
   };
   function keysTaken(box){
@@ -14244,6 +14245,28 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     else if(keysSeen){ keysBack = keysBack || Date.now(); if(Date.now() - keysBack > 600){ keysFor = null; keysSeen = false; keysBack = 0; return 0; } }
     return aboveKeys();
   }
+  // With a chat open, Safari also counts what is behind its own address bar, and the question box ended up there. On the main screen
+  // it gives the right size, so the smallest it gave there (its bar fully out) is kept, and a chat is never taller than that.
+  let barsOut = null, barsSaw = 0;
+  const lowKey = () => 'ledger_safari_' + innerWidth;
+  function noteBars(){
+    const v = window.visualViewport, tall = Math.max(screen.width, screen.height);
+    if(!v || sheet || !inSafari() || !onIphone() || Math.abs(v.scale - 1) > .02 || v.height < tall * .72 || document.querySelector(TYPED_IN)){ barsSaw = 0; return; }
+    const was = barsLow(), now = Math.round(v.height), steady = now === barsSaw; barsSaw = now; if(!steady || (was && was <= now)) return; // (seen twice, so not while it is moving)
+    barsOut = { w: innerWidth, h: now }; try{ localStorage.setItem(lowKey(), now); }catch(e){}
+  }
+  function barsLow(){
+    if(!barsOut || barsOut.w !== innerWidth){ let h = 0; try{ h = Number(localStorage.getItem(lowKey())) || 0; }catch(e){} barsOut = { w: innerWidth, h }; }
+    return barsOut.h;
+  }
+  const clearOfBars = h => inSafari() && onIphone() ? Math.min(h, ruler.offsetHeight || h, barsLow() || h) : h;
+  // Neither is always said to have changed, so both are looked at now and then.
+  let sizeWas = '';
+  setInterval(()=>{
+    if(document.hidden || !window.visualViewport || !iphone()) return;
+    if(sheet !== 'ask') return noteBars();
+    const v = window.visualViewport, now = [v.height, v.offsetTop, innerHeight].join(); if(now !== sizeWas){ sizeWas = now; fitAsk(); }
+  }, 600);
   let tapAt = null;
   document.addEventListener('touchstart', e =>{ const t = e.touches && e.touches[0]; tapAt = t ? [t.clientX, t.clientY] : null; }, { passive: true });
   document.addEventListener('touchend', e =>{
@@ -14276,7 +14299,7 @@ dont don't,cant can't,wont won't,didnt didn't,doesnt doesn't,isnt isn't,arent ar
     const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
     el.classList.toggle('typing', typing);
     // On an iPhone the foot of the page stays at that place, wherever it says the page has been moved to.
-    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : rest ? wholeTall() : v.height;
+    const rest = !clear && (atRest() || (iphone() && !document.querySelector(TYPED_IN) && tooSmall(v.height))), top = clear ? Math.min(Math.max(0, v.offsetTop), clear / 3) : rest ? 0 : v.offsetTop, high = clear ? (installed() ? clear : Math.min(v.height, clear)) - top : clearOfBars(rest ? wholeTall() : v.height);
     el.style.top = top / zoom + 'px'; el.style.height = high / zoom + 'px';
     if(low || (typing && !was)) el.scrollTop = el.scrollHeight;
   }
